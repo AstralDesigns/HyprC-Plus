@@ -25,6 +25,7 @@ hl.config({
 })
 
 hl.layer_rule({
+    name = "hyprcandy-xray-state",
     match = {
         namespace = ".*",
     },
