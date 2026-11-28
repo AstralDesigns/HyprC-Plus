@@ -85,30 +85,8 @@ if [ -f ~/.hyprcandy-zsh.zsh ]; then
     source ~/.hyprcandy-zsh.zsh
 fi
 
-# =============================================================================
-# CandyCode Configuration
-# =============================================================================
-
-# Set CandyCode as default editor
-export EDITOR="/home/king/.local/bin/CandyCode"
-export VISUAL="/home/king/.local/bin/CandyCode"
-
-# Add CandyCode to PATH if not already present
-if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
-    export PATH="$HOME/.local/bin:$PATH"
-fi
-
-# Optional: Alias for quick access
-alias candycode="/home/king/.local/bin/CandyCode"
-alias cc="/home/king/.local/bin/CandyCode"
-
 # HyprCandy: cargo bin on PATH
 case ":$PATH:" in
   *":$HOME/.cargo/bin:"*) ;;
   *) [ -d "$HOME/.cargo/bin" ] && export PATH="$HOME/.cargo/bin:$PATH" ;;
 esac
-
-# QODER_DISPATCHER_PATH v1
-path=("$HOME/.qoder/entry" ${path:#"$HOME/.qoder/entry"})
-export PATH
-# END QODER_DISPATCHER_PATH v1

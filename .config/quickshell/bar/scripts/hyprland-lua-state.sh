@@ -188,6 +188,13 @@ render_lua() {
         printf '%s\n' '})'
         printf '%s\n' ''
         printf '%s\n' 'hl.layer_rule({'
+        # Named so a reload reuses this rule object instead of appending a fresh
+        # unnamed one to the engine on every pass (unnamed rules are never
+        # deduplicated by Hyprland). It is deliberately the last x-ray rule:
+        # layer-rules.lua sets no xray anymore, because Hyprland ORs a layer rule's
+        # xray with decoration:blur:xray, so a hardcoded `xray = true` there kept
+        # the bar/dock/popups x-rayed after the Control Center toggle turned it off.
+        printf '%s\n' '    name = "hyprcandy-xray-state",'
         printf '%s\n' '    match = {'
         printf '%s\n' '        namespace = ".*",'
         printf '%s\n' '    },'

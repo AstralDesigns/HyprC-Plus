@@ -33,15 +33,18 @@ done
 # 4. User services (watchers; hcproxy stays opt-in via the launcher).
 #    theme/cursor watchers are WantedBy=default.target, which has already
 #    been reached by the time firstboot runs -> `enable` alone would not
-#    start them this session, so use --now. background/lock watchers are
-#    WantedBy=hyprland-session.target / graphical-session.target, which are
-#    reached LATER (firstboot is Before=graphical-session.target): plain
-#    `enable` installs the wants symlinks so the session pulls them in once
-#    Hyprland is up (starting them now, before the Hyprland IPC exists, would
-#    just fail their import-environment ExecStartPre).
+#    start them this session, so use --now. background watcher is
+#    WantedBy=hyprland-session.target, which is reached LATER (firstboot is
+#    Before=graphical-session.target): plain `enable` installs the wants
+#    symlink so the session pulls it in once Hyprland is up (starting it now,
+#    before the Hyprland IPC exists, would just fail its import-environment
+#    ExecStartPre). lock-watcher.service is retired: its only action was a
+#    waybar refresh and the Quickshell shell ships no waybar, while its
+#    ExecStart script only ever came from install.sh's waybar branch, so the
+#    stowed unit failed 203/EXEC on every graphical session.
 systemctl --user daemon-reload
 systemctl --user enable --now theme-watcher.service cursor-theme-watcher.service 2>/dev/null || true
-systemctl --user enable background-watcher.service lock-watcher.service 2>/dev/null || true
+systemctl --user enable background-watcher.service 2>/dev/null || true
 
 # 4b. Seed the GTK icon theme into dconf ONCE (this script runs once per user,
 #     live and installed). GTK3's gsettings backend overrides gtk-3.0/settings.ini
@@ -81,5 +84,74 @@ if ! grep -q 'archisobasedir=' /proc/cmdline; then
   # (the launcher now logs to /tmp, live tmpfs that is never shipped).
   rm -f "$HOME/cachy-install.log"
 fi
+
+# 8. Installed systems only: strip the ISO live-session block from custom.lua.
+#    prepare-payload.sh injects the installer/wallpaper autostart chunk between
+#    '-- BEGIN/END HyprCandy ISO live session' markers into the repo copy, so
+#    deleting the marked range returns the file to the clean keybinding-only
+#    form the dotfiles repo ships. Home-side ~/.config/custom/custom.lua is a
+#    stow SYMLINK into ~/.hyprcandy, and the repo file is the one every tool
+#    (stow, git, Candy_Update) expects - rewrite it in place with `cat >` so
+#    the inode, ownership and the symlink survive. Firstboot runs
+#    Before=graphical-session.target, so Hyprland reads the cleaned file.
+if ! grep -q 'archisobasedir=' /proc/cmdline; then
+  hc_custom="$HC/.config/custom/custom.lua"
+  if [ -f "$hc_custom" ]; then
+    hc_custom_tmp=$(mktemp)
+    if grep -qx -- '-- BEGIN HyprCandy ISO live session' "$hc_custom"; then
+      awk '/^-- BEGIN HyprCandy ISO live session$/{s=1; next} /^-- END HyprCandy ISO live session$/{s=0; next} !s' \
+          "$hc_custom" > "$hc_custom_tmp"
+    elif grep -q '^-- HyprCandy ISO live session:' "$hc_custom" && grep -q '^return true' "$hc_custom"; then
+      # ISOs staged before the markers existed: that block always sat directly
+      # above the trailing `return true`, so drop the comment..return range
+      # (requires the return line, else the skip would swallow everything after
+      # it). Leaves one harmless spare blank line above `return true`.
+      awk '/^-- HyprCandy ISO live session:/{s=1} /^return true/{s=0} !s' \
+          "$hc_custom" > "$hc_custom_tmp"
+    else
+      cat "$hc_custom" > "$hc_custom_tmp"
+    fi
+    cat "$hc_custom_tmp" > "$hc_custom"
+    rm -f "$hc_custom_tmp"
+  fi
+fi
+
+# 9. Flatpak: install.sh enables the flathub remote (install.sh L703-704) so the
+#    bar can count flatpak updates; the ISO never did, so the counter stayed at
+#    zero even with apps installed. Arch's flatpak package already ships a
+#    system-wide flathub remote, so add the user one only when NO flathub remote
+#    exists at all (a duplicate user+system pair confuses `flatpak remotes`).
+if command -v flatpak >/dev/null 2>&1 && ! flatpak remotes 2>/dev/null | grep -qE '^flathub'; then
+  flatpak remote-add --if-not-exists flathub \
+      https://dl.flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 || true
+fi
+
+# 10. hcproxy (launcher web tab). The Chromium flag
+#     --proxy-server=http://127.0.0.1:8888 is COMMITTED in bar/shell.qml, so a
+#     fresh desktop that never ran hcproxy sends every websearch load to a dead
+#     proxy ("proxy connection error" on the SearXNG home tab) and has no
+#     `hcproxy` on PATH. Link the CLI into ~/.local/bin and run the idempotent
+#     'setup' (full first-time install -> repair once present).
+#     Its deps (mitmproxy + python-adblock - the `No module named 'adblock'`
+#     case) are baked into the image. If either is missing, skip instead of
+#     running setup: install_deps would fire pkexec before any polkit agent
+#     exists, and the update chain's _hcProxySetupProc retries it later.
+hc_proxy="$HOME/.config/quickshell/bar/scripts/webproxy/hcproxy"
+if [ -f "$hc_proxy" ]; then
+  mkdir -p "$HOME/.local/bin"
+  ln -sf "$hc_proxy" "$HOME/.local/bin/hcproxy"
+  if command -v mitmdump >/dev/null 2>&1 && python -c 'import adblock' >/dev/null 2>&1; then
+    bash "$hc_proxy" setup || true
+  else
+    echo "firstboot: mitmproxy/python-adblock missing - leaving hcproxy to the updater chain"
+  fi
+fi
+
+# 11. Retire the home-side firstboot link. The unit ExecStarts
+#     %h/.hyprcandy/.firstboot.sh, so the ~/.firstboot.sh symlink that
+#     install.sh's root-dot stow (and Candy_Update's parity link) drops in is
+#     pure clutter on new desktops. Remove the LINK only - a real file at that
+#     path is the user's. Candy_Update checks firstboot-done before re-linking.
+if [ -L "$HOME/.firstboot.sh" ]; then rm -f "$HOME/.firstboot.sh"; fi
 
 touch "$STATE/firstboot-done"

@@ -34,7 +34,7 @@ update_hypr_group_text() {
     fi
 
     if [[ ! -f "$HYPRVIZ_CONF" ]]; then
-        echo "update_hypr_group_text: hyprviz.conf not found at $HYPRVIZ_CONF"
+        echo "update_hypr_group_text: hyprviz.lua not found at $HYPRVIZ_CONF"
         return 1
     fi
 

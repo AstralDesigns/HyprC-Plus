@@ -35,6 +35,69 @@ get_aur_helper() {
 get_aur_helper
 export -f pkg_installed
 
+# ── Update counters (shared by the `run` header and the bar tooltip) ─────────
+# Diagnostics go to stderr so the JSON line this script finally prints on stdout
+# (the waybar/QML tooltip payload) can never be polluted by them - and they are
+# narrated only for a human reader: the bar polls this script hourly, where a
+# note would be pure log noise.
+diag() {
+  [ -t 2 ] || [ -n "${SYSTEM_UPDATE_VERBOSE:-}" ] || return 0
+  echo -e "${YELLOW}note:${NC} $1" >&2
+}
+
+# Line count of a possibly-empty string (a bare `grep -c '^'` on one empty line
+# would report 1, which is how "0 updates" used to turn into "1 update").
+line_count() {
+  local s="$1"
+  if [ -z "$s" ]; then echo 0; else printf '%s\n' "$s" | grep -c '^' || true; fi
+}
+
+# checkupdates exits 0 with lines, 2 when genuinely up to date and 1 on ANY
+# error (missing fakeroot/pacman-contrib, dead mirror, unreadable keyring). The
+# old `checkupdates | grep -c '^'` collapsed all three into "0", so a broken
+# pacman path was indistinguishable from an up-to-date system and the reason
+# (stderr was swallowed) never surfaced. Retries once against a clean temp db -
+# a stale /tmp/checkup-db-$UID left behind by a killed run is the common cause.
+official_updates() {
+  local out rc
+  if ! command -v checkupdates >/dev/null 2>&1; then
+    diag "checkupdates not found - install pacman-contrib to scan the official repos."
+    echo 0; return
+  fi
+  if ! command -v fakeroot >/dev/null 2>&1; then
+    diag "fakeroot not found - checkupdates cannot run (install fakeroot)."
+    echo 0; return
+  fi
+  out=$(checkupdates 2>&1); rc=$?
+  if [ "$rc" -eq 0 ]; then line_count "$out"; return; fi
+  if [ "$rc" -eq 2 ]; then echo 0; return; fi
+  diag "checkupdates failed ($out) - retrying with a clean temp database."
+  rm -rf "${TMPDIR:-/tmp}/checkup-db-$(id -u)"
+  out=$(checkupdates 2>&1); rc=$?
+  if [ "$rc" -eq 0 ]; then line_count "$out"; return
+  elif [ "$rc" -eq 2 ]; then echo 0; return
+  fi
+  diag "Official repositories could not be queried: $out"
+  diag "Fix it with: sudo pacman-key --init && sudo pacman-key --populate && sudo pacman -Sy"
+  echo 0
+}
+
+# `flatpak remote-ls --updates` only reports installed apps/runtimes, so a
+# machine with no flatpak apps legitimately shows 0. Say so once instead of
+# looking like the scanner skipped flatpak. (The flathub remote itself ships
+# with Arch's flatpak package as /usr/share/flatpak/remotes.d/flathub.flatpakrepo;
+# .firstboot.sh adds it if-not-exists for install.sh parity.)
+flatpak_updates() {
+  local n
+  if ! pkg_installed flatpak; then echo 0; return; fi
+  n=$(flatpak list --app 2>/dev/null | grep -c '^' || true)
+  if [ "${n:-0}" -eq 0 ]; then
+    diag "No flatpak apps installed - nothing for flatpak to update."
+    echo 0; return
+  fi
+  line_count "$(flatpak remote-ls --updates 2>/dev/null)"
+}
+
 # Ensure ~/.cargo/bin is on PATH in the active login shell's rc, appending the
 # block only when it is missing. Mirrors Candy_Update so whichever update path
 # runs first retro-fits cargo PATH for existing HyprCandy+ installs.
@@ -138,8 +201,8 @@ if [ "$1" == "run" ]; then
 
   # Print update summary header
   aur_updates_now=$(${aur_helper} -Qua 2>/dev/null | grep -c '^' || echo )
-  official_updates_now=$( (while pgrep -x checkupdates >/dev/null; do sleep 1; done); checkupdates 2>/dev/null | grep -c '^' || echo )
-  flatpak_updates_now=$(pkg_installed flatpak && flatpak remote-ls --updates 2>/dev/null | grep -c '^' || echo )
+  official_updates_now=$(SYSTEM_UPDATE_VERBOSE=1 official_updates)
+  flatpak_updates_now=$(SYSTEM_UPDATE_VERBOSE=1 flatpak_updates)
   printf "Official:  %-10s\nAUR (%s): %-10s\nFlatpak:   %-10s\n\n" \
     "$official_updates_now" "$aur_helper" "$aur_updates_now" "$flatpak_updates_now"
 
@@ -189,26 +252,19 @@ else
 fi
 
 # Check for official repository updates
-official_updates=$(
-  (while pgrep -x checkupdates >/dev/null; do sleep 1; done)
-  checkupdates | grep -c '^'
-)
+official_updates_count=$(official_updates)
 
 # Check for Flatpak updates
-if pkg_installed flatpak; then
-  flatpak_updates=$(flatpak remote-ls --updates | grep -c '^')
-else
-  flatpak_updates=0
-fi
+flatpak_updates=$(flatpak_updates)
 
-total_updates=$((official_updates + aur_updates + flatpak_updates))
+total_updates=$((official_updates_count + aur_updates + flatpak_updates))
 
 if [ "$aur_helper" == "yay" ]; then
-  [ "${1}" == upgrade ] && printf "Official:  %-10s\nAUR ($aur_helper): %-10s\nFlatpak:   %-10s\n\n" "$official_updates" "$aur_updates" "$flatpak_updates" && exit
-  tooltip="Official:  $official_updates\nAUR ($aur_helper): $aur_updates\nFlatpak:   $flatpak_updates"
+  [ "${1}" == upgrade ] && printf "Official:  %-10s\nAUR ($aur_helper): %-10s\nFlatpak:   %-10s\n\n" "$official_updates_count" "$aur_updates" "$flatpak_updates" && exit
+  tooltip="Official:  $official_updates_count\nAUR ($aur_helper): $aur_updates\nFlatpak:   $flatpak_updates"
 elif [ "$aur_helper" == "paru" ]; then
-  [ "${1}" == upgrade ] && printf "Official:   %-10s\nAUR ($aur_helper): %-10s\nFlatpak:    %-10s\n\n" "$official_updates" "$aur_updates" "$flatpak_updates" && exit
-  tooltip="Official:   $official_updates\nAUR ($aur_helper): $aur_updates\nFlatpak:    $flatpak_updates"
+  [ "${1}" == upgrade ] && printf "Official:   %-10s\nAUR ($aur_helper): %-10s\nFlatpak:    %-10s\n\n" "$official_updates_count" "$aur_updates" "$flatpak_updates" && exit
+  tooltip="Official:   $official_updates_count\nAUR ($aur_helper): $aur_updates\nFlatpak:    $flatpak_updates"
 fi
 
 if [ $total_updates -eq 0 ]; then

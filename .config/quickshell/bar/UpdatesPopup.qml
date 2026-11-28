@@ -333,16 +333,24 @@ PanelWindow {
     }
 
     // ── HC update launcher ────────────────────────────────────────────────────
+    // Self-healing chain: the store dir (~/.HCUpdates) used to be created only
+    // by install.sh (`cp -r ~/.hyprcandy`), so ISO-built and first-run machines
+    // had none and the bare `cd ~/.HCUpdates` aborted the whole chain instantly
+    // - which also skipped the agent build, hcproxy setup and state cleanup.
+    // The sentinel dir is now created if missing, the store is cloned on demand
+    // (origin = GitHub, so later pulls are real), and a failed `pull` is
+    // tolerated: Candy_Update.sh re-checks/re-clones the store itself, so a
+    // transient network hiccup must not strand the rest of the chain.
     Process {
         id: _hcUpdateProc
         command: [
             "bash", "-ic",
+            "mkdir -p \"" + Quickshell.env("HOME") + "/.config/hyprcandy\" && " +
             "touch \"" + Quickshell.env("HOME") + "/.config/hyprcandy/.hc-update-sentinel\" \"" +
                          Quickshell.env("HOME") + "/.config/hyprcandy/.hc-agent-build-pending\" && " +
-            "rm -rf ~/.hyprcandy/candyinstall && " + 
-            "cd ~/.HCUpdates && " +
-            "git pull && " +
-            "cd .. && " +
+            "( [ -d ~/.HCUpdates/.git ] || git clone --depth 1 https://github.com/AstralDesigns/HyprC-Plus.git ~/.HCUpdates ) && " +
+            "git -C ~/.HCUpdates pull ; " +
+            "rm -rf ~/.hyprcandy/candyinstall && " +
             "git clone --depth 1 https://github.com/AstralDesigns/candyinstall.git ~/.hyprcandy/candyinstall && " +
             "cd ~/.hyprcandy/candyinstall && " +
             "chmod +x Candy_Update.sh && " +

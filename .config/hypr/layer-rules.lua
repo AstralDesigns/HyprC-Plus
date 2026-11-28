@@ -1,11 +1,19 @@
 -- Layer rules
+--
+-- No `xray` here on purpose: Hyprland 0.57 resolves it per layer surface
+-- (IHyprRenderer::shouldUseNewBlurOptimizations), so a rule that sets
+-- xray = true forces the precomputed-blur path for its namespace even when the
+-- global decoration:blur:xray is off. Layer rules are also applied AFTER
+-- hyprviz-state.lua (hyprland.lua loads it last), so the generated
+-- namespace = ".*" x-ray rule would lose to a hardcoded one here and the
+-- Control Center X-Ray toggle would look dead on the bar/dock/popups. The
+-- wildcard rule owns x-ray; these rules keep blur / no_anim / ignore_alpha.
 hl.layer_rule({
     name = "layer-rule-1",
     match = {
         namespace = "rofi",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -21,7 +29,6 @@ hl.layer_rule({
         namespace = "hyprcandy-dock",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -37,7 +44,6 @@ hl.layer_rule({
         namespace = "hyprcandy-launcher",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -53,7 +59,6 @@ hl.layer_rule({
         namespace = "quickshell",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -69,7 +74,6 @@ hl.layer_rule({
         namespace = "quickshell:overview",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -85,7 +89,6 @@ hl.layer_rule({
         namespace = "quickshell:weather-popup",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -101,7 +104,6 @@ hl.layer_rule({
         namespace = "quickshell:sysmon-popup",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -117,7 +119,6 @@ hl.layer_rule({
         namespace = "quickshell:clock-popup",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -133,7 +134,6 @@ hl.layer_rule({
         namespace = "quickshell:calendar-popup",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -149,7 +149,6 @@ hl.layer_rule({
         namespace = "quickshell:systraypopup",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -180,7 +179,6 @@ hl.layer_rule({
         namespace = "quickshell:wallpaper",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -196,7 +194,6 @@ hl.layer_rule({
         namespace = "quickshell:startmenu",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -212,7 +209,6 @@ hl.layer_rule({
         namespace = "quickshell-controlcenter",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -228,7 +224,6 @@ hl.layer_rule({
         namespace = "quickshell:notifications:toasts",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -244,7 +239,6 @@ hl.layer_rule({
         namespace = "quickshell:notifications:history",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -260,7 +254,6 @@ hl.layer_rule({
         namespace = "quickshell:clock-widget",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -276,7 +269,6 @@ hl.layer_rule({
         namespace = "quickshell:weather-widget",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -292,7 +284,6 @@ hl.layer_rule({
         namespace = "quickshell:sysmon-widget",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
@@ -308,7 +299,6 @@ hl.layer_rule({
         namespace = "hyprcandy-trash-dialog",
     },
     blur = true,
-    xray = true,
     no_anim = true,
 })
 hl.layer_rule({
