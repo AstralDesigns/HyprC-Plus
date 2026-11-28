@@ -52,6 +52,51 @@ line_count() {
   if [ -z "$s" ]; then echo 0; else printf '%s\n' "$s" | grep -c '^' || true; fi
 }
 
+# Classify a failed repository query BEFORE any advice is printed. "Could not resolve
+# host" on every mirror is a link/DNS problem - a keyring cannot make a hostname
+# unresolvable - yet this used to answer it with `pacman-key --init && --populate`,
+# which the 261128 report shows running clean (trustdb rebuilt, "next trustdb check due
+# at ...") while every download still failed. Probes only run after a failure, cost one
+# syscall each, and ask the same resolver path pacman/curl use.
+blame_failed_scan() {
+  local out="$1" ns
+  # A repository stanza whose Include file is not installed is fatal, and pacman says so
+  # in a line nobody recognises as config: "error: config file
+  # /etc/pacman.d/chaotic-mirrorlist could not be read". It happens on machines where
+  # [chaotic-aur] was appended by hand before the mirrorlist package landed.
+  if printf '%s' "$out" | grep -qiE 'config file .* could not be read|could not parse file'; then
+    diag "pacman.conf itself is broken - a repository Include points at a file that is not installed:"
+    diag "  $out"
+    diag "Install the mirrorlist package, or drop the stanza again (it deletes every"
+    diag "  [chaotic-aur] block, so the guard keeps a working one):"
+    diag "  [ -f /etc/pacman.d/chaotic-mirrorlist ] || sudo sed -i '/^\\[chaotic-aur\\]\$/,+1d' /etc/pacman.conf"
+    return
+  fi
+  if printf '%s' "$out" | grep -qiE 'could not resolve host|name or service not known|temporary failure in name resolution'; then
+    if ! ip route show default 2>/dev/null | grep -q .; then
+      diag "No default route - this machine is not connected. Connect first; no keyring fix can help that."
+      return
+    fi
+    ns=$(grep -cE '^[[:space:]]*nameserver' /etc/resolv.conf 2>/dev/null || true)
+    if [ "${ns:-0}" -eq 0 ]; then
+      diag "DNS is broken, not the keyring: /etc/resolv.conf has no nameserver line."
+      diag "CachyOS delegates DNS to systemd-resolved (cachyos-settings sets NetworkManager dns=systemd-resolved), so:"
+      diag "  sudo systemctl enable --now systemd-resolved && sudo ln -sf /usr/lib/systemd/resolv.conf /etc/resolv.conf"
+      diag "Still failing? Tell plumbing from connectivity apart: printf 'nameserver 1.1.1.1' | sudo tee /etc/resolv.conf then getent hosts archlinux.cachyos.org"
+      return
+    fi
+    if ! getent hosts archlinux.cachyos.org >/dev/null 2>&1; then
+      diag "DNS is broken, not the keyring: the resolver has ${ns} nameserver(s) but none answers for archlinux.cachyos.org."
+      diag "Try: resolvectl status | head -20   (or point /etc/resolv.conf at the systemd-resolved stub)"
+      return
+    fi
+    diag "Resolution works again now - the scan just ran before the link/resolver was up. Re-run it."
+    return
+  fi
+  diag "Official repositories could not be queried: $out"
+  diag "If pacman reports unknown/unreadable signing keys, fix it with: sudo pacman-key --init && sudo pacman-key --populate && sudo pacman -Sy"
+}
+
 # checkupdates exits 0 with lines, 2 when genuinely up to date and 1 on ANY
 # error (missing fakeroot/pacman-contrib, dead mirror, unreadable keyring). The
 # old `checkupdates | grep -c '^'` collapsed all three into "0", so a broken
@@ -77,8 +122,7 @@ official_updates() {
   if [ "$rc" -eq 0 ]; then line_count "$out"; return
   elif [ "$rc" -eq 2 ]; then echo 0; return
   fi
-  diag "Official repositories could not be queried: $out"
-  diag "Fix it with: sudo pacman-key --init && sudo pacman-key --populate && sudo pacman -Sy"
+  blame_failed_scan "$out"
   echo 0
 }
 
