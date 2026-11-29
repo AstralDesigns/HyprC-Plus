@@ -341,10 +341,16 @@ PanelWindow {
     // (origin = GitHub, so later pulls are real), and a failed `pull` is
     // tolerated: Candy_Update.sh re-checks/re-clones the store itself, so a
     // transient network hiccup must not strand the rest of the chain.
+    // The whole chain now runs inside { ... } > /tmp/hc-update-chain.log, because
+    // only the pkexec step used to be redirected: a failed `git clone` (which
+    // deletes its own partial destination, so the store visibly "appears then
+    // vanishes") left no trace anywhere — the popup just never progressed. Read
+    // that file for the pre-root steps and /tmp/candy-update.log for the script.
     Process {
         id: _hcUpdateProc
         command: [
             "bash", "-ic",
+            "{ " +
             "mkdir -p \"" + Quickshell.env("HOME") + "/.config/hyprcandy\" && " +
             "touch \"" + Quickshell.env("HOME") + "/.config/hyprcandy/.hc-update-sentinel\" \"" +
                          Quickshell.env("HOME") + "/.config/hyprcandy/.hc-agent-build-pending\" && " +
@@ -354,7 +360,8 @@ PanelWindow {
             "git clone --depth 1 https://github.com/AstralDesigns/candyinstall.git ~/.hyprcandy/candyinstall && " +
             "cd ~/.hyprcandy/candyinstall && " +
             "chmod +x Candy_Update.sh && " +
-            "pkexec bash ~/.hyprcandy/candyinstall/Candy_Update.sh > /tmp/candy-update.log 2>&1"
+            "pkexec bash ~/.hyprcandy/candyinstall/Candy_Update.sh > /tmp/candy-update.log 2>&1" +
+            " ; } > /tmp/hc-update-chain.log 2>&1"
         ]
         running: false
         onRunningChanged: {

@@ -2,7 +2,23 @@
 # HyprCandy ISO first-login setup — runs once, before the graphical session.
 # Everything heavy (packages, shell configs, wallpapers, agent-app dist) is
 # baked into the ISO; this only links dotfiles and enables user services.
-set -euo pipefail
+set -Eeuo pipefail
+
+# -E (errtrace) is load-bearing for functions and ( ... ) subshells; the file has none today, so
+# what the trap adds over bash's own message is the SCOPE: "everything after this line did not
+# happen", which a bare `line 143: ... command not found` never says. Silent non-zero exits
+# (stow, grep, systemctl returning 1 with no stderr) print nothing at all without it.
+#
+# This unit runs as the USER, Before=graphical-session.target, and it is what stows the dotfiles,
+# sets the script exec bits, enables theme/cursor/background watchers, seeds the GTK icon theme
+# into dconf, drops the live-only Calamares pin, removes the SDDM autologin drop-in on installs,
+# strips the ISO block from custom.lua, adds the flathub remote and sets up hcproxy. Without a
+# named line, an early failure looks identical to a configured desktop: the bar comes up from the
+# baked /etc/skel copies, and the missing watchers, un-stripped installer pin, dead hcproxy and
+# uncleaned custom.lua are only discoverable by hand. The sentinel at the bottom is therefore also
+# the retry switch: `firstboot-done` is not written, so the next login runs the whole pass again.
+# Read it with: journalctl --user -b -u hyprcandy-firstboot.service
+trap 'echo "HyprCandy ERROR: .firstboot.sh failed at line $LINENO - every later step was skipped and firstboot will retry next login"' ERR
 
 HC="$HOME/.hyprcandy"
 STATE="$HOME/.local/state/hyprcandy"
