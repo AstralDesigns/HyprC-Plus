@@ -289,7 +289,7 @@ ShellRoot {
     // is rare and, like the dock, briefly reboots the web view — acceptable.
     Loader { id: launcherLoader; active: root._desktopActive; source: "LauncherWindow.qml" }
 
-    Loader { active: ControlCenterState.visible;  source: "ControlCenterPopup.qml" }
+    Loader { id: controlCenterLoader; active: true; asynchronous: !ControlCenterState.visible; source: "ControlCenterPopup.qml" }
     Loader { active: LicenseState.activated && (WeatherPopupState.visible || WeatherPopupState.widgetVisible); source: "WeatherPopup.qml" }
     Loader { active: LicenseState.activated && (SystemMonitorPopupState.visible || SystemMonitorPopupState.widgetVisible); source: "SystemMonitorPopup.qml" }
     Loader { active: LicenseState.activated && (NotificationsState.historyVisible || NotificationsState.notifications.length > 0); source: "NotificationsPopup.qml" }

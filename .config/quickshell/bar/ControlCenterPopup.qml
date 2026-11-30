@@ -820,7 +820,7 @@ PanelWindow {
         target: (typeof HyprlandFocusedClient !== "undefined") ? HyprlandFocusedClient : null
         ignoreUnknownSignals: true
         function onAddressChanged() {
-            if (HyprlandFocusedClient.address !== "")
+            if (ControlCenterState.visible && HyprlandFocusedClient.address !== "")
                 ControlCenterState.close()
         }
     }
