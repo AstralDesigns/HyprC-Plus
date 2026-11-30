@@ -265,6 +265,7 @@ ShellRoot {
     // qt6ct icon_theme changes, so Quickshell.iconPath re-resolves against the
     // new theme (otherwise the dock keeps stale paths from boot).
     Loader {
+        id: dockLoader
         active: DockState.visible && root._desktopActive
         sourceComponent: Variants {
             model: Quickshell.screens
@@ -348,19 +349,14 @@ ShellRoot {
         }
         function setMode(m: string) { Config.barMode = m }
 
-        // Toggle visibility on focused monitor. Flips the _altHidden intent
-        // flag (not .visible directly): auto-hide timers recompute .visible
-        // via updateBarVisibility(), so a bare .visible toggle was silently
-        // undone — and _altHidden additionally parks the hotspots, keeping
-        // "hidden" truly hidden.
+        // Toggle visibility on focused monitor. Uses _manualHidden so the
+        // edge hotspot stays armed (matching the right-click Hide menu).
         function toggleVisibility() {
             for (let i = 0; i < barVariants.instances.length; i++) {
                 const b = barVariants.instances[i]
                 if (Hyprland.monitorFor(b.screen)?.id === Hyprland.focusedMonitor?.id) {
-                    // A manual hide ("Hide bar" menu row) takes precedence:
-                    // clear it instead of stacking a second hidden intent.
-                    if (b._manualHidden) b._manualHidden = false
-                    else b._altHidden = !b._altHidden
+                    if (b._altHidden) b._altHidden = false
+                    else b._manualHidden = !b._manualHidden
                 }
             }
         }
@@ -413,8 +409,21 @@ ShellRoot {
         // Recorder
         function toggleRecorder()   { if (LicenseState.activated) (RecorderPopupState.isRecording ? RecorderPopupState.stopRecording() : RecorderPopupState.toggle()) }
 
-        // ── qs dock + launcher (GJS port) ─────────────────────────────────
-        function toggleDock()          { DockState.toggle() }
+        // ── qs dock + launcher (GJS hyprcandydock port) ───────────────────
+        // Toggle dock via _manualHidden on the focused monitor so the edge
+        // hotspot stays armed (matching the right-click Hide Dock menu).
+        function toggleDock() {
+            if (!DockState.visible) { DockState.open(); return }
+            const variants = dockLoader.item
+            if (!variants || !variants.instances) { DockState.toggle(); return }
+            for (let i = 0; i < variants.instances.length; i++) {
+                const d = variants.instances[i]
+                if (Hyprland.monitorFor(d.screen)?.id === Hyprland.focusedMonitor?.id) {
+                    d._manualHidden = !d._manualHidden
+                    d.visible = !d._manualHidden
+                }
+            }
+        }
         function openDock()            { DockState.open() }
         function closeDock()           { DockState.close() }
         function setDockPosition(pos: string) { DockState.setPosition(pos) }
