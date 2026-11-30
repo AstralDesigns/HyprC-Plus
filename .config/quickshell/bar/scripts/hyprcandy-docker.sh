@@ -152,6 +152,11 @@ case "$ACTION" in
         # Ensure container uses latest mount configuration
         docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
 
+        # Pull image explicitly on first run before starting container
+        if ! docker image inspect searxng/searxng:latest >/dev/null 2>&1; then
+            docker pull searxng/searxng:latest >/dev/null 2>&1 || true
+        fi
+
         # Launch fresh SearXNG container. The secret comes from the
         # per-install settings.yml (bind-mounted below); no committed constant.
         docker run -d \
@@ -162,7 +167,7 @@ case "$ACTION" in
             searxng/searxng:latest >/dev/null 2>&1 || true
 
         # Verify it reaches running status
-        for _ in {1..12}; do
+        for _ in {1..30}; do
             if docker ps -q --filter name="$CONTAINER_NAME" --filter status=running 2>/dev/null | grep -q .; then
                 echo "running"
                 exit 0
