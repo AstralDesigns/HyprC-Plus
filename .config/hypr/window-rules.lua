@@ -131,7 +131,7 @@ hl.window_rule({
         class = "(nwg-displays)",
     },
     float = true,
-    size = "1000 590",
+    size = "1000 580",
     center = true,
 })
 hl.window_rule({
@@ -554,5 +554,5 @@ hl.window_rule({
     },
     float = true,
     center = true,
-    size = "1100 590",
+    size = "1000 580",
 })
