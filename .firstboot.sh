@@ -32,7 +32,7 @@ rm -f "$HOME/.config/systemd/user/hyprcandy-firstboot.service"
 #    iso-seeds is packaging-only. (No --ignore='wallpaper' — it would also
 #    exclude quickshell/wallpaper, since stow matches basenames.)
 cd "$HC"
-STOW_ARGS=(-v -t "$HOME" --ignore='Gifs' --ignore='GJS' --ignore='Greeter' --ignore='Wallhaven' --ignore='iso-seeds' --ignore='ISO' --ignore='transparent.png')
+STOW_ARGS=(-v -t "$HOME" --ignore='Gifs' --ignore='GJS' --ignore='Greeter' --ignore='Wallhaven' --ignore='iso-seeds' --ignore='ISO' --ignore='transparent.png' --ignore='.firstboot.sh')
 # Older firstboot stows linked transparent.png into $HOME; it ships only as the
 # real Pictures/ copy (prepare-payload). Drop the stray symlink, never a real file.
 if [ -L "$HOME/transparent.png" ]; then rm -f "$HOME/transparent.png"; fi
@@ -168,6 +168,9 @@ fi
 #     install.sh's root-dot stow (and Candy_Update's parity link) drops in is
 #     pure clutter on new desktops. Remove the LINK only - a real file at that
 #     path is the user's. Candy_Update checks firstboot-done before re-linking.
+#     Kept as a self-heal now that the stow ignore above and prepare-payload.sh's
+#     pre-stow stop creating it: homes built from an older image (or by an
+#     install.sh that still stows the root dot) still carry the link.
 if [ -L "$HOME/.firstboot.sh" ]; then rm -f "$HOME/.firstboot.sh"; fi
 
 touch "$STATE/firstboot-done"
