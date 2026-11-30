@@ -173,9 +173,14 @@ case "$ACTION" in
         # Ensure container uses latest mount configuration
         docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
 
-        # Pull image explicitly on first run before starting container
+        # Load prepackaged image if present, otherwise pull on first run
         if ! docker image inspect searxng/searxng:latest >/dev/null 2>&1; then
-            docker pull searxng/searxng:latest >/dev/null 2>&1 || true
+            if [ -f /usr/local/share/hyprcandy/searxng-image.tar.zst ]; then
+                zstd -dc /usr/local/share/hyprcandy/searxng-image.tar.zst | docker load >/dev/null 2>&1 || true
+            fi
+            if ! docker image inspect searxng/searxng:latest >/dev/null 2>&1; then
+                docker pull searxng/searxng:latest >/dev/null 2>&1 || true
+            fi
         fi
 
         # Launch fresh SearXNG container. The secret comes from the
