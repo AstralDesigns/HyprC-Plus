@@ -8,8 +8,8 @@ set -e
 # Self-elevation via passwordless sudo if not already root
 if [ "$EUID" -ne 0 ] && [ -z "$_HYPRCANDY_DOCKER_NO_SUDO" ]; then
     export _HYPRCANDY_DOCKER_NO_SUDO=1
-    if sudo -n "$0" "$@" 2>/dev/null; then
-        exit $?
+    if sudo -nl "$0" >/dev/null 2>&1; then
+        exec sudo -n "$0" "$@"
     fi
 fi
 

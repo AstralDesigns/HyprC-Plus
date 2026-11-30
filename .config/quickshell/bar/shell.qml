@@ -52,7 +52,7 @@
 // (its lifecycle is tied to the websearch toggle in LauncherWindow.qml
 // -- see proxyOptIn; run `hcproxy disable` to strip the flag and stop the
 // launcher managing it).
-//@ pragma Env QTWEBENGINE_CHROMIUM_FLAGS= --renderer-process-limit=1 --enable-gpu-rasterization --ignore-gpu-blocklist --disk-cache-size=1 --media-cache-size=1 --disable-gpu-shader-disk-cache --disable-background-newtworking --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --no-pings --remote-debugging-port=9222 --proxy-server=http://127.0.0.1:8888 
+//@ pragma Env QTWEBENGINE_CHROMIUM_FLAGS= --renderer-process-limit=1 --enable-gpu-rasterization --ignore-gpu-blocklist --disk-cache-size=1 --media-cache-size=1 --disable-gpu-shader-disk-cache --disable-background-networking --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --no-pings --remote-debugging-port=9222 --proxy-server=http://127.0.0.1:8888 --proxy-bypass-list=127.0.0.1,localhost
 // --use-gl=angle --use-angle=gl --num-raster-threads=1
 // (CDP is now permanent on loopback port 9222: the agent's live web-preview
 //  tools (local_runtime/cdp_client.py) drive the canvas preview iframe through
