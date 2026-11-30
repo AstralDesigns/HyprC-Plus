@@ -207,7 +207,11 @@ if [ "$1" == "up" ]; then
   export YELLOW NC aur_helper
   command="
     $0 upgrade
-    ${aur_helper} -Syu
+    if [ "$aur_helper" = "paru" ]; then
+    PAGER=cat PARU_PAGER=cat paru -Syu --skipreview
+  else
+    PAGER=cat ${aur_helper} -Syu
+  fi
     command -v cargo >/dev/null && cargo install-update -a
     if command -v checkrebuild >/dev/null; then
         echo
@@ -249,7 +253,11 @@ if [ "$1" == "run" ]; then
   printf "Official:  %-10s\nAUR (%s): %-10s\nFlatpak:   %-10s\n\n" \
     "$official_updates_now" "$aur_helper" "$aur_updates_now" "$flatpak_updates_now"
 
-  ${aur_helper} -Syu
+  if [ "$aur_helper" = "paru" ]; then
+    PAGER=cat PARU_PAGER=cat paru -Syu --skipreview
+  else
+    PAGER=cat ${aur_helper} -Syu
+  fi
 
   [ -d "$HOME/.cargo/bin" ] && case ":$PATH:" in *":$HOME/.cargo/bin:"*) ;; *) export PATH="$HOME/.cargo/bin:$PATH" ;; esac
   if command -v cargo >/dev/null && command -v cargo-install-update >/dev/null; then

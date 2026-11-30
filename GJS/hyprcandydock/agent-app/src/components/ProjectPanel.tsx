@@ -20,7 +20,7 @@ function sortEntries(items: Array<Omit<Entry, 'path'>>, dirPath: string): Entry[
   return (items || []).map(item => ({ ...item, path: `${dirPath.replace(/\/$/, '')}/${item.name}` })).sort((a, b) => {
     if (a.isDir && !b.isDir) return -1;
     if (!a.isDir && b.isDir) return 1;
-    return a.name.localeCompare(b.name);
+    return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
   });
 }
 

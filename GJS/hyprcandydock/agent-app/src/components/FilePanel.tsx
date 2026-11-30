@@ -21,7 +21,7 @@ export const FilePanel: React.FC = () => {
     try {
       const items = await bridge.listDirectory(store.projectPath);
       setEntries(items.map(item => ({ ...item, path: `${store.projectPath.replace(/\/$/, '')}/${item.name}` }))
-        .sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name)));
+        .sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })));
     } finally { setLoading(false); }
   };
   useEffect(() => { if (store.sidebarVisible && store.sidebarMode === 'files') void load(); }, [store.sidebarVisible, store.sidebarMode, store.projectPath]);

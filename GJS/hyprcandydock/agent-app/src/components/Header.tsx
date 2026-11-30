@@ -26,6 +26,7 @@ import {
   Lock,
   PenLine,
   TerminalSquare,
+  Globe,
 } from 'lucide-react';
 import { useStore, setStore, storeActions, PRESET_MODELS, FilePane } from '../store';
 import { hasActiveAgentConfig } from '../utils/modelLabels';
@@ -320,6 +321,17 @@ export const Header: React.FC = () => {
               <button type="button" className="dropdown-item" onClick={handleOpenFolder}>
                 <FolderSearch size={13} color="var(--accent-yellow)" />
                 <span>Open Project Folder...</span>
+              </button>
+              <button
+                type="button"
+                className="dropdown-item"
+                onClick={() => {
+                  setShowDropdown(false);
+                  storeActions.openPreview('', 'Web Preview');
+                }}
+              >
+                <Globe size={13} color="var(--accent-cyan)" />
+                <span>Web Preview</span>
               </button>
               <div className="dropdown-divider" />
               <button

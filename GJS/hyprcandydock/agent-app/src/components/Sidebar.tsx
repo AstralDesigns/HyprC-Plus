@@ -355,7 +355,7 @@ export const Sidebar: React.FC = () => {
       const items = await bridge.listDirectory(folderPath);
       return items
         .map(i => ({ name: i.name, isDir: i.isDir, size: i.size, path: `${folderPath.replace(/\/$/, '')}/${i.name}` }))
-        .sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
+        .sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
     } catch (e: any) {
       const msg = String(e?.message || e || '');
       if (msg.includes('PERMISSION_DENIED') || msg.includes('Permission denied') || msg.includes('EACCES')) {
