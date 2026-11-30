@@ -40,7 +40,7 @@ ensure_docker_daemon() {
     fi
 }
 
-# Fix overlay-on-overlay issue (e.g. CachyOS / Arch BTRFS snapshot cowspace boot)
+# Fix overlay-on-overlay issue (live ISO cowspace or CachyOS BTRFS snapshot boot)
 ensure_storage_driver_ready() {
     if [ "$EUID" -ne 0 ]; then
         return 0
@@ -48,13 +48,34 @@ ensure_storage_driver_ready() {
 
     local root_fs
     root_fs=$(df -T / 2>/dev/null | awk 'NR==2 {print $2}')
-    local test_failed=0
 
-    # If root is overlayfs, containerd overlayfs snapshotter fails with EINVAL
     if [ "$root_fs" = "overlay" ]; then
+        # Live ISO: /var/lib/docker and /var/cache/docker both sit on overlayfs,
+        # which makes docker's overlay2 driver fail with EINVAL. Use tmpfs + vfs.
+        local restart_needed=0
+        mkdir -p /run/docker-data /etc/docker
+        if [ ! -f /etc/docker/daemon.json ] || ! grep -q '"vfs"' /etc/docker/daemon.json 2>/dev/null; then
+            cat > /etc/docker/daemon.json << 'EOF'
+{
+  "storage-driver": "vfs",
+  "data-root": "/run/docker-data"
+}
+EOF
+            restart_needed=1
+        fi
+        if [ "$restart_needed" -eq 1 ]; then
+            systemctl restart docker 2>/dev/null || true
+            sleep 1
+        fi
+        return 0
+    fi
+
+    # Installed system (btrfs/ext4): only fall back to /var/cache/docker if
+    # docker itself fails or busybox (when already cached) fails to run.
+    local test_failed=0
+    if ! docker info >/dev/null 2>&1; then
         test_failed=1
-    elif ! docker run --rm --net=none busybox true >/dev/null 2>&1; then
-        # Container mount failed, likely storage driver or snapshotter incompatibility
+    elif docker image inspect busybox >/dev/null 2>&1 && ! docker run --rm --net=none busybox true >/dev/null 2>&1; then
         test_failed=1
     fi
 

@@ -1849,7 +1849,7 @@ Item {
                                 win.webNavigateActive(win.searxBase)
                             }
                             win.webShowError = false
-                        } else if (healthRetry.attempts >= 25 || win.tab !== "websearch") {
+                        } else if (healthRetry.attempts >= 90 || win.tab !== "websearch") {
                             healthRetry.stop()
                             win.searxDockerStarting = false
                             // Background truth only — never paints the overlay over
