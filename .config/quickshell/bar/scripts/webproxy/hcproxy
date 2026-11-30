@@ -51,6 +51,7 @@ gen_ca() {
 
 import_ca() {
     mkdir -p "$NSSDB"
+    [ -f "$NSSDB/cert9.db" ] || certutil -d "sql:$NSSDB" -N --empty-password >/dev/null 2>&1 || true
     if certutil -d "sql:$NSSDB" -L 2>/dev/null | grep -q "hcproxy-mitm"; then
         echo "==> CA already trusted"
     else

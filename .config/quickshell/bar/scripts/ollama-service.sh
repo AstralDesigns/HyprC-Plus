@@ -5,7 +5,7 @@ ACTION="${1:-status}"
 PORT=11434
 
 is_running() {
-    curl -s --connect-timeout 1 "http://127.0.0.1:${PORT}/api/version" >/dev/null 2>&1
+    curl -s --noproxy '*' --connect-timeout 1 "http://127.0.0.1:${PORT}/api/version" >/dev/null 2>&1
 }
 
 case "$ACTION" in
@@ -26,8 +26,10 @@ case "$ACTION" in
             echo "active"
             exit 0
         fi
+        OLLAMA_BIN="$(command -v ollama || true)"
+        [ -n "$OLLAMA_BIN" ] || { echo "failed"; exit 1; }
         mkdir -p "$HOME/.local/share/hyprcandy"
-        setsid /usr/bin/ollama serve </dev/null > "$HOME/.local/share/hyprcandy/ollama.log" 2>&1 &
+        setsid "$OLLAMA_BIN" serve </dev/null > "$HOME/.local/share/hyprcandy/ollama.log" 2>&1 &
         for i in {1..25}; do
             if is_running; then
                 echo "active"

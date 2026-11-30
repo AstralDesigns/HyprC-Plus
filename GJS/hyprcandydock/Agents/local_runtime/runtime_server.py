@@ -290,15 +290,25 @@ def _parse_ollama_html(html_text: str) -> list[dict]:
 async def ollama_service_action(action: str):
     if action not in ("start", "stop", "toggle", "status"):
         raise HTTPException(status_code=400, detail="Invalid action")
+    host = _ai_settings.get("ollama", {}).get("host", "http://127.0.0.1:11434").replace("localhost", "127.0.0.1")
+    if action == "start":
+        try:
+            async with httpx.AsyncClient(timeout=1.5, trust_env=False) as client:
+                resp = await client.get(f"{host.rstrip('/')}/api/version")
+                if resp.status_code == 200:
+                    return {"status": "active", "returncode": 0}
+        except Exception:
+            pass
     try:
         proc = await asyncio.create_subprocess_exec(
-            OLLAMA_SERVICE_SCRIPT, action,
+            "bash", OLLAMA_SERVICE_SCRIPT, action,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
         stdout, stderr = await proc.communicate()
         status_text = stdout.decode().strip()
-        return {"status": status_text, "returncode": proc.returncode}
+        err_text = stderr.decode().strip()
+        return {"status": status_text, "returncode": proc.returncode, "error": err_text or None}
     except Exception as e:
         return {"status": "error", "error": str(e)}
 
@@ -308,7 +318,7 @@ async def ollama_status():
     if "localhost" in host:
         host = host.replace("localhost", "127.0.0.1")
     try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
+        async with httpx.AsyncClient(timeout=2.0, trust_env=False) as client:
             resp = await client.get(f"{host.rstrip('/')}/api/version")
             if resp.status_code == 200:
                 data = resp.json()
@@ -324,7 +334,7 @@ async def ollama_models():
         host = host.replace("localhost", "127.0.0.1")
     live_models: list[dict] = []
     try:
-        async with httpx.AsyncClient(timeout=4.0) as client:
+        async with httpx.AsyncClient(timeout=4.0, trust_env=False) as client:
             resp = await client.get(f"{host.rstrip('/')}/api/tags")
             if resp.status_code == 200:
                 data = resp.json()

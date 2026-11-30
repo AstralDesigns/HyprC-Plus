@@ -495,7 +495,7 @@ Item {
             // would be a second WebContentsAdapter and crash the shell).
             readonly property string webStatePath: Config.home
                 + "/.local/share/hyprcandy/websearch-startup-state.json"
-            property bool webEnabled: true
+            property bool webEnabled: false
             property bool webAdBlockEnabled: true
             // Ad/tracker blocker source, loaded from scripts/webscripts/adblock.js
             // so the blocklist is user-editable without touching QML. Empty until
@@ -559,6 +559,12 @@ Item {
                     // ~180MB is freed for the whole session until websearch is
                     // turned back on (no-op unless the proxy flag is present).
                     else if (!win.webEnabled) win._syncProxy(false)
+                }
+                onLoadFailed: {
+                    win.webEnabled = false
+                    win.webAdBlockEnabled = true
+                    win._webResolved = true
+                    win._syncProxy(false)
                 }
                 Component.onCompleted: reload()
             }
@@ -624,10 +630,10 @@ Item {
             function readWebStartupState() {
                 try {
                     const t = webStateFile.text()
-                    if (!t) return true
+                    if (!t) return false
                     const o = JSON.parse(t)
-                    return (o && typeof o.enabled === "boolean") ? o.enabled : true
-                } catch (e) { return true }
+                    return (o && typeof o.enabled === "boolean") ? o.enabled : false
+                } catch (e) { return false }
             }
 
             function readAdBlockState() {
@@ -897,9 +903,9 @@ Item {
                 const t = win._tabById(id)
                 if (t && dest && dest !== "about:blank") t.url = dest
                 if (win._activeTabObj() && win._activeTabObj()._id === id) {
-                    const err = (loadRequest.errorString !== "" && loadRequest.error)
+                    const err = (loadRequest.status === WebEngineView.LoadFailedStatus)
                     if (err && dest.indexOf(win.searxBase) === 0) win.webShowError = true
-                    else if (dest.indexOf(win.searxBase) !== 0) win.webShowError = false
+                    else if (loadRequest.status === WebEngineView.LoadSucceededStatus || dest.indexOf(win.searxBase) !== 0) win.webShowError = false
                 }
                 win.webRev++
             }
@@ -1401,7 +1407,7 @@ Item {
             readonly property string wsStateDir: Config.home + "/.local/share/hyprcandy"
             readonly property string runtimeDir: Config.home
                 + "/.hyprcandy/GJS/hyprcandydock/Agents/local_runtime"
-            property bool wsEnabled: true
+            property bool wsEnabled: false
             property bool runtimeStarted: false
             property bool _wsResolved: false
 
@@ -1414,6 +1420,10 @@ Item {
                     win._wsResolved = true
                     // Same resolved-gate as the web policy (3a).
                     if (win.wsEnabled && win.visible && win._wsResolved) win.ensureRuntimeBackend()
+                }
+                onLoadFailed: {
+                    win.wsEnabled = false
+                    win._wsResolved = true
                 }
                 Component.onCompleted: reload()
             }
@@ -1444,10 +1454,10 @@ Item {
                     // onLoaded only fires on a successful load -- same as the web
                     // state readers above.
                     const t = wsStateFile.text()
-                    if (!t) return true
+                    if (!t) return false
                     const o = JSON.parse(t)
-                    return (o && typeof o.enabled === "boolean") ? o.enabled : true
-                } catch (e) { return true }
+                    return (o && typeof o.enabled === "boolean") ? o.enabled : false
+                } catch (e) { return false }
             }
 
             // ── Python uvicorn runtime (_agentStartPythonRuntime parity) ──
@@ -1841,12 +1851,17 @@ Item {
                             win.searxDockerStarting = false
                             win.searxDockerAutoStarted = true
                             win.searxDown = false
-                            // SearXNG came up after a docker start: recover only an
-                            // ACTIVE tab that actually errored on the searx origin.
+                            // SearXNG came up after a docker start: recover an ACTIVE
+                            // tab that errored or stalled on the searx origin (e.g.
+                            // header showing bare "127.0.0.1" / empty title).
                             const t = win._activeTabObj()
-                            if (win.webShowError && win.tab === "websearch" && t
-                                    && String(t.url || "").indexOf(win.searxBase) === 0) {
-                                win.webNavigateActive(win.searxBase)
+                            if (win.tab === "websearch" && win.webEnabled && t
+                                    && String(t.url || "").indexOf(win.searxBase) === 0
+                                    && (win.webShowError || !win.activeView || !t.title
+                                        || String(t.title).indexOf("127.0.0.1") === 0)) {
+                                win.webNavigateActive(t.url || win.searxBase)
+                            } else if (win.tab === "websearch" && win.webEnabled) {
+                                win.syncWebSurface()
                             }
                             win.webShowError = false
                         } else if (healthRetry.attempts >= 90 || win.tab !== "websearch") {
