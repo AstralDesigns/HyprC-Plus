@@ -29,7 +29,7 @@ fi
 
 # ── Store folder absent or not a git repo → needs setup ───────────────────────
 if [ ! -d "$HC_STORE" ] || [ ! -d "$HC_STORE/.git" ]; then
-    tip="HC+ store not found — 󰇚 to set up and sync dotfiles."
+    tip="First update will take some time setting up the HC+ updates store folder"
     echo "$tip" > "$STATE_FILE"
     emit "true" "$tip" "true"
     exit 0

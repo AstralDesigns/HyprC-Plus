@@ -10,6 +10,7 @@ import { ProfileModal } from './components/ProfileModal';
 import { MemoryPanel } from './components/MemoryPanel';
 import { TerminalPanel } from './components/TerminalPanel';
 import { PasswordPromptDialog } from './components/PasswordPromptDialog';
+import { WorkspaceFileDialog } from './components/WorkspaceFileDialog';
 import { agentEngine } from './engine/agent-engine';
 
 interface ErrorBoundaryProps { children: ReactNode; }
@@ -249,10 +250,16 @@ export const App: React.FC = () => {
         storeActions.cycleActivePane(ev.shiftKey ? -1 : 1);
         return;
       }
-      // Ctrl+O opens a folder via the native picker.
+      // Ctrl+O opens a file via the workspace picker (active file's dir, or Home).
       if ((ev.ctrlKey || ev.metaKey) && (ev.key === 'o' || ev.key === 'O')) {
         ev.preventDefault();
-        storeActions.openFolderDialog();
+        const st = getStore();
+        const active = st.panes.find((p) => p.id === st.activePaneId);
+        const ap = active?.path || '';
+        const startFolder = ap.startsWith('/') ? (ap.slice(0, ap.lastIndexOf('/')) || '/') : undefined;
+        void bridge.openFileDialog({ directory: false, currentFolder: startFolder }).then((picked) => {
+          if (picked) storeActions.openFileByPath(picked);
+        });
         return;
       }
       // Ctrl+1 / Ctrl+2 toggle the floating side panels (same key shows/hides).
@@ -365,6 +372,19 @@ export const App: React.FC = () => {
     };
     el.addEventListener('scroll', enforceZeroScrollLeft);
     return () => el.removeEventListener('scroll', enforceZeroScrollLeft);
+  }, []);
+
+  // Suppress QtWebEngine's native context menu (Back/Forward/Reload/Save page)
+  // across workspace dialogs, panels, and canvases while preserving custom
+  // React context menus and leaving the Web Preview iframe untouched.
+  useEffect(() => {
+    const onContextMenu = (e: MouseEvent) => {
+      if (e.defaultPrevented) return;
+      if (e.target instanceof Element && e.target.closest('.web-preview-frame')) return;
+      e.preventDefault();
+    };
+    document.addEventListener('contextmenu', onContextMenu);
+    return () => document.removeEventListener('contextmenu', onContextMenu);
   }, []);
 
   // External-change detection. The inotify feed (fs_drain, separate effect
@@ -508,6 +528,7 @@ export const App: React.FC = () => {
         <ProfileModal />
         <MemoryPanel />
         <PasswordPromptDialog />
+        <WorkspaceFileDialog />
       </div>
     </AppErrorBoundary>
   );

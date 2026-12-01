@@ -688,7 +688,7 @@ export const Composer: React.FC = () => {
 
   const handleAttachFile = async () => {
     try {
-      const picked = await bridge.openFileDialog({ directory: false, currentFolder: store.projectPath });
+      const picked = await bridge.openFileDialog({ directory: false });
       if (picked) {
         const paths = picked.split(/[|\n]/).map(s => s.trim()).filter(Boolean);
         for (const p of paths) {

@@ -824,7 +824,7 @@ export const Canvas: React.FC = () => {
             type="button"
             className="empty-action-btn"
             onClick={async () => {
-              const picked = await bridge.openFileDialog({ directory: false, currentFolder: store.projectPath });
+              const picked = await bridge.openFileDialog({ directory: false });
               if (picked) storeActions.openFileByPath(picked);
             }}
           >

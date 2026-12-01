@@ -623,6 +623,7 @@ body,
   cursor: default;
   /* Invisible but captures pointer events when visible */
 }
+
 .panels-backdrop.panels-backdrop-hidden {
   display: none;
   pointer-events: none;
@@ -1314,19 +1315,24 @@ body,
   max-width: 100%;
   box-sizing: border-box;
 }
+
 .storage-strip:hover {
   scrollbar-color: color-mix(in srgb, var(--matugen-outline, #546e7a) 40%, transparent) transparent;
 }
+
 .storage-strip::-webkit-scrollbar {
   height: 3px;
 }
+
 .storage-strip::-webkit-scrollbar-track {
   background: transparent;
 }
+
 .storage-strip::-webkit-scrollbar-thumb {
   background: transparent;
   border-radius: 3px;
 }
+
 .storage-strip:hover::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--matugen-outline, #546e7a) 40%, transparent);
 }
@@ -1346,38 +1352,53 @@ body,
   flex-shrink: 0;
   transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
+
 .storage-chip:hover:not(:disabled) {
   background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 18%, transparent);
   color: var(--text-primary);
   border-color: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 55%, transparent);
 }
+
 .storage-chip.mounted {
   color: var(--matugen-primary, #a0c9dc);
   border-color: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 40%, transparent);
 }
+
 .storage-chip.unmounted {
   opacity: 0.65;
 }
+
 .storage-chip:disabled {
   cursor: default;
   opacity: 0.45;
 }
+
 .storage-chip-label {
   max-width: 90px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 .storage-chip-dot {
   width: 5px;
   height: 5px;
   border-radius: 50%;
   flex-shrink: 0;
 }
+
 .storage-chip-dot.unmounted-dot {
   background: color-mix(in srgb, var(--matugen-error, #ffb4ab) 70%, transparent);
 }
-@keyframes storage-spin { to { transform: rotate(360deg); } }
-.spin { animation: storage-spin 0.8s linear infinite; }
+
+@keyframes storage-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: storage-spin 0.8s linear infinite;
+}
 
 .sidebar-breadcrumbs {
   display: flex;
@@ -3253,6 +3274,7 @@ body,
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--matugen-outline, #546e7a) 30%, transparent);
 }
+
 .markdown-body th {
   background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 18%, transparent);
   color: var(--matugen-on-surface, #e4eef3);
@@ -3264,6 +3286,7 @@ body,
   font-size: 11px;
   letter-spacing: 0.03em;
 }
+
 .markdown-body td {
   padding: 6px 10px;
   border-bottom: 1px solid color-mix(in srgb, var(--matugen-outline, #546e7a) 18%, transparent);
@@ -3271,12 +3294,15 @@ body,
   vertical-align: top;
   line-height: 1.5;
 }
+
 .markdown-body tr:last-child td {
   border-bottom: none;
 }
+
 .markdown-body tr:nth-child(even) td {
   background: color-mix(in srgb, var(--matugen-surface-variant, #2a3c46) 28%, transparent);
 }
+
 /* Static zebra only — no hover highlight on the skipped rows. */
 
 /* ── Tool cards ──────────────────────────────────────────────────────── */
@@ -5133,6 +5159,7 @@ body,
   overflow-x: auto;
   scrollbar-width: none;
 }
+
 .terminal-tabs-row::-webkit-scrollbar {
   display: none;
 }
@@ -5172,6 +5199,7 @@ body,
   opacity: 0.75;
   flex-shrink: 0;
 }
+
 .terminal-tab-chip.active .terminal-tab-icon {
   opacity: 1;
   color: var(--matugen-primary, #a0c9dc);
@@ -5290,10 +5318,9 @@ body,
   padding: 6px 12px;
   border-radius: var(--radius-sm);
   background: linear-gradient(90deg,
-    color-mix(in srgb, var(--matugen-primary, #a0c9dc) 14%, transparent),
-    color-mix(in srgb, var(--matugen-on-secondary, #1d343c) 26%, transparent),
-    color-mix(in srgb, var(--matugen-primary, #a0c9dc) 14%, transparent)
-  );
+      color-mix(in srgb, var(--matugen-primary, #a0c9dc) 14%, transparent),
+      color-mix(in srgb, var(--matugen-on-secondary, #1d343c) 26%, transparent),
+      color-mix(in srgb, var(--matugen-primary, #a0c9dc) 14%, transparent));
   background-size: 200% 100%;
   border: 1px solid color-mix(in srgb, var(--matugen-primary, #a0c9dc) 30%, transparent);
   cursor: pointer;
@@ -6525,10 +6552,16 @@ body,
   overflow-y: auto;
   scrollbar-width: none;
 }
+
 /* Auto margins centre the dashes when they fit and collapse to 0 when the
    outline overflows, so long outlines scroll from the top, never clip. */
-.md-outline-rail .md-outline-dash:first-child { margin-top: auto; }
-.md-outline-rail .md-outline-dash:last-child { margin-bottom: auto; }
+.md-outline-rail .md-outline-dash:first-child {
+  margin-top: auto;
+}
+
+.md-outline-rail .md-outline-dash:last-child {
+  margin-bottom: auto;
+}
 
 .md-outline-rail::-webkit-scrollbar {
   display: none;
@@ -6553,12 +6586,35 @@ body,
   background: var(--matugen-primary, #a0c9dc);
 }
 
-.md-outline-l1 { width: 20px; margin-left: 0; }
-.md-outline-l2 { width: 16px; margin-left: 4px; }
-.md-outline-l3 { width: 12px; margin-left: 8px; }
-.md-outline-l4 { width: 9px; margin-left: 12px; }
-.md-outline-l5 { width: 7px; margin-left: 16px; }
-.md-outline-l6 { width: 5px; margin-left: 20px; }
+.md-outline-l1 {
+  width: 20px;
+  margin-left: 0;
+}
+
+.md-outline-l2 {
+  width: 16px;
+  margin-left: 4px;
+}
+
+.md-outline-l3 {
+  width: 12px;
+  margin-left: 8px;
+}
+
+.md-outline-l4 {
+  width: 9px;
+  margin-left: 12px;
+}
+
+.md-outline-l5 {
+  width: 7px;
+  margin-left: 16px;
+}
+
+.md-outline-l6 {
+  width: 5px;
+  margin-left: 20px;
+}
 
 /* ── Standard diff semantics (palette-independent, GitHub-dark hues) ──── */
 .markdown-body code.md-diff {
@@ -6572,18 +6628,34 @@ body,
   margin: 0 -14px;
 }
 
-.md-diff-add { color: #3fb950; background: rgba(46, 160, 67, 0.15); }
-.md-diff-del { color: #f85149; background: rgba(248, 81, 73, 0.15); }
-.md-diff-hunk { color: #a371f7; background: rgba(163, 113, 247, 0.12); }
-.md-diff-ctx { color: var(--text-code); }
+.md-diff-add {
+  color: #3fb950;
+  background: rgba(46, 160, 67, 0.15);
+}
+
+.md-diff-del {
+  color: #f85149;
+  background: rgba(248, 81, 73, 0.15);
+}
+
+.md-diff-hunk {
+  color: #a371f7;
+  background: rgba(163, 113, 247, 0.12);
+}
+
+.md-diff-ctx {
+  color: var(--text-code);
+}
 
 /* ── Markdown palette variety: matugen structure + wallust accents ────── */
 .markdown-body h1 {
   color: var(--wallust-color5, #e5c07b);
 }
+
 .markdown-body h2 {
   color: var(--wallust-color2, #e5c07b);
 }
+
 .markdown-body h3,
 .markdown-body h4 {
   color: var(--wallust-color3, #e5c07b);
@@ -6631,4 +6703,646 @@ body,
 .markdown-body table th {
   background: color-mix(in srgb, var(--matugen-surface-container-high, #23343c) 80%, transparent);
   border-bottom: 1px solid color-mix(in srgb, var(--matugen-primary, #a0c9dc) 35%, transparent);
+}
+
+/* ── Internal Workspace File/Folder Dialog ────────────────────────────── */
+.ws-file-dialog {
+  width: min(560px, 92vw);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: color-mix(in srgb, var(--matugen-on-secondary, #101c22) 96%, #000);
+  border: 1px solid color-mix(in srgb, var(--wallust-color3, #e5c07b) 22%, transparent);
+  border-radius: 12px;
+}
+
+.ws-file-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ws-file-dialog-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-file-dialog-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--matugen-on-surface, #dde3e8);
+}
+
+.ws-file-nav-row,
+.ws-file-save-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ws-file-save-label {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  flex: 0 0 auto;
+}
+
+.ws-file-path-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--wallust-color3, #e5c07b) 20%, transparent);
+  background: color-mix(in srgb, var(--matugen-surface-container, #18262d) 75%, transparent);
+  color: var(--matugen-on-surface, #dde3e8);
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+  outline: none;
+}
+
+.ws-file-path-input:focus {
+  border-color: var(--matugen-primary, #a0c9dc);
+}
+
+.ws-file-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--matugen-surface-container, #18262d) 50%, transparent);
+}
+
+.ws-file-filter-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--matugen-on-surface, #dde3e8);
+  font-size: 11.5px;
+}
+
+.ws-file-icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.ws-file-icon-btn:hover,
+.ws-file-icon-btn.active {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 14%, transparent);
+  color: var(--matugen-primary, #a0c9dc);
+}
+
+.ws-file-list {
+  flex: 1;
+  min-height: 220px;
+  max-height: 46vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--matugen-surface-container-low, #142026) 70%, transparent);
+}
+
+.ws-file-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--matugen-on-surface, #dde3e8);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-file-row:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--matugen-on-surface, #dde3e8) 8%, transparent);
+}
+
+.ws-file-row.selected {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 20%, transparent);
+  color: var(--matugen-primary, #a0c9dc);
+}
+
+.ws-file-row.dimmed {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ws-file-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-file-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 160px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ws-file-error {
+  color: #ef4444;
+}
+
+.ws-file-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.ws-file-cancel-btn,
+.ws-file-confirm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ws-file-cancel-btn {
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.ws-file-confirm-btn {
+  border: none;
+  background: var(--matugen-primary, #a0c9dc);
+  color: var(--matugen-on-primary, #0d1b22);
+}
+
+.ws-file-confirm-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ── Wide 3-pane WorkspaceFileDialog ──────────────────────────────────── */
+.ws-fd-dialog {
+  width: min(760px, 88vw);
+  max-width: 92vw;
+  height: min(580px, 84vh);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  background: var(--matugen-on-secondary, #1d343c);
+  border: 1px solid color-mix(in srgb, var(--wallust-color3, #e5c07b) 22%, transparent);
+  border-radius: 12px;
+}
+
+.ws-fd-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--matugen-surface-container, #18262d) 70%, transparent);
+}
+
+.ws-fd-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--matugen-on-surface, #dde3e8);
+}
+
+.ws-fd-cancel-btn {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ws-fd-cancel-btn:hover {
+  color: var(--matugen-on-surface, #dde3e8);
+  border-color: color-mix(in srgb, var(--matugen-on-surface, #dde3e8) 25%, transparent);
+}
+
+.ws-fd-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ws-fd-save-bar,
+.ws-fd-nav-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--matugen-surface-container-low, #142026) 65%, transparent);
+}
+
+.ws-fd-breadcrumbs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  padding: 2px 6px;
+  height: 28px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--matugen-surface-container, #18262d) 60%, transparent);
+  border: 1px solid var(--border-subtle);
+}
+
+.ws-fd-bc-sep {
+  color: var(--text-muted);
+  font-size: 11px;
+  padding: 0 2px;
+}
+
+.ws-fd-bc-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ws-fd-bc-btn:hover {
+  background: color-mix(in srgb, var(--matugen-on-surface, #dde3e8) 8%, transparent);
+  color: var(--matugen-on-surface, #dde3e8);
+}
+
+.ws-fd-bc-btn.current {
+  color: var(--matugen-on-surface, #dde3e8);
+  font-weight: 600;
+}
+
+.ws-fd-search-input {
+  width: 160px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--matugen-primary, #a0c9dc);
+  background: color-mix(in srgb, var(--matugen-surface, #101c22) 85%, transparent);
+  color: var(--matugen-on-surface, #dde3e8);
+  font-size: 11.5px;
+  outline: none;
+}
+
+.ws-fd-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(150px, 185px) minmax(240px, 1fr) minmax(190px, 240px);
+}
+
+.ws-fd-places {
+  overflow-y: auto;
+  padding: 8px 6px;
+  border-right: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--matugen-surface-container-low, #142026) 80%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ws-fd-places-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ws-fd-places-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  padding: 2px 8px 4px;
+}
+
+.ws-fd-place-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--matugen-on-surface, #dde3e8);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-fd-place-btn:hover {
+  background: color-mix(in srgb, var(--matugen-on-surface, #dde3e8) 8%, transparent);
+}
+
+.ws-fd-place-btn.active {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 18%, transparent);
+  color: var(--matugen-primary, #a0c9dc);
+}
+
+.ws-fd-place-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-fd-place-size {
+  font-size: 10px;
+  color: var(--text-muted);
+  flex: 0 0 auto;
+}
+
+.ws-fd-list {
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ws-fd-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--matugen-on-surface, #dde3e8);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.ws-fd-row:hover:not(.dimmed) {
+  background: color-mix(in srgb, var(--matugen-on-surface, #dde3e8) 7%, transparent);
+}
+
+.ws-fd-row.selected {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 20%, transparent);
+  color: var(--matugen-primary, #a0c9dc);
+}
+
+.ws-fd-row.dimmed {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ws-fd-chevron {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.ws-fd-chevron:hover {
+  background: color-mix(in srgb, var(--matugen-on-surface, #dde3e8) 12%, transparent);
+  color: var(--matugen-on-surface, #dde3e8);
+}
+
+.ws-fd-chevron-spacer {
+  width: 16px;
+  flex: 0 0 auto;
+}
+
+.ws-fd-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-fd-row-size {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  flex: 0 0 auto;
+}
+
+.ws-fd-preview {
+  border-left: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--matugen-surface-container-low, #142026) 55%, transparent);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  padding: 10px;
+}
+
+.ws-fd-preview-empty,
+.ws-fd-preview-meta {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12px;
+  padding: 12px;
+}
+
+.ws-fd-preview-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--matugen-on-surface, #dde3e8);
+  word-break: break-all;
+}
+
+.ws-fd-preview-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ws-fd-preview-path {
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  word-break: break-all;
+  opacity: 0.8;
+}
+
+.ws-fd-preview-media-wrap,
+.ws-fd-preview-text-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ws-fd-preview-img,
+.ws-fd-preview-video {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.ws-fd-preview-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ws-fd-preview-caption > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--matugen-on-surface, #dde3e8);
+}
+
+.ws-fd-preview-pre {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 8px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--matugen-on-surface, #dde3e8);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ws-fd-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--matugen-surface-container, #18262d) 70%, transparent);
+}
+
+.ws-fd-footer-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.ws-fd-filter-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.ws-fd-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--matugen-primary, #a0c9dc) 25%, transparent);
+  background: var(--matugen-on-secondary, #1d343c);
+  color: var(--matugen-primary, #a0c9dc);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--transition-fast, 0.15s ease), border-color var(--transition-fast, 0.15s ease);
+}
+
+.ws-fd-filter-btn:hover,
+.ws-fd-filter-btn.open {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 10%, var(--matugen-on-secondary, #1d343c));
+  border-color: var(--matugen-primary, #a0c9dc);
+}
+
+.ws-fd-filter-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  min-width: 170px;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--matugen-on-secondary, #1d343c);
+  border: 1px solid color-mix(in srgb, var(--matugen-primary, #a0c9dc) 28%, transparent);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 20;
+}
+
+.ws-fd-filter-option {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--matugen-primary, #a0c9dc);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition-fast, 0.15s ease);
+}
+
+.ws-fd-filter-option:hover,
+.ws-fd-filter-option.active {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 10%, transparent);
 }

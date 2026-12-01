@@ -604,7 +604,7 @@ const FilesChangedWidget: React.FC<{
         <div
           className="files-changed-header"
           onClick={() => setExpanded(e => !e)}
-          title="Click to toggle changed files list"
+          data-tip="Click to toggle changed files list"
         >
           <div className="files-changed-title">
             {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}

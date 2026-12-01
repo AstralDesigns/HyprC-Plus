@@ -49,18 +49,27 @@ function scheduleShow(el: Element, text: string) {
   }, DELAY);
 }
 
-// Put the native `title` back and hide the tip.
+// Put the tip away (since `title` is already hoisted to `data-tip`, QtWebEngine
+// never sees a native `title` attribute to flash).
 function reset() {
   clearPending();
-  if (current) {
-    const orig = current.getAttribute('data-hc-tip');
-    if (orig !== null) {
-      current.setAttribute('title', orig);
-      current.removeAttribute('data-hc-tip');
-    }
-    current = null;
-  }
+  current = null;
   if (tipEl) tipEl.classList.remove('show');
+}
+
+function hoistTitleAttr(el: Element) {
+  if (!el.hasAttribute('title')) return;
+  const t = el.getAttribute('title');
+  el.removeAttribute('title');
+  if (t && !el.hasAttribute('data-tip')) {
+    el.setAttribute('data-tip', t);
+  }
+}
+
+function hoistSubtree(root: Node) {
+  if (!(root instanceof Element)) return;
+  hoistTitleAttr(root);
+  root.querySelectorAll('[title]').forEach(hoistTitleAttr);
 }
 
 function place(el: Element, tip: HTMLDivElement) {
@@ -133,6 +142,26 @@ function onOut(e: MouseEvent) {
 
 export function initGlobalTooltips() {
   if (typeof document === 'undefined') return;
+  // Proactively hoist all `title` attributes to `data-tip` so QtWebEngine
+  // never sees a native `title` attribute to flash before mouseover runs.
+  if (document.body) hoistSubtree(document.body);
+  const mo = new MutationObserver((mutations) => {
+    for (const m of mutations) {
+      if (m.type === 'attributes' && m.target instanceof Element) {
+        hoistTitleAttr(m.target);
+      } else if (m.type === 'childList') {
+        m.addedNodes.forEach(hoistSubtree);
+      }
+    }
+  });
+  if (document.body) {
+    mo.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['title'],
+    });
+  }
   // Capture phase so we run before any component handlers / React root.
   document.addEventListener('mouseover', onOver, true);
   document.addEventListener('mouseout', onOut, true);

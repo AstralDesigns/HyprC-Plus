@@ -246,7 +246,9 @@ export const Header: React.FC = () => {
   const handleOpenFile = async () => {
     setShowDropdown(false);
     try {
-      const picked = await bridge.openFileDialog({ directory: false, currentFolder: store.projectPath });
+      const p = activePane?.path || '';
+      const startFolder = p.startsWith('/') ? (p.slice(0, p.lastIndexOf('/')) || '/') : undefined;
+      const picked = await bridge.openFileDialog({ directory: false, currentFolder: startFolder });
       if (picked) storeActions.openFileByPath(picked);
     } catch (e) {
       console.warn('Open file error:', e);

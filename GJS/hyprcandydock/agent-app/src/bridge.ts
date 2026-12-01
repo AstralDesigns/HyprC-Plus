@@ -7,6 +7,8 @@
  * Local inference (llama.cpp, WebLLM) is fully retired — BYOK and cloud only.
  */
 
+import { requestWorkspaceFileDialog } from './components/WorkspaceFileDialog';
+
 export interface HostMessage {
   id?: string;
   type: string;
@@ -326,14 +328,18 @@ class AgentBridge {
   }
 
   public openFileDialog(options?: { title?: string; directory?: boolean; currentFolder?: string }): Promise<string | null> {
+    const internal = requestWorkspaceFileDialog({ ...(options || {}), save: false });
+    if (internal) return internal;
     return this.postToHost('file_dialog', options || {});
   }
 
   /**
-   * System portal-style "Save As" picker (zenity --save on the host). Returns
-   * the chosen target path without creating it — the caller writes the bytes.
+   * Internal workspace "Save As" picker (falls back to host portal if unmounted).
+   * Returns the chosen target path without creating it — the caller writes the bytes.
    */
   public saveFileDialog(options?: { title?: string; suggestedName?: string; currentFolder?: string }): Promise<string | null> {
+    const internal = requestWorkspaceFileDialog({ ...(options || {}), save: true });
+    if (internal) return internal;
     return this.postToHost('file_dialog', { ...(options || {}), save: true });
   }
 

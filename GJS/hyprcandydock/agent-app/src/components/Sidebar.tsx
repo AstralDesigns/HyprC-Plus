@@ -787,6 +787,17 @@ export const Sidebar: React.FC = () => {
     const isModifier = e.ctrlKey || e.metaKey || e.altKey;
     const isTargetInput = (e.target as HTMLElement)?.tagName === 'INPUT';
 
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'h') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (store.sidebarMode === 'project') {
+        storeActions.toggleProjectDotfiles();
+      } else {
+        storeActions.toggleDotfiles();
+      }
+      return;
+    }
+
     // If typing a regular character or backspace while inside sidebar (even when input not focused),
     // focus the active sub-tab's search input so text begins showing immediately.
     if (!isModifier && !isTargetInput) {
@@ -896,7 +907,26 @@ export const Sidebar: React.FC = () => {
     }
   };
 
+  // If the workspace file dialog is already open when the sidebar opens or
+  // switches tabs, sync the active sidebar tab's hidden-files flag to match it.
+  useEffect(() => {
+    if (!store.sidebarVisible || store.dialogShowHidden === null) return;
+    if (store.sidebarMode === 'project') {
+      if (store.showProjectDotfiles !== store.dialogShowHidden) {
+        setStore({ showProjectDotfiles: store.dialogShowHidden });
+      }
+    } else {
+      if (store.showDotfiles !== store.dialogShowHidden) {
+        setStore({ showDotfiles: store.dialogShowHidden });
+        storeActions.refreshDirectory();
+      }
+    }
+  }, [store.sidebarVisible, store.sidebarMode]);
+
   const renderProjectEntry = (entry: ProjectEntry, depth: number): React.ReactNode => {
+    if (!store.showProjectDotfiles && entry.name.startsWith('.')) {
+      return null;
+    }
     const isExpanded = expandedFolders.has(entry.path);
     const isLoading = loadingFolders.has(entry.path);
     const children = folderChildren[entry.path] || [];
@@ -920,7 +950,6 @@ export const Sidebar: React.FC = () => {
             if (entry.isDir) toggleProjectFolder(entry.path);
             else storeActions.openFileByPath(entry.path);
           }}
-          title={entry.path}
         >
           {entry.isDir ? (
             isExpanded ? <ChevronDown size={11} className="tree-arrow" /> : <ChevronRight size={11} className="tree-arrow" />
@@ -934,7 +963,7 @@ export const Sidebar: React.FC = () => {
             getFileIcon(entry.name, false)
           )}
 
-          <span className="tree-item-label">{entry.name}</span>
+          <span className="tree-item-label" title={entry.path}>{entry.name}</span>
 
           {!entry.isDir && fileStatusClass(entry.path, store.gitStatus, store.errorFiles) && (
             <span
@@ -1045,7 +1074,7 @@ export const Sidebar: React.FC = () => {
               type="button"
               className={`nav-btn ${store.showDotfiles ? 'active' : ''}`}
               onClick={() => storeActions.toggleDotfiles()}
-              title={store.showDotfiles ? 'Hide hidden files' : 'Show hidden files'}
+              title={store.showDotfiles ? 'Hide hidden files (Ctrl+H)' : 'Show hidden files (Ctrl+H)'}
             >
               {store.showDotfiles ? <Eye size={13} /> : <EyeOff size={13} />}
             </button>
@@ -1139,10 +1168,9 @@ export const Sidebar: React.FC = () => {
                       }
                     }}
                     onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setContextMenu({ x: event.clientX, y: event.clientY, entry: { name: item.name, isDir: item.type === 'folder', size: item.size || 0, path: item.path } }); }}
-                    title={item.path}
                   >
                     {getFileIcon(item.name, item.type === 'folder')}
-                    <span className="file-row-name">{item.name}</span>
+                    <span className="file-row-name" title={item.path}>{item.name}</span>
                     {item.type === 'file' && <span className="file-row-size">{formatSize(item.size)}</span>}
 
                     {item.type === 'file' && (
@@ -1171,6 +1199,14 @@ export const Sidebar: React.FC = () => {
               <span className="project-root-name">{projectFolderName}</span>
             </div>
             <div className="project-actions">
+              <button
+                type="button"
+                className={`nav-btn ${store.showProjectDotfiles ? 'active' : ''}`}
+                onClick={() => storeActions.toggleProjectDotfiles()}
+                title={store.showProjectDotfiles ? 'Hide hidden files (Ctrl+H)' : 'Show hidden files (Ctrl+H)'}
+              >
+                {store.showProjectDotfiles ? <Eye size={13} /> : <EyeOff size={13} />}
+              </button>
               <button type="button" className="nav-btn" onClick={handlePickProjectFolder} title="Open project folder...">
                 <FolderSearch size={13} />
               </button>
@@ -1205,7 +1241,9 @@ export const Sidebar: React.FC = () => {
               ) : (
                 <>
                   <div className="sidebar-search-section-label">Matches (recursive)</div>
-                  {projectResults.map(entry => (
+                  {projectResults
+                    .filter(entry => store.showProjectDotfiles || !entry.name.startsWith('.'))
+                    .map(entry => (
                     <div
                       key={entry.path}
                       data-nav-path={entry.path}
@@ -1234,14 +1272,25 @@ export const Sidebar: React.FC = () => {
         </div>
       )}
       {contextMenu && createPortal(
-        <div className="agent-context-menu tab-context-menu" style={{ left: contextMenu.x, top: contextMenu.y }} onPointerDown={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}>
-          <button onClick={() => void runFileAction('copy')}><Copy size={12} /> Copy to...</button>
-          <button onClick={() => void runFileAction('move')}><Move size={12} /> Move to...</button>
-          <button onClick={() => void runFileAction('copy-path')}><Clipboard size={12} /> Copy path</button>
-          <div className="menu-separator" />
-          <button onClick={() => void runFileAction('rename')}><PenLine size={12} /> Rename</button>
-          <button className="danger" onClick={() => void runFileAction('delete')}><Trash2 size={12} /> Delete</button>
-        </div>,
+        (() => {
+          const flipUp = contextMenu.y + 190 > window.innerHeight;
+          const posStyle: React.CSSProperties = {
+            left: Math.min(contextMenu.x, Math.max(8, window.innerWidth - 180)),
+            ...(flipUp
+              ? { bottom: Math.max(8, window.innerHeight - contextMenu.y) }
+              : { top: Math.max(8, contextMenu.y) }),
+          };
+          return (
+            <div className="agent-context-menu tab-context-menu" style={posStyle} onPointerDown={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}>
+              <button onClick={() => void runFileAction('copy')}><Copy size={12} /> Copy to...</button>
+              <button onClick={() => void runFileAction('move')}><Move size={12} /> Move to...</button>
+              <button onClick={() => void runFileAction('copy-path')}><Clipboard size={12} /> Copy path</button>
+              <div className="menu-separator" />
+              <button onClick={() => void runFileAction('rename')}><PenLine size={12} /> Rename</button>
+              <button className="danger" onClick={() => void runFileAction('delete')}><Trash2 size={12} /> Delete</button>
+            </div>
+          );
+        })(),
         document.body,
       )}
       {pendingDelete && createPortal(

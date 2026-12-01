@@ -1,0 +1,955 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Folder,
+  FolderOpen,
+  File,
+  FileText,
+  FileCode2,
+  Image as ImageIcon,
+  Film,
+  Music,
+  Home,
+  Monitor,
+  Download,
+  HardDrive,
+  ChevronRight,
+  ChevronDown,
+  ChevronUp,
+  ArrowLeft,
+  ArrowUp,
+  Eye,
+  EyeOff,
+  Search,
+  Check,
+  Loader2,
+  Edit3,
+  FolderRoot,
+} from 'lucide-react';
+import { bridge } from '../bridge';
+import { getStore, setStore, storeActions, useStoreSelector } from '../store';
+import { getMediaUrl } from '../utils/media';
+
+export interface WorkspaceFileDialogOptions {
+  title?: string;
+  directory?: boolean;
+  save?: boolean;
+  suggestedName?: string;
+  currentFolder?: string;
+}
+
+interface PendingDialog {
+  options: WorkspaceFileDialogOptions;
+  resolve: (result: string | null) => void;
+}
+
+type DialogListener = (req: PendingDialog | null) => void;
+let _listener: DialogListener | null = null;
+
+export function requestWorkspaceFileDialog(
+  options: WorkspaceFileDialogOptions = {},
+): Promise<string | null> | null {
+  if (!_listener) return null;
+  return new Promise<string | null>((resolve) => {
+    _listener?.({ options, resolve });
+  });
+}
+
+export function getWorkspaceHomeDir(): string {
+  return (window as any).__hyprcandyHome || '/home';
+}
+
+interface DirEntry {
+  name: string;
+  isDir: boolean;
+  size: number;
+  path: string;
+}
+
+interface StorageDevice {
+  name: string;
+  label: string;
+  fstype: string;
+  mountpoint: string | null;
+  size: string;
+  hotplug: boolean;
+  path: string;
+}
+
+type FilterKind = 'all' | 'code' | 'images' | 'media' | 'docs';
+
+const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico']);
+const VIDEO_EXTS = new Set(['mp4', 'webm', 'mkv', 'mov', 'avi', 'm4v']);
+const AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus']);
+const CODE_EXTS = new Set([
+  'ts', 'tsx', 'js', 'jsx', 'py', 'rs', 'go', 'c', 'cpp', 'h', 'hpp',
+  'qml', 'lua', 'sh', 'bash', 'zsh', 'fish', 'json', 'toml', 'yaml', 'yml',
+  'css', 'scss', 'html', 'xml', 'conf', 'ini', 'env', 'nix', 'sql',
+]);
+const DOC_EXTS = new Set(['md', 'txt', 'rst', 'log', 'csv', 'pdf']);
+
+function extOf(name: string): string {
+  const i = name.lastIndexOf('.');
+  return i > 0 ? name.slice(i + 1).toLowerCase() : '';
+}
+
+function parentOf(dirPath: string): string {
+  const clean = dirPath.replace(/\/+$/, '');
+  if (!clean || clean === '/') return '/';
+  const idx = clean.lastIndexOf('/');
+  return idx <= 0 ? '/' : clean.slice(0, idx);
+}
+
+function joinPath(dir: string, name: string): string {
+  const clean = dir.replace(/\/+$/, '');
+  return clean ? `${clean}/${name}` : `/${name}`;
+}
+
+function formatSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+function sortEntries(items: Array<{ name: string; isDir: boolean; size: number }>, dir: string): DirEntry[] {
+  return (items || [])
+    .map((i) => ({
+      name: i.name,
+      isDir: i.isDir,
+      size: i.size,
+      path: joinPath(dir, i.name),
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.isDir) - Number(a.isDir) ||
+        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+    );
+}
+
+function entryMatchesFilter(entry: DirEntry, filterKind: FilterKind, query: string, showHidden: boolean): boolean {
+  if (!showHidden && entry.name.startsWith('.')) return false;
+  if (query && !entry.name.toLowerCase().includes(query)) return false;
+  if (entry.isDir || filterKind === 'all') return true;
+  const ext = extOf(entry.name);
+  if (filterKind === 'images') return IMAGE_EXTS.has(ext);
+  if (filterKind === 'media') return VIDEO_EXTS.has(ext) || AUDIO_EXTS.has(ext);
+  if (filterKind === 'code') return CODE_EXTS.has(ext);
+  if (filterKind === 'docs') return DOC_EXTS.has(ext);
+  return true;
+}
+
+function EntryIcon({ entry }: { entry: DirEntry }) {
+  if (entry.isDir) return <Folder size={14} color="var(--accent-yellow)" />;
+  const ext = extOf(entry.name);
+  if (IMAGE_EXTS.has(ext)) return <ImageIcon size={14} color="var(--accent-cyan)" />;
+  if (VIDEO_EXTS.has(ext)) return <Film size={14} color="var(--accent-magenta, #c678dd)" />;
+  if (AUDIO_EXTS.has(ext)) return <Music size={14} color="var(--accent-green)" />;
+  if (CODE_EXTS.has(ext)) return <FileCode2 size={14} color="var(--matugen-primary, #a0c9dc)" />;
+  if (DOC_EXTS.has(ext)) return <FileText size={14} color="var(--text-secondary)" />;
+  return <File size={14} color="var(--text-muted)" />;
+}
+
+export const WorkspaceFileDialog: React.FC = () => {
+  const [req, setReq] = useState<PendingDialog | null>(null);
+  const [currentDir, setCurrentDir] = useState<string>('');
+  const [navHistory, setNavHistory] = useState<string[]>([]);
+  const [editingPath, setEditingPath] = useState(false);
+  const [pathInput, setPathInput] = useState<string>('');
+  const [entries, setEntries] = useState<DirEntry[]>([]);
+  const [expanded, setExpanded] = useState<Record<string, DirEntry[]>>({});
+  const [loadingFolders, setLoadingFolders] = useState<Record<string, boolean>>({});
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string>('');
+  const [selectedEntry, setSelectedEntry] = useState<DirEntry | null>(null);
+  const [fileName, setFileName] = useState<string>('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [filterText, setFilterText] = useState<string>('');
+  const [filterKind, setFilterKind] = useState<FilterKind>('all');
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
+  const [devices, setDevices] = useState<StorageDevice[]>([]);
+  const [previewText, setPreviewText] = useState<string>('');
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string>('');
+
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const filterInputRef = useRef<HTMLInputElement>(null);
+  const pathEditRef = useRef<HTMLInputElement>(null);
+  const filterMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    _listener = (next) => setReq(next);
+    return () => {
+      _listener = null;
+    };
+  }, []);
+
+  const fetchDevices = useCallback(async () => {
+    try {
+      const res = await bridge.runtimeRequest('/api/storage/list', {}, 'GET');
+      setDevices((res?.devices || []) as StorageDevice[]);
+    } catch {
+      /* runtime offline */
+    }
+  }, []);
+
+  const visibleDevices = useMemo(() => {
+    return devices.filter((dev) => {
+      const mp = (dev.mountpoint || '').replace(/\/+$/, '');
+      if (
+        mp === '/var/tmp' ||
+        mp === '/tmp' ||
+        mp.startsWith('/var/tmp/') ||
+        mp.startsWith('/var/') ||
+        mp === '/home' ||
+        mp === '/boot' ||
+        mp === '/boot/efi' ||
+        mp === '/root' ||
+        mp === '/srv' ||
+        (mp === '' && (dev.name === 'sda2' || dev.path?.includes('sda2')))
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [devices]);
+
+  const loadDirectory = useCallback(async (targetDir: string, pushHistory = true) => {
+    const dir = (targetDir || '').trim() || '/';
+    const home = getWorkspaceHomeDir();
+    setLoading(true);
+    setError('');
+    try {
+      const items = await bridge.listDirectory(dir);
+      const sorted = sortEntries(items, dir);
+      setCurrentDir((prev) => {
+        if (pushHistory && prev && prev !== dir) {
+          setNavHistory((h) => [...h.slice(-24), prev]);
+        }
+        return dir;
+      });
+      setPathInput(dir);
+      setEntries(sorted);
+      setExpanded({});
+    } catch (e: any) {
+      const msg = String(e?.message || e || 'Failed to list directory');
+      const isMissing = msg.includes('ENOENT') || msg.includes('No such file or directory');
+      if (isMissing && dir !== home && dir !== '/') {
+        try {
+          const fallbackItems = await bridge.listDirectory(home);
+          setCurrentDir(home);
+          setPathInput(home);
+          setEntries(sortEntries(fallbackItems, home));
+          setExpanded({});
+          setError('');
+          return;
+        } catch { /* fall through */ }
+      }
+      setError(msg);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const dialogShowHidden = useStoreSelector((s) => s.dialogShowHidden);
+
+  useEffect(() => {
+    if (!req) return;
+    const opts = req.options;
+    const home = getWorkspaceHomeDir();
+    const st = getStore();
+    const sidebarDir = st.sidebarVisible
+      ? st.sidebarMode === 'project'
+        ? (st.projectPath || '').trim() || home
+        : (st.currentPath || '').trim() || home
+      : '';
+    const startDir = sidebarDir || (opts.currentFolder || '').trim() || home;
+    const initialHidden = st.sidebarVisible
+      ? st.sidebarMode === 'project'
+        ? st.showProjectDotfiles
+        : st.showDotfiles
+      : false;
+    setShowHidden(initialHidden);
+    setStore({ dialogShowHidden: initialHidden });
+    setNavHistory([]);
+    setSelectedEntry(null);
+    setFilterText('');
+    setFilterKind('all');
+    setFilterMenuOpen(false);
+    setSearchOpen(false);
+    setEditingPath(false);
+    setPreviewText('');
+    setPreviewError('');
+    setFileName(opts.save ? opts.suggestedName || 'untitled.txt' : '');
+    void fetchDevices();
+    const devTimer = setInterval(() => { void fetchDevices(); }, 4000);
+    void loadDirectory(startDir, false);
+    const t = setTimeout(() => {
+      if (opts.save) {
+        nameInputRef.current?.focus();
+        nameInputRef.current?.select();
+      }
+    }, 50);
+    return () => {
+      clearTimeout(t);
+      clearInterval(devTimer);
+    };
+  }, [req, fetchDevices, loadDirectory]);
+
+  useEffect(() => {
+    if (req && dialogShowHidden !== null && dialogShowHidden !== showHidden) {
+      setShowHidden(dialogShowHidden);
+    }
+  }, [req, dialogShowHidden, showHidden]);
+
+  useEffect(() => {
+    if (!filterMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (filterMenuRef.current && !filterMenuRef.current.contains(e.target as Node)) {
+        setFilterMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [filterMenuOpen]);
+
+  // Load preview for the currently selected file
+  useEffect(() => {
+    if (!selectedEntry || selectedEntry.isDir) {
+      setPreviewText('');
+      setPreviewError('');
+      setPreviewLoading(false);
+      return;
+    }
+    const ext = extOf(selectedEntry.name);
+    if (IMAGE_EXTS.has(ext) || VIDEO_EXTS.has(ext) || AUDIO_EXTS.has(ext)) {
+      setPreviewText('');
+      setPreviewError('');
+      setPreviewLoading(false);
+      return;
+    }
+    if (selectedEntry.size > 512 * 1024 && !CODE_EXTS.has(ext) && !DOC_EXTS.has(ext)) {
+      setPreviewText('');
+      setPreviewError('Binary or large file — preview skipped');
+      setPreviewLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setPreviewLoading(true);
+    setPreviewError('');
+    bridge
+      .readFile(selectedEntry.path, 0, 120)
+      .then((content) => {
+        if (cancelled) return;
+        setPreviewText(String(content ?? '').slice(0, 12000));
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setPreviewText('');
+        setPreviewError(String(err?.message || err || 'Preview unavailable'));
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedEntry]);
+
+  const toggleExpand = async (entry: DirEntry) => {
+    if (!entry.isDir) return;
+    if (expanded[entry.path]) {
+      setExpanded((prev) => {
+        const next = { ...prev };
+        delete next[entry.path];
+        return next;
+      });
+      return;
+    }
+    setLoadingFolders((prev) => ({ ...prev, [entry.path]: true }));
+    try {
+      const items = await bridge.listDirectory(entry.path);
+      setExpanded((prev) => ({ ...prev, [entry.path]: sortEntries(items, entry.path) }));
+    } catch {
+      /* ignore unreadable nested folder */
+    } finally {
+      setLoadingFolders((prev) => {
+        const next = { ...prev };
+        delete next[entry.path];
+        return next;
+      });
+    }
+  };
+
+  const handlePartitionClick = async (dev: StorageDevice) => {
+    if (dev.mountpoint) {
+      setSelectedEntry(null);
+      void loadDirectory(dev.mountpoint);
+      return;
+    }
+    if (!dev.hotplug) return;
+    try {
+      const res = await bridge.runtimeRequest('/api/storage/mount', { device: dev.name });
+      if (res?.mountpoint) {
+        await fetchDevices();
+        setSelectedEntry(null);
+        void loadDirectory(res.mountpoint);
+      }
+    } catch {
+      /* mount failed */
+    }
+  };
+
+  const q = filterText.trim().toLowerCase();
+  const filteredTop = useMemo(
+    () => entries.filter((e) => entryMatchesFilter(e, filterKind, q, showHidden)),
+    [entries, filterKind, q, showHidden],
+  );
+
+  if (!req) return null;
+
+  const opts = req.options;
+  const isSave = !!opts.save;
+  const isDirMode = !!opts.directory && !isSave;
+  const title =
+    opts.title ||
+    (isSave ? 'Save File As' : isDirMode ? 'Select Folder' : 'Open Files');
+  const homeDir = getWorkspaceHomeDir();
+
+  const close = (result: string | null) => {
+    const resolve = req.resolve;
+    setStore({ dialogShowHidden: null });
+    setReq(null);
+    resolve(result);
+  };
+
+  const toggleHidden = () => {
+    const next = !showHidden;
+    setShowHidden(next);
+    setStore({ dialogShowHidden: next });
+    const st = getStore();
+    if (st.sidebarVisible) {
+      if (st.sidebarMode === 'project') {
+        setStore({ showProjectDotfiles: next });
+      } else {
+        setStore({ showDotfiles: next });
+        storeActions.refreshDirectory();
+      }
+    }
+  };
+
+  const confirm = () => {
+    if (isSave) {
+      const cleanName = fileName.trim();
+      if (!cleanName) return;
+      const targetDir = selectedEntry?.isDir ? selectedEntry.path : currentDir;
+      close(cleanName.startsWith('/') ? cleanName : joinPath(targetDir, cleanName));
+      return;
+    }
+    if (isDirMode) {
+      close(selectedEntry?.isDir ? selectedEntry.path : currentDir);
+      return;
+    }
+    if (selectedEntry) {
+      if (selectedEntry.isDir) {
+        setSelectedEntry(null);
+        void loadDirectory(selectedEntry.path);
+        return;
+      }
+      close(selectedEntry.path);
+    }
+  };
+
+  const handleEntryClick = (entry: DirEntry) => {
+    setSelectedEntry(entry);
+    if (isSave && !entry.isDir) {
+      setFileName(entry.name);
+    }
+  };
+
+  const handleEntryDoubleClick = (entry: DirEntry) => {
+    if (entry.isDir) {
+      setSelectedEntry(null);
+      void loadDirectory(entry.path);
+      return;
+    }
+    if (!isDirMode) {
+      close(entry.path);
+    }
+  };
+
+  const canConfirm = isSave
+    ? fileName.trim().length > 0
+    : isDirMode
+      ? Boolean(currentDir)
+      : Boolean(selectedEntry && !selectedEntry.isDir);
+
+  const breadcrumbs = (() => {
+    const parts = currentDir.split('/').filter(Boolean);
+    const out: Array<{ label: string; path: string }> = [{ label: '/', path: '/' }];
+    let acc = '';
+    for (const p of parts) {
+      acc += '/' + p;
+      out.push({ label: p, path: acc });
+    }
+    return out;
+  })();
+
+  const userPlaces = [
+    { label: 'Home', path: homeDir, icon: <Home size={13} /> },
+    { label: 'Desktop', path: joinPath(homeDir, 'Desktop'), icon: <Monitor size={13} /> },
+    { label: 'Documents', path: joinPath(homeDir, 'Documents'), icon: <FileText size={13} /> },
+    { label: 'Downloads', path: joinPath(homeDir, 'Downloads'), icon: <Download size={13} /> },
+    { label: 'Music', path: joinPath(homeDir, 'Music'), icon: <Music size={13} /> },
+    { label: 'Pictures', path: joinPath(homeDir, 'Pictures'), icon: <ImageIcon size={13} /> },
+    { label: 'Videos', path: joinPath(homeDir, 'Videos'), icon: <Film size={13} /> },
+  ];
+
+  const systemPlaces = [
+    { label: 'Root (/)', path: '/' },
+    { label: '/etc', path: '/etc' },
+    { label: '/usr', path: '/usr' },
+    { label: '/tmp', path: '/tmp' },
+    { label: '/mnt', path: '/mnt' },
+  ];
+
+  const renderTreeRows = (list: DirEntry[], depth: number): React.ReactNode => {
+    return list.map((entry) => {
+      const isSelected = selectedEntry?.path === entry.path;
+      const disabled = isDirMode && !entry.isDir;
+      const isExpanded = Boolean(expanded[entry.path]);
+      const isBusy = Boolean(loadingFolders[entry.path]);
+      const children = (expanded[entry.path] || []).filter((c) =>
+        entryMatchesFilter(c, filterKind, q, showHidden),
+      );
+      return (
+        <React.Fragment key={entry.path}>
+          <div
+            className={`ws-fd-row ${isSelected ? 'selected' : ''} ${disabled ? 'dimmed' : ''}`}
+            style={{ paddingLeft: `${8 + depth * 16}px` }}
+            onClick={() => !disabled && handleEntryClick(entry)}
+            onDoubleClick={() => !disabled && handleEntryDoubleClick(entry)}
+          >
+            {entry.isDir ? (
+              <button
+                type="button"
+                className="ws-fd-chevron"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void toggleExpand(entry);
+                }}
+                title={isExpanded ? 'Collapse' : 'Expand'}
+              >
+                {isBusy ? (
+                  <Loader2 size={11} className="spin" />
+                ) : isExpanded ? (
+                  <ChevronDown size={12} />
+                ) : (
+                  <ChevronRight size={12} />
+                )}
+              </button>
+            ) : (
+              <span className="ws-fd-chevron-spacer" />
+            )}
+            <EntryIcon entry={entry} />
+            <span className="ws-fd-row-name">{entry.name}</span>
+            {!entry.isDir && (
+              <span className="ws-fd-row-size">{formatSize(entry.size)}</span>
+            )}
+          </div>
+          {entry.isDir && isExpanded && children.length > 0 && renderTreeRows(children, depth + 1)}
+        </React.Fragment>
+      );
+    });
+  };
+
+  const selectedExt = selectedEntry ? extOf(selectedEntry.name) : '';
+  const isSelectedImg = Boolean(selectedEntry && !selectedEntry.isDir && IMAGE_EXTS.has(selectedExt));
+  const isSelectedVid = Boolean(selectedEntry && !selectedEntry.isDir && VIDEO_EXTS.has(selectedExt));
+  const isSelectedAud = Boolean(selectedEntry && !selectedEntry.isDir && AUDIO_EXTS.has(selectedExt));
+
+  return createPortal(
+    <div className="agent-dialog-overlay" onPointerDown={() => close(null)}>
+      <div
+        className="agent-dialog ws-fd-dialog animate-fade-in"
+        onPointerDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            close(null);
+          } else if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'h') {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleHidden();
+          }
+        }}
+      >
+        {/* Top portal-style header */}
+        <div className="ws-fd-header">
+          <button type="button" className="ws-fd-cancel-btn" onClick={() => close(null)}>
+            Cancel
+          </button>
+          <span className="ws-fd-title">{title}</span>
+          <div className="ws-fd-header-actions">
+            <button
+              type="button"
+              className={`ws-file-icon-btn ${searchOpen ? 'active' : ''}`}
+              title="Search / filter"
+              onClick={() => {
+                setSearchOpen((v) => !v);
+                setTimeout(() => filterInputRef.current?.focus(), 30);
+              }}
+            >
+              <Search size={14} />
+            </button>
+            <button
+              type="button"
+              className={`ws-file-icon-btn ${showHidden ? 'active' : ''}`}
+              title={showHidden ? 'Hide dotfiles (Ctrl+H)' : 'Show dotfiles (Ctrl+H)'}
+              onClick={toggleHidden}
+            >
+              {showHidden ? <Eye size={14} /> : <EyeOff size={14} />}
+            </button>
+            <button
+              type="button"
+              className="ws-file-confirm-btn"
+              disabled={!canConfirm}
+              onClick={confirm}
+            >
+              <Check size={13} />
+              <span>{isSave ? 'Save' : isDirMode ? 'Select' : 'Open'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Save As filename bar */}
+        {isSave && (
+          <div className="ws-fd-save-bar">
+            <span className="ws-file-save-label">Name:</span>
+            <input
+              ref={nameInputRef}
+              className="ws-file-path-input"
+              value={fileName}
+              spellCheck={false}
+              placeholder="filename.ext"
+              onChange={(e) => setFileName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  confirm();
+                }
+              }}
+            />
+          </div>
+        )}
+
+        {/* Navigation / breadcrumb / search bar */}
+        <div className="ws-fd-nav-bar">
+          <button
+            type="button"
+            className="ws-file-icon-btn"
+            disabled={navHistory.length === 0}
+            title="Back"
+            onClick={() => {
+              const prev = navHistory[navHistory.length - 1];
+              if (!prev) return;
+              setNavHistory((h) => h.slice(0, -1));
+              setSelectedEntry(null);
+              void loadDirectory(prev, false);
+            }}
+          >
+            <ArrowLeft size={13} />
+          </button>
+          <button
+            type="button"
+            className="ws-file-icon-btn"
+            disabled={currentDir === '/'}
+            title="Parent folder"
+            onClick={() => {
+              setSelectedEntry(null);
+              void loadDirectory(parentOf(currentDir));
+            }}
+          >
+            <ArrowUp size={13} />
+          </button>
+
+          {editingPath ? (
+            <input
+              ref={pathEditRef}
+              className="ws-file-path-input"
+              value={pathInput}
+              spellCheck={false}
+              onChange={(e) => setPathInput(e.target.value)}
+              onBlur={() => setEditingPath(false)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  setEditingPath(false);
+                  setSelectedEntry(null);
+                  void loadDirectory(pathInput);
+                } else if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  setPathInput(currentDir);
+                  setEditingPath(false);
+                }
+              }}
+            />
+          ) : (
+            <div
+              className="ws-fd-breadcrumbs"
+              onDoubleClick={() => {
+                setEditingPath(true);
+                setTimeout(() => pathEditRef.current?.select(), 20);
+              }}
+            >
+              {breadcrumbs.map((b, i) => (
+                <React.Fragment key={b.path}>
+                  {i > 0 && <span className="ws-fd-bc-sep">/</span>}
+                  <button
+                    type="button"
+                    className={`ws-fd-bc-btn ${i === breadcrumbs.length - 1 ? 'current' : ''}`}
+                    onClick={() => {
+                      setSelectedEntry(null);
+                      void loadDirectory(b.path);
+                    }}
+                  >
+                    {b.label === '/' ? '/' : b.label}
+                  </button>
+                </React.Fragment>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="ws-file-icon-btn"
+            title="Type path"
+            onClick={() => {
+              setEditingPath(true);
+              setTimeout(() => {
+                pathEditRef.current?.focus();
+                pathEditRef.current?.select();
+              }, 20);
+            }}
+          >
+            <Edit3 size={12} />
+          </button>
+
+          {searchOpen && (
+            <input
+              ref={filterInputRef}
+              className="ws-fd-search-input"
+              value={filterText}
+              placeholder="Filter..."
+              spellCheck={false}
+              onChange={(e) => setFilterText(e.target.value)}
+            />
+          )}
+        </div>
+
+        {/* 3-pane body: Places/Partitions | Expandable Tree | Preview */}
+        <div className="ws-fd-body">
+          {/* Left sidebar: Places + System + Mounted Partitions */}
+          <aside className="ws-fd-places">
+            <div className="ws-fd-places-group">
+              <div className="ws-fd-places-label">Places</div>
+              {userPlaces.map((p) => (
+                <button
+                  key={p.path}
+                  type="button"
+                  className={`ws-fd-place-btn ${currentDir === p.path ? 'active' : ''}`}
+                  onClick={() => {
+                    setSelectedEntry(null);
+                    void loadDirectory(p.path);
+                  }}
+                >
+                  {p.icon}
+                  <span>{p.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="ws-fd-places-group">
+              <div className="ws-fd-places-label">System</div>
+              {systemPlaces.map((p) => (
+                <button
+                  key={p.path}
+                  type="button"
+                  className={`ws-fd-place-btn ${currentDir === p.path ? 'active' : ''}`}
+                  onClick={() => {
+                    setSelectedEntry(null);
+                    void loadDirectory(p.path);
+                  }}
+                >
+                  <FolderRoot size={13} />
+                  <span>{p.label}</span>
+                </button>
+              ))}
+            </div>
+
+            {visibleDevices.length > 0 && (
+              <div className="ws-fd-places-group">
+                <div className="ws-fd-places-label">Partitions</div>
+                {visibleDevices.map((dev) => {
+                  const mp = dev.mountpoint || '';
+                  const active = Boolean(mp && (currentDir === mp || currentDir.startsWith(mp + '/')));
+                  return (
+                    <button
+                      key={dev.name}
+                      type="button"
+                      className={`ws-fd-place-btn ${active ? 'active' : ''}`}
+                      title={`${dev.label || dev.name} (${dev.size})${mp ? ` → ${mp}` : ' (click to mount)'}`}
+                      onClick={() => void handlePartitionClick(dev)}
+                    >
+                      <HardDrive size={13} />
+                      <span className="ws-fd-place-text">{dev.label || dev.name}</span>
+                      <span className="ws-fd-place-size">{dev.size}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </aside>
+
+          {/* Center directory listing with expandable folders */}
+          <div className="ws-fd-list">
+            {loading ? (
+              <div className="ws-file-empty">
+                <Loader2 size={16} className="spin" />
+                <span>Loading…</span>
+              </div>
+            ) : error ? (
+              <div className="ws-file-empty ws-file-error">{error}</div>
+            ) : filteredTop.length === 0 ? (
+              <div className="ws-file-empty">Empty or no matching items</div>
+            ) : (
+              renderTreeRows(filteredTop, 0)
+            )}
+          </div>
+
+          {/* Right preview pane */}
+          <aside className="ws-fd-preview">
+            {!selectedEntry ? (
+              <div className="ws-fd-preview-empty">
+                <FolderOpen size={24} color="var(--text-muted)" />
+                <span>Select a file or folder to preview</span>
+              </div>
+            ) : selectedEntry.isDir ? (
+              <div className="ws-fd-preview-meta">
+                <Folder size={34} color="var(--accent-yellow)" />
+                <div className="ws-fd-preview-name">{selectedEntry.name}</div>
+                <div className="ws-fd-preview-sub">Folder</div>
+                <div className="ws-fd-preview-path">{selectedEntry.path}</div>
+              </div>
+            ) : isSelectedImg ? (
+              <div className="ws-fd-preview-media-wrap">
+                <img
+                  src={getMediaUrl(selectedEntry.path)}
+                  alt={selectedEntry.name}
+                  className="ws-fd-preview-img"
+                />
+                <div className="ws-fd-preview-caption">
+                  <span>{selectedEntry.name}</span>
+                  <span>{formatSize(selectedEntry.size)}</span>
+                </div>
+              </div>
+            ) : isSelectedVid ? (
+              <div className="ws-fd-preview-media-wrap">
+                <video
+                  src={getMediaUrl(selectedEntry.path)}
+                  controls
+                  muted
+                  className="ws-fd-preview-video"
+                />
+                <div className="ws-fd-preview-caption">
+                  <span>{selectedEntry.name}</span>
+                  <span>{formatSize(selectedEntry.size)}</span>
+                </div>
+              </div>
+            ) : isSelectedAud ? (
+              <div className="ws-fd-preview-meta">
+                <Music size={30} color="var(--accent-green)" />
+                <div className="ws-fd-preview-name">{selectedEntry.name}</div>
+                <audio
+                  src={getMediaUrl(selectedEntry.path)}
+                  controls
+                  style={{ width: '100%', marginTop: '8px' }}
+                />
+              </div>
+            ) : (
+              <div className="ws-fd-preview-text-wrap">
+                <div className="ws-fd-preview-caption">
+                  <span>{selectedEntry.name}</span>
+                  <span>{formatSize(selectedEntry.size)}</span>
+                </div>
+                {previewLoading ? (
+                  <div className="ws-file-empty">
+                    <Loader2 size={14} className="spin" />
+                  </div>
+                ) : previewError ? (
+                  <div className="ws-fd-preview-empty">{previewError}</div>
+                ) : (
+                  <pre className="ws-fd-preview-pre">{previewText || '(empty file)'}</pre>
+                )}
+              </div>
+            )}
+          </aside>
+        </div>
+
+        {/* Footer: File type filter (custom upward Matugen popup) */}
+        <div className="ws-fd-footer">
+          <div className="ws-fd-footer-path">{selectedEntry?.path || currentDir}</div>
+          <div className="ws-fd-filter-wrap" ref={filterMenuRef}>
+            {filterMenuOpen && (
+              <div className="ws-fd-filter-menu animate-fade-in">
+                {(
+                  [
+                    { id: 'all', label: 'All Files' },
+                    { id: 'code', label: 'Code & Config' },
+                    { id: 'images', label: 'Images' },
+                    { id: 'media', label: 'Audio & Video' },
+                    { id: 'docs', label: 'Documents & Logs' },
+                  ] as Array<{ id: FilterKind; label: string }>
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`ws-fd-filter-option ${filterKind === opt.id ? 'active' : ''}`}
+                    onClick={() => {
+                      setFilterKind(opt.id);
+                      setFilterMenuOpen(false);
+                    }}
+                  >
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              className={`ws-fd-filter-btn ${filterMenuOpen ? 'open' : ''}`}
+              onClick={() => setFilterMenuOpen((v) => !v)}
+              aria-label="File type filter"
+            >
+              <span>
+                {filterKind === 'all'
+                  ? 'All Files'
+                  : filterKind === 'code'
+                    ? 'Code & Config'
+                    : filterKind === 'images'
+                      ? 'Images'
+                      : filterKind === 'media'
+                        ? 'Audio & Video'
+                        : 'Documents & Logs'}
+              </span>
+              {filterMenuOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+};

@@ -275,6 +275,8 @@ export interface AppState {
   navigationHistory: string[];
   historyIndex: number;
   showDotfiles: boolean;
+  showProjectDotfiles: boolean;
+  dialogShowHidden: boolean | null;
 
   // Canvas Panes
   panes: FilePane[];
@@ -464,6 +466,8 @@ function loadInitialState(): AppState {
     navigationHistory: [home],
     historyIndex: 0,
     showDotfiles: false,
+    showProjectDotfiles: false,
+    dialogShowHidden: null,
 
     panes: [],
     activePaneId: null,
@@ -1697,7 +1701,11 @@ export const storeActions = {
 
   saveFile: async (paneId: string) => {
     const pane = currentState.panes.find(p => p.id === paneId);
-    if (!pane || !pane.path) return;
+    if (!pane) return;
+    if (!pane.path || !pane.path.startsWith('/')) {
+      await storeActions.saveFileAs(paneId);
+      return;
+    }
     // Suppress inotify / statPoll echo for 3.5s so our own write doesn't trigger externalChanged
     localWriteSuppressions.set(pane.path, Date.now() + 3500);
     localSaveInFlight.add(pane.path);
@@ -1741,8 +1749,7 @@ export const storeActions = {
     const pane = getStore().panes.find(p => p.id === paneId);
     if (!pane) return;
     const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/'));
-    const st = getStore();
-    const currentFolder = (pane.path ? dirOf(pane.path) : '') || st.projectPath || st.currentPath || undefined;
+    const currentFolder = (pane.path && pane.path.startsWith('/') ? dirOf(pane.path) : '') || undefined;
     let newPath: string | null = null;
     try {
       newPath = await bridge.saveFileDialog({ currentFolder, suggestedName: pane.name, title: 'Save As' });
@@ -2093,8 +2100,20 @@ export const storeActions = {
   },
 
   toggleDotfiles: () => {
-    setStore(prev => ({ showDotfiles: !prev.showDotfiles }));
+    const next = !currentState.showDotfiles;
+    setStore({
+      showDotfiles: next,
+      ...(currentState.dialogShowHidden !== null ? { dialogShowHidden: next } : {}),
+    });
     storeActions.refreshDirectory();
+  },
+
+  toggleProjectDotfiles: () => {
+    const next = !currentState.showProjectDotfiles;
+    setStore({
+      showProjectDotfiles: next,
+      ...(currentState.dialogShowHidden !== null ? { dialogShowHidden: next } : {}),
+    });
   },
 
   refreshDirectory: async () => {
