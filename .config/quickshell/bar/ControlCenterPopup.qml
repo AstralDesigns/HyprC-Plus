@@ -865,7 +865,7 @@ PanelWindow {
         category: "cc-appearance-v1"
         property real winBgAlpha: 1.00
     }
-    // ── HyprCandy+ licence persistence ───────────────────────────────────────
+    // ── HyprCandy+ license persistence ───────────────────────────────────────
     Settings {
         id: ccLicenseSettings
         category: "cc-license-v1"
@@ -940,7 +940,7 @@ PanelWindow {
         _licDeactivateProc.running = true
     }
 
-    // ── Gumroad licence verification process ─────────────────────────────────
+    // ── Gumroad license verification process ─────────────────────────────────
     // Safety-net timer: fires 500 ms after onExited if onStreamFinished has
     // NOT yet handled the result (e.g. the process was killed before writing
     // anything to stdout). This prevents the spinner from locking up forever
@@ -960,70 +960,7 @@ PanelWindow {
             }
         }
     }
-    Process {
-        id: _licVerifyProc
-        running: false
-        // onExited: only start the deferred fallback timer — do NOT touch
-        // licenseStatus here because onStreamFinished fires after onExited
-        // in Quickshell and would overwrite whatever we set.
-        onExited: function(code, status) {
-            if (ccWin._licVerifying)
-                _licExitedFallback.restart()
-        }
-        stdout: StdioCollector {
-            onStreamFinished: {
-                // Mark stream as handled so the fallback timer is a no-op.
-                ccWin._licStreamHandled = true
-                _licExitedFallback.stop()
-                ccWin._licVerifying = false
-                try {
-                    const raw = text.trim()
-                    const obj = JSON.parse(raw)
-                    // Gumroad returns success as a JSON boolean; coerce
-                    // defensively in case a future API version sends a string.
-                    const ok = (obj.success === true || obj.success === "true")
-                    if (ok) {
-                        const p = obj.purchase || {}
-                        if (p.refunded || p.chargebacked) {
-                            ccWin._licStatus = "invalid"
-                            ccWin._licError  = "Purchase was refunded or chargebacked."
-                            ccLicenseSettings.licenseStatus = "invalid"
-                            LicenseState.deactivate()
-                        } else {
-                            const now = new Date().toISOString()
-                            ccWin._licStatus      = "active"
-                            ccWin._licEmail       = p.email || ""
-                            ccWin._licLastChecked = now
-                            ccWin._licError       = ""
-                            ccLicenseSettings.licenseStatus = "active"
-                            ccLicenseSettings.licensedEmail = p.email || ""
-                            ccLicenseSettings.lastVerified  = now
-                            // Key already persisted in _verifyLicense() before the curl call.
-                            LicenseState.activate()
-                            _sddmValReader.running = true
-                            _weatherLocReader.running = true
-                            _hyprlandValReader.running = true
-                            _layoutReader.running = true
-                            _hyprStateReader.running = true
-                            mainStack.currentIndex = 1
-                            ccTabSettings.activeTab = 1
-                        }
-                    } else {
-                        ccWin._licStatus = "invalid"
-                        ccWin._licError  = obj.message || "Invalid or expired license key."
-                        ccLicenseSettings.licenseStatus = "invalid"
-                        LicenseState.deactivate()
-                    }
-                } catch(e) {
-                    ccWin._licStatus = "invalid"
-                    ccWin._licError  = "Verification failed — check your connection."
-                    ccLicenseSettings.licenseStatus = "invalid"
-                    LicenseState.deactivate()
-                }
-            }   // onStreamFinished
-        }       // StdioCollector
-    }           // Process
-
+    
     Process {
         id: _licDeactivateProc
         running: false
@@ -4867,7 +4804,7 @@ PanelWindow {
                                                 ? (ccWin._licEmail !== "" ? "Licensed by " + ccWin._licEmail : "Subscription active")
                                                 : ccWin._licStatus === "invalid"
                                                     ? (ccWin._licError !== "" ? ccWin._licError : "Key not recognised")
-                                                    : "Enter your licence key to activate"
+                                                    : "Enter your license key to activate"
                                             color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g,
                                                            Theme.cPrimary.b, 0.6)
                                             font.family: Config.labelFont; font.pixelSize: 11
