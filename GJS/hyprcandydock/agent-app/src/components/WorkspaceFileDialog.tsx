@@ -164,7 +164,6 @@ export const WorkspaceFileDialog: React.FC = () => {
   const [error, setError] = useState<string>('');
   const [selectedEntry, setSelectedEntry] = useState<DirEntry | null>(null);
   const [fileName, setFileName] = useState<string>('');
-  const [searchOpen, setSearchOpen] = useState(false);
   const [filterText, setFilterText] = useState<string>('');
   const [filterKind, setFilterKind] = useState<FilterKind>('all');
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
@@ -177,6 +176,7 @@ export const WorkspaceFileDialog: React.FC = () => {
   const nameInputRef = useRef<HTMLInputElement>(null);
   const filterInputRef = useRef<HTMLInputElement>(null);
   const pathEditRef = useRef<HTMLInputElement>(null);
+  const breadcrumbsRef = useRef<HTMLDivElement>(null);
   const filterMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -278,7 +278,6 @@ export const WorkspaceFileDialog: React.FC = () => {
     setFilterText('');
     setFilterKind('all');
     setFilterMenuOpen(false);
-    setSearchOpen(false);
     setEditingPath(false);
     setPreviewText('');
     setPreviewError('');
@@ -408,6 +407,12 @@ export const WorkspaceFileDialog: React.FC = () => {
     [entries, filterKind, q, showHidden],
   );
 
+  useEffect(() => {
+    if (breadcrumbsRef.current) {
+      breadcrumbsRef.current.scrollLeft = breadcrumbsRef.current.scrollWidth;
+    }
+  }, [currentDir, editingPath]);
+
   if (!req) return null;
 
   const opts = req.options;
@@ -472,6 +477,7 @@ export const WorkspaceFileDialog: React.FC = () => {
   const handleEntryDoubleClick = (entry: DirEntry) => {
     if (entry.isDir) {
       setSelectedEntry(null);
+      setFilterText('');
       void loadDirectory(entry.path);
       return;
     }
@@ -522,7 +528,7 @@ export const WorkspaceFileDialog: React.FC = () => {
       const isExpanded = Boolean(expanded[entry.path]);
       const isBusy = Boolean(loadingFolders[entry.path]);
       const children = (expanded[entry.path] || []).filter((c) =>
-        entryMatchesFilter(c, filterKind, q, showHidden),
+        entryMatchesFilter(c, filterKind, '', showHidden),
       );
       return (
         <React.Fragment key={entry.path}>
@@ -593,17 +599,6 @@ export const WorkspaceFileDialog: React.FC = () => {
           </button>
           <span className="ws-fd-title">{title}</span>
           <div className="ws-fd-header-actions">
-            <button
-              type="button"
-              className={`ws-file-icon-btn ${searchOpen ? 'active' : ''}`}
-              title="Search / filter"
-              onClick={() => {
-                setSearchOpen((v) => !v);
-                setTimeout(() => filterInputRef.current?.focus(), 30);
-              }}
-            >
-              <Search size={14} />
-            </button>
             <button
               type="button"
               className={`ws-file-icon-btn ${showHidden ? 'active' : ''}`}
@@ -698,7 +693,13 @@ export const WorkspaceFileDialog: React.FC = () => {
             />
           ) : (
             <div
+              ref={breadcrumbsRef}
               className="ws-fd-breadcrumbs"
+              onWheel={(e) => {
+                if (e.deltaY !== 0) {
+                  e.currentTarget.scrollLeft += e.deltaY;
+                }
+              }}
               onDoubleClick={() => {
                 setEditingPath(true);
                 setTimeout(() => pathEditRef.current?.select(), 20);
@@ -737,16 +738,14 @@ export const WorkspaceFileDialog: React.FC = () => {
             <Edit3 size={12} />
           </button>
 
-          {searchOpen && (
-            <input
-              ref={filterInputRef}
-              className="ws-fd-search-input"
-              value={filterText}
-              placeholder="Filter..."
-              spellCheck={false}
-              onChange={(e) => setFilterText(e.target.value)}
-            />
-          )}
+          <input
+            ref={filterInputRef}
+            className="ws-fd-search-input"
+            value={filterText}
+            placeholder="Filter..."
+            spellCheck={false}
+            onChange={(e) => setFilterText(e.target.value)}
+          />
         </div>
 
         {/* 3-pane body: Places/Partitions | Expandable Tree | Preview */}

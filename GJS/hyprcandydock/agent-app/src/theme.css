@@ -6979,11 +6979,16 @@ body,
   align-items: center;
   gap: 2px;
   overflow-x: auto;
+  scrollbar-width: none;
   padding: 2px 6px;
   height: 28px;
   border-radius: 7px;
   background: color-mix(in srgb, var(--matugen-surface-container, #18262d) 60%, transparent);
   border: 1px solid var(--border-subtle);
+}
+
+.ws-fd-breadcrumbs::-webkit-scrollbar {
+  display: none;
 }
 
 .ws-fd-bc-sep {
@@ -7018,11 +7023,15 @@ body,
   height: 28px;
   padding: 0 9px;
   border-radius: 7px;
-  border: 1px solid var(--matugen-primary, #a0c9dc);
+  border: 1px solid var(--border-subtle);
   background: color-mix(in srgb, var(--matugen-surface, #101c22) 85%, transparent);
   color: var(--matugen-on-surface, #dde3e8);
   font-size: 11.5px;
   outline: none;
+}
+
+.ws-fd-search-input:focus {
+  border-color: var(--matugen-primary, #a0c9dc);
 }
 
 .ws-fd-body {

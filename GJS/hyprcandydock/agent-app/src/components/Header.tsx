@@ -97,6 +97,7 @@ export const Header: React.FC = () => {
       case 'close-all': storeActions.closeAllPanes(); break;
       case 'copy-path': if (pane?.path) void bridge.copyToClipboard(pane.path); break;
       case 'copy-relative': if (pane?.path) void bridge.copyToClipboard(relativeToProject(pane.path)); break;
+      case 'save': void storeActions.saveFile(id); break;
       case 'save-as': void storeActions.saveFileAs(id); break;
       case 'rename': if (pane?.path) setRenamePane(pane); break;
       case 'toggle-context': {
@@ -569,6 +570,7 @@ export const Header: React.FC = () => {
               <button disabled={!anySaved} onClick={() => runTabAction('close-saved')}><Check size={13} /> Close Saved</button>
               <button onClick={() => runTabAction('close-all')}><X size={13} /> Close All</button>
               <div className="menu-separator" />
+              <button onClick={() => runTabAction('save')}><Save size={13} /> Save<span className="menu-accel">Ctrl+S</span></button>
               <button onClick={() => runTabAction('save-as')}><Save size={13} /> Save As<span className="menu-accel">Ctrl+Shift+S</span></button>
               <button disabled={!pane.path} onClick={() => runTabAction('rename')}><PenLine size={13} /> Rename…</button>
               <button disabled={!pane.path} onClick={() => runTabAction('toggle-context')}>
