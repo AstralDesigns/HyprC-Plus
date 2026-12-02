@@ -65,6 +65,26 @@ Item {
     opacity: ma.containsMouse ? 0.7 : 1.0
     Behavior on opacity { NumberAnimation { duration: 80 } }
 
+    function updateAnchor() {
+        const pt = root.mapToItem(null, root.width / 2, 0)
+        let p = root
+        while (p.parent) p = p.parent
+        const rightPad = Config.barMode === "shell"
+            ? (Config.shellArmThickness + Config.shellModuleSideMargin)
+            : 0
+        SysTrayPopupState.anchorX = Math.max(0, Math.round((p.width - pt.x) + rightPad))
+    }
+
+    onXChanged: if (SysTrayPopupState.visible) updateAnchor()
+
+    Connections {
+        target: Config
+        function onShellModuleSideMarginChanged() { if (SysTrayPopupState.visible) root.updateAnchor() }
+        function onShellArmThicknessChanged()     { if (SysTrayPopupState.visible) root.updateAnchor() }
+        function onPopupSideMarginChanged()       { if (SysTrayPopupState.visible) root.updateAnchor() }
+        function onBarModeChanged()               { if (SysTrayPopupState.visible) Qt.callLater(root.updateAnchor) }
+    }
+
     MouseArea {
         id: ma
         anchors.fill: parent
@@ -73,9 +93,8 @@ Item {
         onEntered: if (Config.tipSystemTray) BarTipState.show("Left-click: System tray", parent)
         onExited: BarTipState.hide(parent)
         onClicked: {
-            // Pass the horizontal centre of this button in screen-space
-            const cx = root.mapToItem(null, root.width / 2, 0).x
-            SysTrayPopupState.toggle(cx)
+            root.updateAnchor()
+            SysTrayPopupState.toggle(SysTrayPopupState.anchorX)
         }
     }
 }

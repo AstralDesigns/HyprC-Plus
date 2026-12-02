@@ -513,7 +513,7 @@ function loadInitialState(): AppState {
     activeBackendCategory: 'cloud',
     ollamaModel: 'qwen2.5-coder:7b',
     ollamaCompletionsModel: 'qwen2.5-coder:7b',
-    ollamaAutoStart: true,
+    ollamaAutoStart: false,
     ollamaStatus: null,
     aiSettings: {
       openrouter: {
@@ -679,7 +679,7 @@ function sanitizePersisted(defaultState: AppState, defSession: Session, parsed: 
     activeBackendCategory: parsed.activeBackendCategory === 'local' ? 'local' : 'cloud',
     ollamaModel: typeof parsed.ollamaModel === 'string' && parsed.ollamaModel ? parsed.ollamaModel : 'qwen2.5-coder:7b',
     ollamaCompletionsModel: typeof parsed.ollamaCompletionsModel === 'string' && parsed.ollamaCompletionsModel ? parsed.ollamaCompletionsModel : 'qwen2.5-coder:7b',
-    ollamaAutoStart: typeof parsed.ollamaAutoStart === 'boolean' ? parsed.ollamaAutoStart : true,
+    ollamaAutoStart: typeof parsed.ollamaAutoStart === 'boolean' ? parsed.ollamaAutoStart : false,
     ollamaStatus: null,
     aiSettings: {
       openrouter: {

@@ -27,8 +27,9 @@ PanelWindow {
     // side margin. Adjust x by +/- pixels after to align under the tray icon.
     readonly property bool  _barAtBottom: Config.barPosition === "bottom"
     readonly property real  _panelMargin: Config.outerMarginSide * 2
-    property real _barGap:    Config.outerMarginTop + Config.barHeight + 6
-    property real _barGapBot: Config.outerMarginBottom + Config.barHeight + 6
+    readonly property real  _trayH: 28 + Config.outerMarginTop * 2
+    property real _barGap:    (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4 + _trayH + 4
+    property real _barGapBot: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4 + _trayH + 4
 
     anchors {
         top:    !_barAtBottom
@@ -100,7 +101,7 @@ PanelWindow {
                     required property var modelData
                     required property int index
 
-                    implicitWidth: modelData.isSeparator ? 60 : (subItemLabel.implicitWidth + 16)
+                    implicitWidth: modelData.isSeparator ? 60 : (subItemLabel.implicitWidth + 16 + (subEntryRoot.modelData.icon ? 22 : 0) + (subEntryRoot.modelData.buttonType !== QsMenuButtonType.None ? 20 : 0))
                     height: modelData.isSeparator ? 9 : 30
 
                     Rectangle {
@@ -108,7 +109,7 @@ PanelWindow {
                         anchors.centerIn: parent
                         width:  parent.width - 8
                         height: 1
-                        color:  Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.8)
+                        color:  Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.35)
                     }
 
                     Rectangle {
@@ -117,15 +118,50 @@ PanelWindow {
                         radius:       8
                         opacity:      subEntryRoot.modelData.enabled ? 1.0 : 0.4
                         color:        subItemHover.containsMouse
-                            ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.12)
+                            ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.1)
                             : "transparent"
                         Behavior on color { ColorAnimation { duration: 80 } }
+
+                        Rectangle {
+                            id: subCheckBox
+                            visible: subEntryRoot.modelData.buttonType !== QsMenuButtonType.None
+                            anchors.left: parent.left
+                            anchors.leftMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 14; height: 14
+                            radius: subEntryRoot.modelData.buttonType === QsMenuButtonType.RadioButton ? 7 : 4
+                            color: subEntryRoot.modelData.checkState === Qt.Checked ? Theme.cSurfaceTint : "transparent"
+                            border.width: 1
+                            border.color: subEntryRoot.modelData.checkState === Qt.Checked
+                                ? Theme.cSurfaceTint
+                                : Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.45)
+                            Text {
+                                visible: subEntryRoot.modelData.checkState === Qt.Checked
+                                anchors.centerIn: parent
+                                text: subEntryRoot.modelData.buttonType === QsMenuButtonType.RadioButton ? "●" : "\u{F00C}"
+                                color: Theme.cOnSecondary
+                                font.family: Config.fontFamily
+                                font.pixelSize: subEntryRoot.modelData.buttonType === QsMenuButtonType.RadioButton ? 7 : 9
+                            }
+                        }
+
+                        Image {
+                            id: subItemIcon
+                            visible: !subCheckBox.visible && (subEntryRoot.modelData.icon || "") !== ""
+                            anchors.left: parent.left
+                            anchors.leftMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 16; height: 16
+                            source: subEntryRoot.modelData.icon || ""
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                        }
 
                         Text {
                             id: subItemLabel
                             anchors.verticalCenter: parent.verticalCenter
-                            anchors.left:           parent.left
-                            anchors.leftMargin:     8
+                            anchors.left:           subCheckBox.visible ? subCheckBox.right : (subItemIcon.visible ? subItemIcon.right : parent.left)
+                            anchors.leftMargin:     (subCheckBox.visible || subItemIcon.visible) ? 6 : 8
                             anchors.right:          parent.right
                             anchors.rightMargin:    4
                             text:           subEntryRoot.modelData.text
@@ -159,10 +195,10 @@ PanelWindow {
         // Clamp so the menu stays on-screen horizontally.
         // Use win.width (real PanelWindow width = screen width) not implicitWidth (=0).
         x: Math.min(
-               Math.max(0, TrayMenuState.anchorX),
-               Math.max(0, win.width - implicitWidth - 8)
+               Math.max(8, TrayMenuState.anchorX - (implicitWidth / 2)),
+               Math.max(8, win.width - implicitWidth - 8)
            )
-        y: 4
+        y: win._barAtBottom ? (win.height - implicitHeight - 4) : 4
 
         implicitWidth:  Math.max(160, menuCol.implicitWidth + 24)
         implicitHeight: menuCol.implicitHeight + 20
@@ -198,6 +234,8 @@ PanelWindow {
                     implicitWidth: modelData.isSeparator
                         ? 60
                         : (itemLabel.implicitWidth + 16
+                           + ((entryRoot.modelData.icon || "") !== "" ? 22 : 0)
+                           + (entryRoot.modelData.buttonType !== QsMenuButtonType.None ? 20 : 0)
                            + (modelData.hasChildren ? 24 : 0))
                     height: modelData.isSeparator ? 9 : 30
 
@@ -208,7 +246,7 @@ PanelWindow {
                         width:  parent.width - 8
                         height: 1
                         color:  Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g,
-                                        Theme.cPrimary.b, 0.8)
+                                        Theme.cPrimary.b, 0.35)
                     }
 
                     // ── Menu item ───────────────────────────────────────────────────
@@ -220,15 +258,50 @@ PanelWindow {
                         opacity:      entryRoot.modelData.enabled ? 1.0 : 0.4
                         color:        itemHover.containsMouse
                             ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g,
-                                      Theme.cPrimary.b, 0.12)
+                                      Theme.cPrimary.b, 0.1)
                             : "transparent"
                         Behavior on color { ColorAnimation { duration: 80 } }
+
+                        Rectangle {
+                            id: itemCheckBox
+                            visible: entryRoot.modelData.buttonType !== QsMenuButtonType.None
+                            anchors.left: parent.left
+                            anchors.leftMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 14; height: 14
+                            radius: entryRoot.modelData.buttonType === QsMenuButtonType.RadioButton ? 7 : 4
+                            color: entryRoot.modelData.checkState === Qt.Checked ? Theme.cSurfaceTint : "transparent"
+                            border.width: 1
+                            border.color: entryRoot.modelData.checkState === Qt.Checked
+                                ? Theme.cSurfaceTint
+                                : Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.45)
+                            Text {
+                                visible: entryRoot.modelData.checkState === Qt.Checked
+                                anchors.centerIn: parent
+                                text: entryRoot.modelData.buttonType === QsMenuButtonType.RadioButton ? "●" : "\u{F00C}"
+                                color: Theme.cOnSecondary
+                                font.family: Config.fontFamily
+                                font.pixelSize: entryRoot.modelData.buttonType === QsMenuButtonType.RadioButton ? 7 : 9
+                            }
+                        }
+
+                        Image {
+                            id: itemIcon
+                            visible: !itemCheckBox.visible && (entryRoot.modelData.icon || "") !== ""
+                            anchors.left: parent.left
+                            anchors.leftMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 16; height: 16
+                            source: entryRoot.modelData.icon || ""
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                        }
 
                         Text {
                             id: itemLabel
                             anchors.verticalCenter: parent.verticalCenter
-                            anchors.left:        parent.left
-                            anchors.leftMargin:  8
+                            anchors.left:        itemCheckBox.visible ? itemCheckBox.right : (itemIcon.visible ? itemIcon.right : parent.left)
+                            anchors.leftMargin:  (itemCheckBox.visible || itemIcon.visible) ? 6 : 8
                             anchors.right:       arrowTxt.visible ? arrowTxt.left : parent.right
                             anchors.rightMargin: 4
                             text:           entryRoot.modelData.text

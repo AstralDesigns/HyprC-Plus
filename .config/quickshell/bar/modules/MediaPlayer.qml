@@ -117,7 +117,7 @@ Item {
                     	        if (n > 1)
                     	            tip += "\nScroll: Switch source (" + (MediaPlayerState.activePlayerIndex + 1) + "/" + n + ")"
                     	        else
-                    	            tip += "\nScroll up/down: Switch source"
+                    	            tip += "\nScroll up/down to switch between\nmedia sources when multiple are open"
                     	        BarTipState.show(tip, activeMedia)
                     	    }
                     	    onExited: BarTipState.hide(activeMedia)

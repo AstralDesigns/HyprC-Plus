@@ -31,6 +31,82 @@ Item {
         ? mediaPlayers[activePlayerIndex]
         : null
 
+    function selectPlayer(idx) {
+        if (idx < 0 || idx >= scope.mediaPlayers.length) return
+        scope.activePlayerIndex = idx
+        const name = scope.mediaPlayers[idx]?.name || ""
+        if (name && MediaPlayerState.mediaPlayers.length > 0) {
+            const barIdx = MediaPlayerState.mediaPlayers.findIndex(p => p.name === name)
+            if (barIdx >= 0 && MediaPlayerState.activePlayerIndex !== barIdx) {
+                MediaPlayerState.activePlayerIndex = barIdx
+            }
+        }
+    }
+
+    function _syncFromBarState() {
+        const src = MediaPlayerState.mediaSource
+        if (!src || scope.mediaPlayers.length === 0) return
+        const idx = scope.mediaPlayers.findIndex(p => p.name === src)
+        if (idx >= 0 && scope.activePlayerIndex !== idx) {
+            scope.activePlayerIndex = idx
+        }
+    }
+
+    function _seedFromBarState() {
+        const barList = MediaPlayerState.mediaPlayers
+        if (!barList || barList.length === 0) return
+        let list = scope.mediaPlayers.slice()
+        let changed = false
+        for (let i = 0; i < barList.length; i++) {
+            const bp = barList[i]
+            if (!bp || !bp.name) continue
+            const existingIdx = list.findIndex(p => p.name === bp.name)
+            if (existingIdx < 0) {
+                list.push({
+                    name: bp.name,
+                    status: bp.status || "Paused",
+                    artUrl: bp.artUrl || "",
+                    title: bp.title || "",
+                    artist: bp.artist || "",
+                    shuffle: "off",
+                    loop: "none",
+                    position: 0,
+                    duration: 0,
+                    _posTimestamp: 0,
+                    circularArtPath: bp.artPath || ""
+                })
+                changed = true
+            }
+        }
+        if (changed) scope.mediaPlayers = list
+    }
+
+    Component.onCompleted: {
+        scope._seedFromBarState()
+        scope._syncFromBarState()
+    }
+
+    Connections {
+        target: MediaPlayerState
+        function onActivePlayerIndexChanged() { scope._syncFromBarState() }
+        function onMediaPlayersChanged() {
+            scope._seedFromBarState()
+            // Reconcile players dropped by MediaPlayerState (closed browser tab/player)
+            const valid = {}
+            for (let i = 0; i < MediaPlayerState.mediaPlayers.length; i++) {
+                valid[MediaPlayerState.mediaPlayers[i].name] = true
+            }
+            const filtered = scope.mediaPlayers.filter(p => !!valid[p.name])
+            if (filtered.length !== scope.mediaPlayers.length) {
+                scope.mediaPlayers = filtered
+                if (scope.activePlayerIndex >= scope.mediaPlayers.length) {
+                    scope.activePlayerIndex = Math.max(0, scope.mediaPlayers.length - 1)
+                }
+            }
+            scope._syncFromBarState()
+        }
+    }
+
     property string mediaSource:        activePlayer ? activePlayer.name   : ""
     property string mediaStatus:        activePlayer ? activePlayer.status : "Stopped"
     property string mediaTitle:         activePlayer ? (activePlayer.title || "No media") : "No media"
@@ -126,6 +202,7 @@ Item {
                 if (scope.activePlayerIndex >= scope.mediaPlayers.length) {
                     scope.activePlayerIndex = Math.max(0, scope.mediaPlayers.length - 1)
                 }
+                scope._syncFromBarState()
             }
         }
         onExited: pctlRestartTimer.restart()
@@ -690,6 +767,21 @@ Item {
                 border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.25)
                 Behavior on implicitHeight { NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
 
+                MouseArea {
+                    anchors.fill: parent
+                    z: -1
+                    preventStealing: true
+                    onWheel: function(e) {
+                        const count = Math.max(1, root.mediaPlayers.length)
+                        if (count <= 1) return
+                        if (e.angleDelta.y < 0) {
+                            root.selectPlayer((root.activePlayerIndex + 1) % count)
+                        } else if (e.angleDelta.y > 0) {
+                            root.selectPlayer((root.activePlayerIndex - 1 + count) % count)
+                        }
+                    }
+                }
+
                 ColumnLayout {
                     anchors.centerIn: parent
                     spacing: 4
@@ -719,22 +811,8 @@ Item {
                                 anchors.fill: parent
                                 anchors.margins: -3
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: root.activePlayerIndex = index
+                                onClicked: root.selectPlayer(index)
                             }
-                        }
-                    }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    preventStealing: true
-                    onWheel: function(e) {
-                        const count = Math.max(1, root.mediaPlayers.length)
-                        if (count <= 1) return
-                        if (e.angleDelta.y < 0) {
-                            root.activePlayerIndex = (root.activePlayerIndex + 1) % count
-                        } else if (e.angleDelta.y > 0) {
-                            root.activePlayerIndex = (root.activePlayerIndex - 1 + count) % count
                         }
                     }
                 }

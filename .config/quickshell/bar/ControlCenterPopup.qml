@@ -832,7 +832,7 @@ PanelWindow {
         property int activeTab: 1  // Default to Hyprland tab (index 1)
         property int activeBarSubTab: 0  // Remembered Bar sub-tab (default: General)
         property int activeKbSubTab:  0  // Remembered Keybinds sub-tab (0 = View, 1 = Edit)
-        property int activeSysSubTab: 0  // Remembered System sub-tab (0 = Info, 1 = Hotspot, 2 = SSH, 3 = Keyboard, 4 = Hypridle, 5 = GitHub, 6 = V.Machine)
+        property int activeSysSubTab: 0  // Remembered System sub-tab (0 = Info, 1 = Hotspot, 2 = SSH, 3 = Keyboard, 4 = Hypridle, 5 = GitHub, 6 = V.Machine, 7 = VPN)
         property int activeGreetSubTab: 0  // Remembered Greeter sub-tab (0 = Themes, 1 = Edit)
     }
     Settings {
@@ -6158,7 +6158,7 @@ PanelWindow {
                                 Layout.fillWidth: true
                                 spacing: 4
                                 Repeater {
-                                    model: ["Info", "Hotspot", "SSH", "Keyboard", "Hypridle", "GitHub", "V.Machine"]
+                                    model: ["Info", "Hotspot", "SSH", "Keyboard", "Hypridle", "GitHub", "V.Machine", "VPN"]
                                     delegate: Rectangle {
                                         required property string modelData
                                         required property int index
@@ -7841,6 +7841,28 @@ PanelWindow {
                                                         else ghLoginProc.running = true
                                                     }
                                                 }
+
+                                                Rectangle {
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    width: 28; height: 28; radius: 8
+                                                    color: ghWebHover.containsMouse
+                                                        ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.14)
+                                                        : "transparent"
+                                                    Text {
+                                                        anchors.centerIn: parent
+                                                        text: "\u{F059F}"
+                                                        color: ghWebHover.containsMouse ? Theme.cPrimary : Theme.cOnSurf
+                                                        font.family: Config.fontFamily
+                                                        font.pixelSize: 16
+                                                    }
+                                                    MouseArea {
+                                                        id: ghWebHover
+                                                        anchors.fill: parent
+                                                        hoverEnabled: true
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        onClicked: Quickshell.execDetached(["xdg-open", "https://github.com"])
+                                                    }
+                                                }
                                             }
                                         }
 
@@ -8411,6 +8433,370 @@ PanelWindow {
                                             CCPillBtn {
                                                 text: "Re-check"
                                                 onClicked: if (!vmReadProc.running) vmReadProc.running = true
+                                            }
+                                        }
+
+                                        Item { Layout.preferredHeight: 10 }
+                                    }
+                                }
+
+                                // ── VPN sub-tab (proton-vpn-cli) ─────────────
+                                Flickable {
+                                    id: vpnTab
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    contentWidth: width
+                                    contentHeight: vpnCol.implicitHeight
+                                    clip: true
+
+                                    property bool cliInstalled: true
+                                    property bool signedIn: false
+                                    property bool connected: false
+                                    property bool busy: false
+                                    property bool revealPass: false
+                                    property string statusText: "Checking ProtonVPN status..."
+                                    property string infoText: ""
+
+                                    readonly property bool _tabVisible: ccWin.visible && ccTabSettings.activeTab === 9 && ccTabSettings.activeSysSubTab === 7
+                                    on_TabVisibleChanged: {
+                                        if (_tabVisible && !vpnStatusProc.running) vpnStatusProc.running = true
+                                    }
+
+                                    Process {
+                                        id: vpnStatusProc
+                                        command: ["bash", "-c",
+                                            "command -v protonvpn >/dev/null 2>&1 || { echo '__NO_CLI__'; exit 0; }; " +
+                                            "echo '__INFO__'; protonvpn info 2>&1 || true; " +
+                                            "echo '__STATUS__'; protonvpn status 2>&1 || true"]
+                                        stdout: StdioCollector {
+                                            onStreamFinished: {
+                                                const raw = text.trim()
+                                                if (raw.indexOf("__NO_CLI__") !== -1) {
+                                                    vpnTab.cliInstalled = false
+                                                    vpnTab.signedIn = false
+                                                    vpnTab.connected = false
+                                                    vpnTab.statusText = "proton-vpn-cli is not installed"
+                                                    return
+                                                }
+                                                vpnTab.cliInstalled = true
+                                                const parts = raw.split("__STATUS__")
+                                                const infoPart = (parts[0] || "").replace("__INFO__", "").trim()
+                                                const statusPart = (parts[1] || "").trim()
+                                                vpnTab.infoText = infoPart
+                                                vpnTab.statusText = statusPart || infoPart || "Ready"
+                                                const lowInfo = infoPart.toLowerCase()
+                                                const lowStat = statusPart.toLowerCase()
+                                                vpnTab.signedIn = lowInfo.indexOf("not signed in") === -1 && lowInfo.indexOf("sign in") === -1 && infoPart !== ""
+                                                vpnTab.connected = lowStat.indexOf("connected") !== -1 && lowStat.indexOf("disconnected") === -1
+                                            }
+                                        }
+                                    }
+
+                                    Process {
+                                        id: vpnActionProc
+                                        property string _cmd: "true"
+                                        command: ["bash", "-c", vpnActionProc._cmd]
+                                        stdout: StdioCollector {
+                                            onStreamFinished: {
+                                                const out = text.trim()
+                                                if (out) vpnTab.statusText = out
+                                            }
+                                        }
+                                        onExited: {
+                                            vpnTab.busy = false
+                                            vpnStatusProc.running = false
+                                            vpnStatusProc.running = true
+                                        }
+                                        function runCmd(cmd) {
+                                            vpnTab.busy = true
+                                            _cmd = cmd + " 2>&1 || true"
+                                            running = false
+                                            running = true
+                                        }
+                                    }
+
+                                    Process {
+                                        id: vpnLoginProc
+                                        property string _user: ""
+                                        property string _pass: ""
+                                        command: ["python3", "-c",
+                                            "import os, pty, select, subprocess, sys\n" +
+                                            "user = os.environ.get('HC_VPN_USER', '')\n" +
+                                            "pw = os.environ.get('HC_VPN_PASS', '')\n" +
+                                            "master, slave = pty.openpty()\n" +
+                                            "p = subprocess.Popen(['protonvpn', 'signin', user], stdin=slave, stdout=slave, stderr=slave, close_fds=True)\n" +
+                                            "os.close(slave)\n" +
+                                            "sent_pw = False\n" +
+                                            "out = b''\n" +
+                                            "while True:\n" +
+                                            "    r, _, _ = select.select([master], [], [], 0.3)\n" +
+                                            "    if r:\n" +
+                                            "        try:\n" +
+                                            "            chunk = os.read(master, 4096)\n" +
+                                            "        except OSError:\n" +
+                                            "            break\n" +
+                                            "        if not chunk:\n" +
+                                            "            break\n" +
+                                            "        out += chunk\n" +
+                                            "        if not sent_pw and b'password' in out.lower():\n" +
+                                            "            os.write(master, (pw + '\\n').encode())\n" +
+                                            "            sent_pw = True\n" +
+                                            "    elif p.poll() is not None:\n" +
+                                            "        break\n" +
+                                            "os.close(master)\n" +
+                                            "p.wait()\n" +
+                                            "sys.stdout.write(out.decode(errors='replace'))\n"]
+                                        environment: ({
+                                            "HC_VPN_USER": vpnLoginProc._user,
+                                            "HC_VPN_PASS": vpnLoginProc._pass
+                                        })
+                                        stdout: StdioCollector {
+                                            onStreamFinished: {
+                                                const out = text.trim()
+                                                if (out) vpnTab.statusText = out
+                                            }
+                                        }
+                                        onExited: {
+                                            vpnTab.busy = false
+                                            vpnPassTI.text = ""
+                                            vpnStatusProc.running = false
+                                            vpnStatusProc.running = true
+                                        }
+                                        function signIn(u, p) {
+                                            _user = u
+                                            _pass = p
+                                            vpnTab.busy = true
+                                            vpnTab.statusText = "Signing in..."
+                                            running = false
+                                            running = true
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        id: vpnCol
+                                        width: parent.width
+                                        spacing: 10
+
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: 50
+                                            radius: 10
+                                            color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.45)
+                                            border.width: 1
+                                            border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.16)
+
+                                            RowLayout {
+                                                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 10; rightMargin: 10 }
+                                                spacing: 10
+
+                                                Text {
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    text: "\u{F0582}"
+                                                    color: vpnTab.connected ? "#22c55e" : Theme.cPrimary
+                                                    font.family: Config.fontFamily
+                                                    font.pixelSize: 22
+                                                }
+
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    spacing: 2
+                                                    Text {
+                                                        text: "ProtonVPN (CLI)"
+                                                        color: Theme.cPrimary
+                                                        font.family: Config.labelFont
+                                                        font.pixelSize: 12
+                                                        font.weight: Font.DemiBold
+                                                    }
+                                                    Text {
+                                                        text: !vpnTab.cliInstalled
+                                                            ? "Install proton-vpn-cli to manage VPN here"
+                                                            : (vpnTab.connected ? "Connected" : (vpnTab.signedIn ? "Signed in · Disconnected" : "Not signed in"))
+                                                        color: vpnTab.connected ? "#22c55e" : Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.7)
+                                                        font.family: Config.labelFont
+                                                        font.pixelSize: 11
+                                                        elide: Text.ElideRight
+                                                    }
+                                                }
+
+                                                CCPillBtn {
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    text: "Refresh"
+                                                    onClicked: if (!vpnStatusProc.running) vpnStatusProc.running = true
+                                                }
+                                            }
+                                        }
+
+                                        // Credentials card
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            implicitHeight: vpnAuthCol.implicitHeight + 20
+                                            radius: 10
+                                            color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.32)
+                                            border.width: 1
+                                            border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.12)
+
+                                            ColumnLayout {
+                                                id: vpnAuthCol
+                                                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 10 }
+                                                spacing: 8
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true; spacing: 8
+                                                    Text { text: "User"; color: Theme.cOnSurf; font.family: Config.labelFont; font.pixelSize: 12; Layout.preferredWidth: 58 }
+                                                    Rectangle {
+                                                        Layout.fillWidth: true; height: 30; radius: 7
+                                                        color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.85)
+                                                        border.width: 1
+                                                        border.color: vpnUserTI.activeFocus
+                                                            ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.6)
+                                                            : Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.2)
+                                                        TextInput {
+                                                            id: vpnUserTI
+                                                            anchors { fill: parent; margins: 8 }
+                                                            color: Theme.cPrimary
+                                                            selectionColor: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.10)
+                                                            font.family: Config.labelFont; font.pixelSize: 12
+                                                            verticalAlignment: TextInput.AlignVCenter; clip: true
+                                                        }
+                                                        Text {
+                                                            visible: vpnUserTI.text.length === 0 && !vpnUserTI.activeFocus
+                                                            anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                                                            text: "Proton username"; color: Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.4)
+                                                            font.family: Config.labelFont; font.pixelSize: 12
+                                                        }
+                                                    }
+                                                }
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true; spacing: 8
+                                                    Text { text: "Pass"; color: Theme.cOnSurf; font.family: Config.labelFont; font.pixelSize: 12; Layout.preferredWidth: 58 }
+                                                    Rectangle {
+                                                        Layout.fillWidth: true; height: 30; radius: 7
+                                                        color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.85)
+                                                        border.width: 1
+                                                        border.color: vpnPassTI.activeFocus
+                                                            ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.6)
+                                                            : Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.2)
+                                                        TextInput {
+                                                            id: vpnPassTI
+                                                            anchors { left: parent.left; right: vpnReveal.left; top: parent.top; bottom: parent.bottom; margins: 8 }
+                                                            color: Theme.cPrimary
+                                                            selectionColor: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.10)
+                                                            echoMode: vpnTab.revealPass ? TextInput.Normal : TextInput.Password
+                                                            font.family: Config.labelFont; font.pixelSize: 12
+                                                            verticalAlignment: TextInput.AlignVCenter; clip: true
+                                                        }
+                                                        Text {
+                                                            visible: vpnPassTI.text.length === 0 && !vpnPassTI.activeFocus
+                                                            anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                                                            text: "Password"; color: Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.4)
+                                                            font.family: Config.labelFont; font.pixelSize: 12
+                                                        }
+                                                        Rectangle {
+                                                            id: vpnReveal
+                                                            anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
+                                                            width: 22; height: 22; radius: 5
+                                                            color: vpnRevealMa.containsMouse ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.12) : "transparent"
+                                                            Text {
+                                                                anchors.centerIn: parent
+                                                                text: vpnTab.revealPass ? "\u{F06D0}" : "\u{F06D1}"
+                                                                color: Theme.cOnSurf; font.family: Config.fontFamily; font.pixelSize: 12
+                                                            }
+                                                            MouseArea {
+                                                                id: vpnRevealMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                                onClicked: vpnTab.revealPass = !vpnTab.revealPass
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true; spacing: 6
+                                                    CCPillBtn {
+                                                        text: vpnTab.busy ? "Working..." : "Sign In"
+                                                        active: !vpnTab.signedIn
+                                                        onClicked: {
+                                                            if (!vpnTab.busy && vpnUserTI.text.trim() !== "" && vpnPassTI.text !== "") {
+                                                                vpnLoginProc.signIn(vpnUserTI.text.trim(), vpnPassTI.text)
+                                                            }
+                                                        }
+                                                    }
+                                                    CCPillBtn {
+                                                        text: "Sign Out"
+                                                        onClicked: if (!vpnTab.busy) vpnActionProc.runCmd("protonvpn signout")
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Connection card
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            implicitHeight: vpnConnCol.implicitHeight + 20
+                                            radius: 10
+                                            color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.32)
+                                            border.width: 1
+                                            border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.12)
+
+                                            ColumnLayout {
+                                                id: vpnConnCol
+                                                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 10 }
+                                                spacing: 8
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true; spacing: 8
+                                                    Text { text: "Server"; color: Theme.cOnSurf; font.family: Config.labelFont; font.pixelSize: 12; Layout.preferredWidth: 58 }
+                                                    Rectangle {
+                                                        Layout.fillWidth: true; height: 30; radius: 7
+                                                        color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.85)
+                                                        border.width: 1
+                                                        border.color: vpnCountryTI.activeFocus
+                                                            ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.6)
+                                                            : Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.2)
+                                                        TextInput {
+                                                            id: vpnCountryTI
+                                                            anchors { fill: parent; margins: 8 }
+                                                            color: Theme.cPrimary
+                                                            selectionColor: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.10)
+                                                            font.family: Config.labelFont; font.pixelSize: 12
+                                                            verticalAlignment: TextInput.AlignVCenter; clip: true
+                                                        }
+                                                        Text {
+                                                            visible: vpnCountryTI.text.length === 0 && !vpnCountryTI.activeFocus
+                                                            anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                                                            text: "Fastest (or country code e.g. US, CH)"; color: Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.4)
+                                                            font.family: Config.labelFont; font.pixelSize: 12
+                                                        }
+                                                    }
+                                                }
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true; spacing: 6
+                                                    CCPillBtn {
+                                                        text: "Connect"
+                                                        active: !vpnTab.connected
+                                                        onClicked: {
+                                                            if (vpnTab.busy) return
+                                                            const c = vpnCountryTI.text.trim().replace(/'/g, "'\\''")
+                                                            vpnActionProc.runCmd(c ? ("protonvpn connect --country '" + c + "'") : "protonvpn connect")
+                                                        }
+                                                    }
+                                                    CCPillBtn {
+                                                        text: "Disconnect"
+                                                        active: vpnTab.connected
+                                                        onClicked: if (!vpnTab.busy) vpnActionProc.runCmd("protonvpn disconnect")
+                                                    }
+                                                }
+
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    wrapMode: Text.Wrap
+                                                    text: vpnTab.statusText
+                                                    color: Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.68)
+                                                    font.family: Config.labelFont
+                                                    font.pixelSize: 11
+                                                }
                                             }
                                         }
 

@@ -31,6 +31,10 @@ PanelWindow {
         bottom: _barAtBottom ? _barGapBot : 0
     }
     readonly property real _rightOff: _barAtBottom ? _panelMargin + 146 : _panelMargin + 138
+    readonly property real _winW: win.width > 0 ? win.width : (screen ? screen.width : 1920)
+    readonly property real _calcLeft: SysTrayPopupState.anchorX > 0
+        ? Math.max(8, Math.min((_winW - SysTrayPopupState.anchorX) - (popupRect.implicitWidth / 2), _winW - popupRect.implicitWidth - 8))
+        : Math.max(8, _winW - popupRect.implicitWidth - _rightOff)
     // _pad drives symmetric padding on all sides, sourced from bar's outerMarginTop
     readonly property real _pad: Config.outerMarginTop
     // Minimum slot = 24px icon + pad on both sides so pill never collapses when empty
@@ -49,10 +53,7 @@ PanelWindow {
 
     Rectangle {
         id: popupRect
-        anchors {
-            right:  parent.right
-            rightMargin:  win._rightOff
-        }
+        x: win._calcLeft
         y: win._barAtBottom ? (parent.height - height) : 0
         width:  implicitWidth
         height: implicitHeight
@@ -140,7 +141,8 @@ PanelWindow {
 
                         onClicked: function(mouse) {
                             if (mouse.button === Qt.RightButton && slot.modelData.hasMenu) {
-                                menuAnchor.open()
+                                const slotX = Math.round(popupRect.x + slot.mapToItem(popupRect, 0, 0).x + slot.width / 2)
+                                TrayMenuState.open(slot.modelData.menu, slotX)
                             } else if (mouse.button === Qt.MiddleButton) {
                                 slot.modelData.secondaryActivate()
                             } else {

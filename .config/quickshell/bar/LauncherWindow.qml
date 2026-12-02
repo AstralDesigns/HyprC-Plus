@@ -1092,6 +1092,32 @@ Item {
                 win._syncViewVisibility()
                 win.webSaveTabsState()
             }
+            // Intercept window.open / OAuth popups (e.g. Google/GitHub sign-in):
+            // create a new tab view WITHOUT pre-setting v.url, then hand it to
+            // request.openIn(v) so Chromium keeps window.opener intact and
+            // redirects/postMessage back to the opener tab on completion.
+            function webOpenNewWindow(request) {
+                if (!win.webProfile || !webViewContainer || !tabViewProto) return
+                const u = request.requestedUrl ? String(request.requestedUrl) : ""
+                const tab = { url: u || win.searxBase, title: "", _id: win._nextTabId++ }
+                win.webTabs.push(tab)
+                win.activeWebTab = win.webTabs.length - 1
+                win._webTouch()
+                var v = tabViewProto.createObject(webViewContainer, { tabId: tab._id })
+                if (!v) return
+                win._views[tab._id] = v
+                request.openIn(v)
+                win._syncViewVisibility()
+                win.webSaveTabsState()
+            }
+            function webCloseTabById(id) {
+                for (var i = 0; i < win.webTabs.length; i++) {
+                    if (win.webTabs[i]._id === id) {
+                        win.webCloseTab(i)
+                        return
+                    }
+                }
+            }
             function webCloseTab(i) {
                 // Destroy ONLY this tab's view; surviving tabs keep theirs.
                 const t = win.webTabs[i]
@@ -4327,16 +4353,11 @@ Item {
                                                 onLoadingChanged: function (loadRequest) { win._onViewLoad(tabId, loadRequest) }
                                                 onTitleChanged: win._onViewTitle(tabId, title)
                                                 onUrlChanged: win._onViewUrl(tabId, url)
-                                                // Popup / window.open requests (e.g. OAuth
-                                                // sign-in dialogs) cannot complete their
-                                                // window.opener handshake inside a detached
-                                                // embedded view, so we consume the request
-                                                // and deliberately open nothing (no openIn
-                                                // call), which drops the popup instead of
-                                                // letting Qt spawn an unusable transient
-                                                // window. Users reach those flows via the
-                                                // header's "Open in default browser" button.
-                                                onNewWindowRequested: function (request) { }
+                                                // Intercept window.open / OAuth sign-in popups into a new tab
+                                                // via request.openIn(v) so window.opener survives, and auto-close
+                                                // when the OAuth flow calls window.close().
+                                                onNewWindowRequested: function (request) { win.webOpenNewWindow(request) }
+                                                onWindowCloseRequested: function () { win.webCloseTabById(tabId) }
                                                 // Hand the right-click popup to the themed menu
                                                 // above; accepted=true drops Qt's default one.
                                                 onContextMenuRequested: function (request) {
