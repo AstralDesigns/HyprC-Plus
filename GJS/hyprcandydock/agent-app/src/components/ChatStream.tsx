@@ -946,6 +946,8 @@ export const ChatStream: React.FC = () => {
     return () => { cancelAnimationFrame(raf); clearTimeout(settle); };
   }, [activeSession?.id, store.chatVisible]);
 
+  const [streamMenu, setStreamMenu] = useState<{ x: number; y: number; el: HTMLElement | null } | null>(null);
+
   const jumpToBottom = () => {
     const node = containerRef.current || bottomRef.current?.parentElement;
     if (node) {
@@ -992,7 +994,16 @@ export const ChatStream: React.FC = () => {
           <ChevronDown size={15} />
         </button>
       )}
-      <div ref={containerRef} className="chat-stream" onContextMenu={(e) => e.preventDefault()} style={{
+      <div
+        ref={containerRef}
+        className="chat-stream"
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const target = (e.target as HTMLElement)?.closest?.('.message-assistant, .agent-turn, .thought-content, .chat-stream') as HTMLElement | null;
+          setStreamMenu({ x: e.clientX, y: e.clientY, el: target || containerRef.current });
+        }}
+        style={{
         flex: 1, minHeight: 0, overflowY: 'auto', padding: '16px 14px',
         display: 'flex', flexDirection: 'column', gap: '4px',
       }}>
@@ -1015,6 +1026,15 @@ export const ChatStream: React.FC = () => {
       )}
       <div ref={bottomRef} style={{ height: '16px', flexShrink: 0 }} />
       </div>
+      {streamMenu && (
+        <PromptContextMenu
+          x={streamMenu.x}
+          y={streamMenu.y}
+          targetEl={streamMenu.el}
+          readOnly
+          onClose={() => setStreamMenu(null)}
+        />
+      )}
     </>
   );
 };

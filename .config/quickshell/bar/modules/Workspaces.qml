@@ -124,7 +124,7 @@ Item {
         id: wsRow
         visible: !root.vertical
         anchors.centerIn: parent
-        spacing: Config.wsSpacing
+        spacing: 0
 
         // Left margin spacer
         Item { width: Config.wsMarginLeft; height: 1; visible: Config.wsMarginLeft > 0 }
@@ -134,15 +134,24 @@ Item {
             id: wsRepeater
             model: root._wsModel
             delegate: Row {
+                id: wsItem
                 required property var modelData
                 required property int  index
                 readonly property int  _slot: modelData.id
                 readonly property bool _isActive: _slot === (Hyprland.focusedMonitor?.activeWorkspace?.id ?? -999)
                 spacing: 0
 
+                // Left spacing: 0 on outermost left (index 0), wsEffectiveSpacing
+                // on inner & rightmost (0 whenever separators are shown)
+                Item {
+                    width: wsItem.index > 0 ? Config.wsEffectiveSpacing : 0
+                    height: 1
+                    visible: width > 0
+                }
+
                 // ── Optional separator before this button (skip index 0) ────
                 Item {
-                    visible: Config.wsSeparators && root._wsModel.length > 1 && parent.index > 0
+                    visible: Config.wsSeparators && root._wsModel.length > 1 && wsItem.index > 0
                     // Total width = pad-left + glyph + pad-right
                     implicitWidth:  Config.wsSeparatorPadLeft + sepTxt.implicitWidth + Config.wsSeparatorPadRight
                     implicitHeight: Config.moduleHeight
@@ -238,6 +247,14 @@ Item {
                         onClicked: Hyprland.dispatch("hl.dsp.focus({ workspace = " + wsBtn.parent._slot + " })")
                         onWheel: ev => root._scrollWorkspace(ev.angleDelta.y)
                     }
+                }
+
+                // Right spacing: 0 on outermost right (last index), wsEffectiveSpacing
+                // on leftmost & inner (0 whenever separators are shown)
+                Item {
+                    width: wsItem.index < root._wsModel.length - 1 ? Config.wsEffectiveSpacing : 0
+                    height: 1
+                    visible: width > 0
                 }
             }
         }

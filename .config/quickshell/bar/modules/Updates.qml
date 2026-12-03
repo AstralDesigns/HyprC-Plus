@@ -26,6 +26,10 @@ Item {
 
     readonly property bool _anyUpdates: _hasUpdates || UpdatesPopupState.hcHasUpdates
     readonly property bool _anyChecking: _checking   || _hcChecking
+    readonly property bool _online: NetworkState.netType !== "offline"
+    property bool _wasOnline: NetworkState.netType !== "offline"
+
+    on_CheckingChanged: UpdatesPopupState.sysChecking = _checking
 
     // ── Gaming detection ────────────────────────────────────────────────────────
     // Process/executable name fragments for common Linux gaming launchers,
@@ -38,8 +42,13 @@ Item {
         "wine64-preloader", "wineserver", "proton", "retroarch"
     ]
 
-    // ── Trigger a fresh scan of both checks — skipped while gaming ────────────
+    // ── Trigger a fresh scan of both checks — skipped offline or while gaming ──
     function rescan() {
+        if (!root._online) {
+            if (!root._hasUpdates && root._tooltip === "Checking for updates…")
+                root._tooltip = "Offline — update check paused"
+            return
+        }
         if (_gamingCheckProc.running) return
         // Flip the "checking" flags immediately so the spinner animation
         // covers the gaming-detection step too, not just the real checks.
@@ -144,13 +153,29 @@ Item {
     // ── Startup delay (avoids singleton race on bar init) ─────────────────────
     Timer {
         id: startupDelay
-        interval: 1500; running: true; repeat: false
+        interval: 1500; running: root._online; repeat: false
         onTriggered: root.rescan()
     }
 
-    // ── Hourly poll ───────────────────────────────────────────────────────────
+    // ── Network connect trigger (auto-scan when Wi-Fi/Ethernet comes up) ─────
     Timer {
-        interval: 3600000; running: true; repeat: true
+        id: netConnectDelay
+        interval: 2500; running: false; repeat: false
+        onTriggered: if (root._online) root.rescan()
+    }
+    Connections {
+        target: NetworkState
+        function onNetTypeChanged() {
+            const nowOnline = NetworkState.netType !== "offline"
+            if (nowOnline && !root._wasOnline) netConnectDelay.restart()
+            else if (!nowOnline && !root._hasUpdates) root._tooltip = "Offline — update check paused"
+            root._wasOnline = nowOnline
+        }
+    }
+
+    // ── Hourly poll (paused while offline) ────────────────────────────────────
+    Timer {
+        interval: 3600000; running: root._online; repeat: true
         onTriggered: root.rescan()
     }
 

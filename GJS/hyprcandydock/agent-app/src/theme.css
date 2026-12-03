@@ -3508,7 +3508,9 @@ body,
 }
 
 .composer-textarea::selection,
-.composer-textarea *::selection {
+.composer-textarea *::selection,
+.chat-stream::selection,
+.chat-stream *::selection {
   background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 10%, transparent) !important;
 }
 
@@ -4085,6 +4087,18 @@ body,
   margin-top: 5px;
   max-height: 92px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 25%, transparent) transparent;
+}
+
+.pending-files-list::-webkit-scrollbar {
+  width: 5px;
+  background: transparent;
+}
+
+.pending-files-list::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 25%, transparent);
+  border-radius: 3px;
 }
 
 .pending-file-row {
@@ -5676,6 +5690,20 @@ body,
   flex-direction: column;
   border-top: 1px solid var(--border-subtle);
   padding: 2px 0;
+  max-height: 120px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 25%, transparent) transparent;
+}
+
+.files-changed-list::-webkit-scrollbar {
+  width: 5px;
+  background: transparent;
+}
+
+.files-changed-list::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 25%, transparent);
+  border-radius: 3px;
 }
 
 .files-changed-row {

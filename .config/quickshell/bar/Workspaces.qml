@@ -91,7 +91,7 @@ Item {
         id: wsRow
         visible: !root.vertical
         anchors.centerIn: parent
-        spacing: Config.wsSpacing
+        spacing: 0
 
         // Regular + persistent workspaces
         Repeater {
@@ -99,17 +99,21 @@ Item {
             delegate: Item {
                 id: wsBtn
                 required property var modelData
+                required property int index
                 readonly property int _slot:    modelData.id
                 readonly property string _name: modelData.name
                 readonly property bool _isActive: _slot === (Hyprland.focusedMonitor?.activeWorkspace?.id ?? -999)
+                readonly property int _padL: index > 0 ? Config.wsSpacing : 0
+                readonly property int _padR: index < root._wsModel.length - 1 ? Config.wsSpacing : 0
 
-                width: Math.max(Config.moduleHeight, Config.wsIconMode === "number" ? 18 : 22)
+                width: Math.max(Config.moduleHeight, Config.wsIconMode === "number" ? 18 : 22) + _padL + _padR
                 height: Config.moduleHeight
 
                 Rectangle {
                     id: wsCircBg
-                    anchors.centerIn: parent
-                    width: Math.min(parent.width, parent.height)
+                    x: wsBtn._padL + (wsBtn.width - wsBtn._padL - wsBtn._padR - width) / 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(wsBtn.width - wsBtn._padL - wsBtn._padR, parent.height)
                     height: width
                     radius: width / 2
                     clip: true

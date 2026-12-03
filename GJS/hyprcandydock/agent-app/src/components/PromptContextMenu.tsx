@@ -14,6 +14,7 @@ export interface PromptContextMenuProps {
   x: number;
   y: number;
   targetEl: HTMLElement | null;
+  readOnly?: boolean;
   onClose: () => void;
 }
 
@@ -21,6 +22,7 @@ export const PromptContextMenu: React.FC<PromptContextMenuProps> = ({
   x,
   y,
   targetEl,
+  readOnly = false,
   onClose,
 }) => {
   useEffect(() => {
@@ -167,22 +169,28 @@ export const PromptContextMenu: React.FC<PromptContextMenuProps> = ({
       onPointerDown={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <button type="button" onClick={handleUndo}>
-        <Undo2 size={12} /> Undo<span className="menu-accel">Ctrl+Z</span>
-      </button>
-      <button type="button" onClick={handleRedo}>
-        <Redo2 size={12} /> Redo<span className="menu-accel">Ctrl+Shift+Z</span>
-      </button>
-      <div className="menu-separator" />
-      <button type="button" onClick={handleCut}>
-        <Scissors size={12} /> Cut<span className="menu-accel">Ctrl+X</span>
-      </button>
+      {!readOnly && (
+        <>
+          <button type="button" onClick={handleUndo}>
+            <Undo2 size={12} /> Undo<span className="menu-accel">Ctrl+Z</span>
+          </button>
+          <button type="button" onClick={handleRedo}>
+            <Redo2 size={12} /> Redo<span className="menu-accel">Ctrl+Shift+Z</span>
+          </button>
+          <div className="menu-separator" />
+          <button type="button" onClick={handleCut}>
+            <Scissors size={12} /> Cut<span className="menu-accel">Ctrl+X</span>
+          </button>
+        </>
+      )}
       <button type="button" onClick={handleCopy}>
         <Copy size={12} /> Copy<span className="menu-accel">Ctrl+C</span>
       </button>
-      <button type="button" onClick={handlePaste}>
-        <Clipboard size={12} /> Paste<span className="menu-accel">Ctrl+V</span>
-      </button>
+      {!readOnly && (
+        <button type="button" onClick={handlePaste}>
+          <Clipboard size={12} /> Paste<span className="menu-accel">Ctrl+V</span>
+        </button>
+      )}
       <div className="menu-separator" />
       <button type="button" onClick={handleSelectAll}>
         <CheckSquare size={12} /> Select all<span className="menu-accel">Ctrl+A</span>

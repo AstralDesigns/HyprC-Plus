@@ -407,6 +407,34 @@ export const WorkspaceFileDialog: React.FC = () => {
     [entries, filterKind, q, showHidden],
   );
 
+  const toggleHidden = useCallback(() => {
+    const next = !showHidden;
+    setShowHidden(next);
+    setStore({ dialogShowHidden: next });
+    const st = getStore();
+    if (st.sidebarVisible) {
+      if (st.sidebarMode === 'project') {
+        setStore({ showProjectDotfiles: next });
+      } else {
+        setStore({ showDotfiles: next });
+        storeActions.refreshDirectory();
+      }
+    }
+  }, [showHidden]);
+
+  useEffect(() => {
+    if (!req) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleHidden();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [req, toggleHidden]);
+
   useEffect(() => {
     if (breadcrumbsRef.current) {
       breadcrumbsRef.current.scrollLeft = breadcrumbsRef.current.scrollWidth;
@@ -428,21 +456,6 @@ export const WorkspaceFileDialog: React.FC = () => {
     setStore({ dialogShowHidden: null });
     setReq(null);
     resolve(result);
-  };
-
-  const toggleHidden = () => {
-    const next = !showHidden;
-    setShowHidden(next);
-    setStore({ dialogShowHidden: next });
-    const st = getStore();
-    if (st.sidebarVisible) {
-      if (st.sidebarMode === 'project') {
-        setStore({ showProjectDotfiles: next });
-      } else {
-        setStore({ showDotfiles: next });
-        storeActions.refreshDirectory();
-      }
-    }
   };
 
   const confirm = () => {

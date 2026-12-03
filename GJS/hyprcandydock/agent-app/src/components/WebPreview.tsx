@@ -3,14 +3,22 @@ import { Home, RotateCw, ArrowLeft, ArrowRight, CornerDownLeft, ExternalLink } f
 import { bridge } from '../bridge';
 import { storeActions, FilePane } from '../store';
 
-const SEARX_BASE = 'http://127.0.0.1:8080';
+/**
+ * Home for this pane is an empty path, which `src` below renders as
+ * `about:blank`. The workspace preview is a plain "load this site" surface:
+ * metasearch (SearXNG) belongs to the launcher's Web-Search tab and to the
+ * agent's web_search tool, so nothing in here points at, starts or stops that
+ * container.
+ */
+const PREVIEW_HOME = '';
 
 /**
- * Normalize user input like the launcher web-search tab:
+ * Normalize user input to a directly loadable address:
  * - explicit scheme -> keep as-is
  * - localhost / IPv4 (with optional :port/path) -> http://
  * - domain.tld -> https://
- * - anything else -> SearXNG search query
+ * - anything else -> '' (not an address: the caller keeps the current page and
+ *   shows a hint instead of quietly sending the text to a search engine)
  */
 function normalizePreviewUrl(raw: string): string {
   const s = raw.trim();
@@ -22,7 +30,9 @@ function normalizePreviewUrl(raw: string): string {
   if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(:\d+)?(\/.*)?$/.test(s)) {
     return `https://${s}`;
   }
-  return `${SEARX_BASE}/?q=${encodeURIComponent(s)}`;
+  // Plain text is no longer turned into a search URL, so say so instead of
+  // swallowing the Enter key.
+  return '';
 }
 
 /**
@@ -39,7 +49,9 @@ export const WebPreview: React.FC<{ pane: FilePane }> = ({ pane }) => {
   const [nonce, setNonce] = useState(0);
   const [history, setHistory] = useState<string[]>(() => (pane.path ? [pane.path] : []));
   const [histIdx, setHistIdx] = useState(() => (pane.path ? 0 : -1));
+  const [hint, setHint] = useState('');
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const hintTimer = useRef<number | undefined>(undefined);
   const src = pane.path || 'about:blank';
 
   // Agent-side navigation (web_preview_open) swaps pane.path under us.
@@ -58,6 +70,14 @@ export const WebPreview: React.FC<{ pane: FilePane }> = ({ pane }) => {
     }
   }, [pane.path]);
 
+  const showHint = (msg: string) => {
+    setHint(msg);
+    window.clearTimeout(hintTimer.current);
+    hintTimer.current = window.setTimeout(() => setHint(''), 2800);
+  };
+
+  useEffect(() => () => window.clearTimeout(hintTimer.current), []);
+
   const navigateTo = (url: string) => {
     if (!url) return;
     setLoaded(false);
@@ -66,8 +86,21 @@ export const WebPreview: React.FC<{ pane: FilePane }> = ({ pane }) => {
 
   const go = (raw: string) => {
     const url = normalizePreviewUrl(raw);
-    if (!url) return;
+    if (!url) {
+      if (raw.trim()) showHint('Enter a URL or host:port — search lives in the Web tab');
+      return;
+    }
     navigateTo(url);
+  };
+
+  /** Blank the pane back to its fresh-open state (no page, no history). */
+  const goHome = () => {
+    setHint('');
+    setAddr('');
+    setHistory([]);
+    setHistIdx(-1);
+    setLoaded(false);
+    storeActions.navigatePreview(pane.id, PREVIEW_HOME);
   };
 
   const canGoBack = histIdx > 0;
@@ -93,8 +126,8 @@ export const WebPreview: React.FC<{ pane: FilePane }> = ({ pane }) => {
         <button
           type="button"
           className="web-preview-btn"
-          title="Home (SearXNG)"
-          onClick={() => navigateTo(SEARX_BASE)}
+          title="Home (blank page)"
+          onClick={goHome}
         >
           <Home size={14} />
         </button>
@@ -121,7 +154,7 @@ export const WebPreview: React.FC<{ pane: FilePane }> = ({ pane }) => {
             className="web-preview-addr"
             value={addr}
             spellCheck={false}
-            placeholder="Search or enter URL (e.g. localhost:5173, youtube.com)"
+            placeholder="Enter a URL (e.g. localhost:5173, youtube.com)"
             onChange={e => setAddr(e.target.value)}
             onFocus={e => { setFocused(true); e.target.select(); }}
             onBlur={() => setFocused(false)}
@@ -147,6 +180,22 @@ export const WebPreview: React.FC<{ pane: FilePane }> = ({ pane }) => {
             </button>
           )}
         </div>
+        {hint && (
+          <span
+            className="web-preview-hint"
+            style={{
+              flex: '0 1 auto',
+              minWidth: 0,
+              fontSize: '10px',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              color: 'var(--matugen-error, #e06c75)',
+            }}
+          >
+            {hint}
+          </span>
+        )}
 
         <button
           type="button"
@@ -165,6 +214,7 @@ export const WebPreview: React.FC<{ pane: FilePane }> = ({ pane }) => {
           type="button"
           className="web-preview-btn"
           title="Open in system browser"
+          disabled={!pane.path}
           onClick={() => bridge.openExternalUrl(src)}
         >
           <ExternalLink size={13} />

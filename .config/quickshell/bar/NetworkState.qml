@@ -71,11 +71,11 @@ QtObject {
     }
 
     readonly property var _pollTimer: Timer {
-        interval: 10000
-        running: NetworkPopupState.visible
+        interval: NetworkPopupState.visible ? 3000 : 10000
+        running: true
         repeat: true
         triggeredOnStart: true
-        onTriggered: root._netProc.running = true
+        onTriggered: if (!root._netProc.running) root._netProc.running = true
     }
 
     // ── Network scanning ──

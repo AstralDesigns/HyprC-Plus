@@ -2049,17 +2049,7 @@ PanelWindow {
                                         CCSlider { label:"Thumb Size"; from:10;to:40;stepSize:2; value:Config.mediaThumbSize; onMoved:function(v){Config.mediaThumbSize=v} }
                                         CCSlider { label:"Media Glyph"; from:8;to:24;stepSize:2; value:Config.mediaGlyphSize; onMoved:function(v){Config.mediaGlyphSize=v} }
 
-                                        CCSection { text: "Workspace Icon Glyphs" }
-                                        CCIconEntry { label:"Active Dot";     value:Config.wsDotActive;     onApplied:function(v){Config.wsDotActive=v} }
-                                        CCSlider { label:"Active Opacity";     from:0;to:1;stepSize:0.05;decimals:2; value:Config.wsActiveOpacity;     onMoved:function(v){Config.wsActiveOpacity=v} }
-                                        CCIconEntry { label:"Persistent Dot"; value:Config.wsDotPersistent; onApplied:function(v){Config.wsDotPersistent=v} }
-                                        CCSlider { label:"Persistent Opacity"; from:0;to:1;stepSize:0.05;decimals:2; value:Config.wsPersistentOpacity; onMoved:function(v){Config.wsPersistentOpacity=v} }
-                                        CCIconEntry { label:"Empty Dot";      value:Config.wsDotEmpty;      onApplied:function(v){Config.wsDotEmpty=v} }
-                                        CCSlider { label:"Empty Opacity";      from:0;to:1;stepSize:0.05;decimals:2; value:Config.wsEmptyOpacity;      onMoved:function(v){Config.wsEmptyOpacity=v} }
-                                        CCIconEntry { label:"WS Separator";   value:Config.wsSeparatorGlyph;onApplied:function(v){Config.wsSeparatorGlyph=v} }
-                                        CCSlider { label:"Separator Opacity";  from:0;to:1;stepSize:0.05;decimals:2; value:Config.wsSeparatorOpacity;  onMoved:function(v){Config.wsSeparatorOpacity=v} }
-
-                                        CCSection { text: "Control Center" }
+                                        CCSection { text: "Control Center & Dock Start Button" }
                                         // Icon source mode: Glyph | Distro | Custom (mirrored by the dock start button)
                                         RowLayout {
                                             Layout.fillWidth: true; spacing: 8
@@ -2105,7 +2095,7 @@ PanelWindow {
                                             }
                                         }
                                         CCIconEntry {
-                                            label:"CC Glyph"
+                                            label:"Icon"
                                             visible: Config.ccIconMode === "glyph"
                                             value:Config.ccGlyph
                                             onApplied:function(v){
@@ -2116,7 +2106,7 @@ PanelWindow {
                                                 _ccGlyphWrite.running = true
                                             }
                                         }
-                                        CCSlider { label:"CC Glyph Opacity"; from:0;to:1;stepSize:0.05;decimals:2; value:Config.ccGlyphOpacity; onMoved:function(v){Config.ccGlyphOpacity=v} }
+                                        CCSlider { label:"Icon Opacity"; from:0;to:1;stepSize:0.05;decimals:2; value:Config.ccGlyphOpacity; onMoved:function(v){Config.ccGlyphOpacity=v} }
                                         RowLayout {
                                             visible: Config.ccIconMode === "custom"
                                             Layout.fillWidth: true; spacing: 8
@@ -2169,7 +2159,7 @@ PanelWindow {
 
                                         CCSection { text: "Battery" }
                                         CCToggle { label:"Radial Visible"; value:Config.batteryRadialVisible; onToggled:function(v){Config.batteryRadialVisible=v} }
-                                        CCSlider { label:"Radial Size";  from:12;to:48; stepSize:2; value:Config.batteryRadialSize;  onMoved:function(v){Config.batteryRadialSize=v} }
+                                        CCSlider { label:"Radial Size";  from:12;to:48; stepSize:4; value:Config.batteryRadialSize;  onMoved:function(v){Config.batteryRadialSize=v} }
                                         CCSlider { label:"Radial Stroke";from:1;to:6;  value:Config.batteryRadialWidth; onMoved:function(v){Config.batteryRadialWidth=v} }
 
                                         CCSection { text: "Tray" }
@@ -2258,24 +2248,28 @@ PanelWindow {
                                         }
 
                                         CCSection { text: "Sizing" }
-                                        CCSlider { label:"Glyph Size"; from:8;to:24; value:Config.wsGlyphSize; onMoved:function(v){Config.wsGlyphSize=v} }
-
-                                        CCSection { text: "Spacing (0 = true zero)" }
-                                        CCSlider { label:"WS Spacing";   from:0;to:20; value:Config.wsSpacing;   onMoved:function(v){Config.wsSpacing=v} }
-                                        CCSlider { label:"Margin Left";  from:0;to:20; value:Config.wsMarginLeft; onMoved:function(v){Config.wsMarginLeft=v} }
-                                        CCSlider { label:"Margin Right"; from:0;to:20; value:Config.wsMarginRight;onMoved:function(v){Config.wsMarginRight=v} }
-
-                                        CCSection { text: "Button Padding" }
-                                        CCSlider { label:"Pad Left";   from:0;to:16; value:Config.wsPadLeft;   onMoved:function(v){Config.wsPadLeft=v} }
-                                        CCSlider { label:"Pad Right";  from:0;to:16; value:Config.wsPadRight;  onMoved:function(v){Config.wsPadRight=v} }
-                                        CCSlider { label:"Pad Top";    from:0;to:10; value:Config.wsPadTop;    onMoved:function(v){Config.wsPadTop=v} }
-                                        CCSlider { label:"Pad Bottom"; from:0;to:10; value:Config.wsPadBottom; onMoved:function(v){Config.wsPadBottom=v} }
+                                        CCSlider { label:"Glyph Size"; from:8;to:24;stepSize:2; value:Config.wsGlyphSize; onMoved:function(v){Config.wsGlyphSize=v} }
 
                                         CCSection { text: "Separators" }
                                         CCToggle { label:"Show Separators"; value:Config.wsSeparators; onToggled:function(v){Config.wsSeparators=v} }
-                                        CCSlider { label:"Sep Size";  from:6;to:20; value:Config.wsSeparatorSize;     onMoved:function(v){Config.wsSeparatorSize=v} }
-                                        CCSlider { label:"Sep Pad L"; from:0;to:10; value:Config.wsSeparatorPadLeft;  onMoved:function(v){Config.wsSeparatorPadLeft=v} }
-                                        CCSlider { label:"Sep Pad R"; from:0;to:10; value:Config.wsSeparatorPadRight; onMoved:function(v){Config.wsSeparatorPadRight=v} }
+                                        CCSlider { label:"Sep Size";  from:6;to:20;stepSize:2; value:Config.wsSeparatorSize;     onMoved:function(v){Config.wsSeparatorSize=v} }
+
+                                        // With separators on, the glyph *is* the gap: Config.wsEffectiveSpacing
+                                        // resolves to 0, so this row has nothing left to tune and is hidden.
+                                        // wsSpacing itself is never written — the user's value survives and
+                                        // starts applying again the moment the toggle goes back off.
+                                        CCSection { visible: !Config.wsSeparators; text: "Spacing" }
+                                        CCSlider { visible: !Config.wsSeparators; label:"WS Spacing";   from:0;to:20; value:Config.wsSpacing;   onMoved:function(v){Config.wsSpacing=v} }
+
+                                        CCSection { text: "Workspace Icon Glyphs" }
+                                        CCIconEntry { label:"Active Dot";     value:Config.wsDotActive;     onApplied:function(v){Config.wsDotActive=v} }
+                                        CCSlider { label:"Active Opacity";     from:0;to:1;stepSize:0.05;decimals:2; value:Config.wsActiveOpacity;     onMoved:function(v){Config.wsActiveOpacity=v} }
+                                        CCIconEntry { label:"Persistent Dot"; value:Config.wsDotPersistent; onApplied:function(v){Config.wsDotPersistent=v} }
+                                        CCSlider { label:"Persistent Opacity"; from:0;to:1;stepSize:0.05;decimals:2; value:Config.wsPersistentOpacity; onMoved:function(v){Config.wsPersistentOpacity=v} }
+                                        CCIconEntry { label:"Empty Dot";      value:Config.wsDotEmpty;      onApplied:function(v){Config.wsDotEmpty=v} }
+                                        CCSlider { label:"Empty Opacity";      from:0;to:1;stepSize:0.05;decimals:2; value:Config.wsEmptyOpacity;      onMoved:function(v){Config.wsEmptyOpacity=v} }
+                                        CCIconEntry { label:"WS Separator";   value:Config.wsSeparatorGlyph;onApplied:function(v){Config.wsSeparatorGlyph=v} }
+                                        CCSlider { label:"Separator Opacity";  from:0;to:1;stepSize:0.05;decimals:2; value:Config.wsSeparatorOpacity;  onMoved:function(v){Config.wsSeparatorOpacity=v} }
 
                                         Item { height: 10 }
                                     }

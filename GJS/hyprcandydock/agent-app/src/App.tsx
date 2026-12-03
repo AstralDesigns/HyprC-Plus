@@ -242,6 +242,27 @@ export const App: React.FC = () => {
         else storeActions.createNewFile();
         return;
       }
+      // Ctrl+W closes the active canvas tab.
+      if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && (ev.key === 'w' || ev.key === 'W')) {
+        const st = getStore();
+        if (st.activePaneId) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          storeActions.closeFile(st.activePaneId);
+        }
+        return;
+      }
+      // Ctrl+Alt+C copies the active tab's file path.
+      if (ev.ctrlKey && ev.altKey && !ev.shiftKey && (ev.key === 'c' || ev.key === 'C')) {
+        const st = getStore();
+        const active = st.panes.find((p) => p.id === st.activePaneId);
+        if (active?.path) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          void bridge.copyToClipboard(active.path);
+        }
+        return;
+      }
       // Ctrl+Tab / Ctrl+Shift+Tab cycles the active canvas tab. Handled at the
       // window level so it works regardless of whether focus is in the editor,
       // a tab, or the chat composer.

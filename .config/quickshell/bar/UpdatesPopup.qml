@@ -10,7 +10,6 @@ PanelWindow {
     property bool _stateVisible: UpdatesPopupState.visible
     Timer { id: _updExitDelay; interval: 220; repeat: false }
     visible: _stateVisible || _updExitDelay.running
-    on_StateVisibleChanged: { if (!_stateVisible) _updExitDelay.restart() }
     color: "transparent"
 
     readonly property bool _barAtBottom: Config.barPosition === "bottom"
@@ -40,6 +39,45 @@ PanelWindow {
     // On every QS load (including reloads mid-update), probe the sentinel files
     // and process table so recovery and state transitions happen seamlessly.
     Component.onCompleted: _hcSentinelCheckProc.running = true
+    on_StateVisibleChanged: {
+        if (_stateVisible) {
+            _dbSyncProbe.running = false
+            _dbSyncProbe.running = true
+        } else {
+            _updExitDelay.restart()
+        }
+    }
+
+    // Probe pacman database health ("ready"|"locked"|"syncing"|"empty").
+    // The classification lives in hc-pacman-db.sh, not here, because the old
+    // inline test decided "busy" by trying to take /run/hyprcandy-pacman-sync.lock
+    // itself — and /run is 0755 root:root, so an unprivileged flock can never
+    // open that file (rc 66), `! flock` was always true and the popup stayed
+    // gated on every host including ones with five healthy sync dbs.
+    // Fail-open mapping: anything unrecognised (script missing, no output, a
+    // future token) means "ready", so no probe failure can ever strand the popup.
+    Process {
+        id: _dbSyncProbe
+        command: ["bash", Config.scriptsDir + "/hc-pacman-db.sh"]
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const t = text.trim().split("\n")[0].trim()
+                UpdatesPopupState.dbState =
+                    (t === "locked" || t === "syncing" || t === "empty") ? t : "ready"
+                _dbSyncProbe.running = false
+            }
+        }
+        // A probe that never exits must not hold the gate open either.
+        onExited: _dbSyncProbe.running = false
+    }
+    Timer {
+        interval: 2000; repeat: true
+        running: win._stateVisible && (UpdatesPopupState.updateBlocked || UpdatesPopupState.dbNeedsSync)
+        onTriggered: {
+            if (!_dbSyncProbe.running) _dbSyncProbe.running = true
+        }
+    }
 
     MouseArea {
         anchors.fill: parent
@@ -130,7 +168,7 @@ PanelWindow {
                 // Re-run arrow: shown when the OS is up to date, forces the system-update installer
                 Text {
                     id: sysRerunBtn
-                    visible: !UpdatesPopupState.hasUpdates && !_sysUpdateProc.running
+                    visible: !UpdatesPopupState.hasUpdates && !_sysUpdateProc.running && !UpdatesPopupState.updateBlocked
                     text: "\u{F01DA}"   // re-run arrow (matches HC idle arrow)
                     color: sysRerunHover.containsMouse
                         ? Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g, Theme.cSurfaceTint.b, 0.75)
@@ -144,8 +182,61 @@ PanelWindow {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape:  Qt.PointingHandCursor
-                        onClicked: if (!_sysUpdateProc.running) _sysUpdateProc.running = true
+                        onClicked: if (!_sysUpdateProc.running && !UpdatesPopupState.updateBlocked) _sysUpdateProc.running = true
                     }
+                }
+            }
+
+            Text {
+                width: parent.width
+                visible: UpdatesPopupState.updateBlocked && !_sysUpdateProc.running && !_hcBusy
+                text: UpdatesPopupState.dbState === "syncing"
+                    ? "Syncing package database… updates gated until complete."
+                    : UpdatesPopupState.dbState === "locked"
+                    ? "A pacman transaction is running… updates gated until it finishes."
+                    : "Scanning for updates…"
+                color: Theme.cOnSurfVar
+                font.family: Config.labelFont
+                font.pixelSize: Config.labelFontSize - 1
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+            }
+
+            // ── Database is missing and nothing is fixing it ──────────────────
+            // A fresh install ships no /var/lib/pacman/sync at all, so the very
+            // first scan legitimately sees zero updates. That is not a state to
+            // gate on forever — the dispatcher's silent `pacman -Sy` can simply
+            // fail (unreachable mirrors), and the user needs a button, not a
+            // spinner. Runs the same root helper the ISO dispatcher uses.
+            Rectangle {
+                width:  parent.width
+                height: 36
+                radius: 10
+                visible: (UpdatesPopupState.dbNeedsSync || UpdatesPopupState.dbSyncRunning)
+                    && !_sysUpdateProc.running && !_hcBusy
+                color: dbSyncHover.containsMouse
+                    ? Qt.rgba(Theme.cInversePrimary.r, Theme.cInversePrimary.g, Theme.cInversePrimary.b, 0.35)
+                    : Qt.rgba(Theme.cWc5.r, Theme.cWc5.g, Theme.cWc5.b, 0.35)
+                border.width: 1
+            	border.color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g, Theme.cScrim.b, 0.85)
+                clip: true
+                Behavior on color  { ColorAnimation   { duration: 120 } }
+                Text {
+                    anchors.centerIn: parent
+                    text: UpdatesPopupState.dbSyncRunning
+                        ? "󰑓  Syncing package database …"
+                        : "󰒡  Package database missing — Sync now"
+                    color: Theme.cSurfaceTint
+                    font.family:    Config.labelFont
+                    font.pixelSize: 13
+                }
+                MouseArea {
+                    id: dbSyncHover
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: !UpdatesPopupState.dbSyncRunning
+                    cursorShape:  enabled ? Qt.PointingHandCursor : Qt.BusyCursor
+                    onClicked: if (!UpdatesPopupState.dbSyncRunning) _dbSyncProc.running = true
                 }
             }
 
@@ -179,11 +270,12 @@ PanelWindow {
                 border.width: 1
         	border.color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g, Theme.cScrim.b, 0.85)
                 visible: UpdatesPopupState.hasUpdates
+                opacity: UpdatesPopupState.updateBlocked && !_sysUpdateProc.running ? 0.45 : 1.0
                 clip: true
                 Behavior on color  { ColorAnimation   { duration: 120 } }
                 Text {
                     anchors.centerIn: parent
-                    text:  _sysUpdateProc.running ? "󰑓  Running …" : "󰇚 System Updates"
+                    text:  _sysUpdateProc.running ? "󰑓  Running …" : (UpdatesPopupState.updateBlocked ? "󰑓  Syncing …" : "󰇚 System Updates")
                     color: Theme.cSurfaceTint
                     font.family:    Config.labelFont
                     font.pixelSize: 13
@@ -192,8 +284,9 @@ PanelWindow {
                     id: sysUpdateHover
                     anchors.fill: parent
                     hoverEnabled: true
-                    cursorShape:  Qt.PointingHandCursor
-                    onClicked:    if (!_sysUpdateProc.running) _sysUpdateProc.running = true
+                    enabled: !_sysUpdateProc.running && !UpdatesPopupState.updateBlocked
+                    cursorShape:  enabled ? Qt.PointingHandCursor : Qt.BusyCursor
+                    onClicked:    if (!_sysUpdateProc.running && !UpdatesPopupState.updateBlocked) _sysUpdateProc.running = true
                 }
             }
 
@@ -230,7 +323,7 @@ PanelWindow {
                 // Re-run button: shown only when HC is "up to date" and not currently updating
                 Text {
                     id: hcRerunBtn
-                    visible: !UpdatesPopupState.hcHasUpdates && !_hcBusy
+                    visible: !UpdatesPopupState.hcHasUpdates && !_hcBusy && !UpdatesPopupState.updateBlocked
                     text: _hcBusy ? "󰑓" : "󰇚"
                     color: hcRerunHover.containsMouse
                         ? Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g, Theme.cSurfaceTint.b, 0.75)
@@ -245,7 +338,7 @@ PanelWindow {
                         hoverEnabled: true
                         cursorShape:  Qt.PointingHandCursor
                         onClicked: {
-                            if (!_hcBusy)
+                            if (!_hcBusy && !UpdatesPopupState.updateBlocked)
                                 _hcUpdateProc.running = true
                         }
                     }
@@ -285,12 +378,13 @@ PanelWindow {
                 border.width: 1
         	border.color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g, Theme.cScrim.b, 0.85)
                 visible: UpdatesPopupState.hcHasUpdates || _hcBusy
+                opacity: UpdatesPopupState.updateBlocked && !_hcBusy ? 0.45 : 1.0
                 clip: true
                 Behavior on color  { ColorAnimation   { duration: 120 } }
                 Text {
                     anchors.centerIn: parent
                     // Show "Running" whenever any phase of update or workspace setup is active
-                    text:  _hcBusy ? "󰑓  Running …" : "󰇚 HC+ Updates"
+                    text:  _hcBusy ? "󰑓  Running …" : (UpdatesPopupState.updateBlocked ? "󰑓  Syncing …" : "󰇚 HC+ Updates")
                     color: Theme.cSurfaceTint
                     font.family:    Config.labelFont
                     font.pixelSize: 13
@@ -299,9 +393,10 @@ PanelWindow {
                     id: hcUpdateHover
                     anchors.fill: parent
                     hoverEnabled: true
-                    cursorShape:  Qt.PointingHandCursor
+                    enabled: !_hcBusy && !UpdatesPopupState.updateBlocked
+                    cursorShape:  enabled ? Qt.PointingHandCursor : Qt.BusyCursor
                     onClicked: {
-                        if (!_hcBusy)
+                        if (!_hcBusy && !UpdatesPopupState.updateBlocked)
                             _hcUpdateProc.running = true
                     }
                 }
@@ -309,6 +404,42 @@ PanelWindow {
             } // Column col
         } // Rectangle card
     } // Rectangle popRect
+
+    // ── Manual pacman database sync ───────────────────────────────────────────
+    // Runs the same helper the ISO network dispatcher runs, so there is one
+    // implementation of "get the sync databases" and one sentinel format.
+    // Elevation order mirrors what the image actually ships:
+    //   pkexec-wrapper  live ISO — polkit can never authenticate the empty-password
+    //                   live user, so the image routes elevation through sudo
+    //                   (NOPASSWD %wheel, baked g_wheel);
+    //   pkexec          installed host with hyprpolkitagent (what the HC+ chain uses);
+    //   sudo -n         last resort, never a prompt the popup cannot show.
+    // The ISO's root-owned /usr/local/lib/hyprcandy/pacman-sync.sh is preferred
+    // over the stowed user-side copy: same code, but not a user-writable file
+    // being handed to root. Output goes to a log because a sync on a bad mirror
+    // set takes minutes and would otherwise look like nothing happened.
+    Process {
+        id: _dbSyncProc
+        command: [
+            "bash", "-c",
+            "{ " +
+            "helper=/usr/local/lib/hyprcandy/pacman-sync.sh; " +
+            "[ -x \"$helper\" ] || helper=\"" + Config.scriptsDir + "/hc-pacman-sync-root.sh\"; " +
+            "if command -v pkexec-wrapper >/dev/null 2>&1; then pkexec-wrapper bash \"$helper\"; " +
+            "elif command -v pkexec >/dev/null 2>&1; then pkexec bash \"$helper\"; " +
+            "else sudo -n bash \"$helper\"; fi " +
+            "; } > /tmp/hc-pacman-sync.log 2>&1"
+        ]
+        running: false
+        onRunningChanged: if (running) UpdatesPopupState.dbSyncRunning = true
+        onExited: {
+            running = false
+            UpdatesPopupState.dbSyncRunning = false
+            // Re-read the real state instead of assuming success, then rescan.
+            if (!_dbSyncProbe.running) _dbSyncProbe.running = true
+            UpdatesPopupState.requestRescan()
+        }
+    }
 
     // ── System update process ─────────────────────────────────────────────────
     // Still launches kitty (system-update.sh is interactive / pacman-driven).

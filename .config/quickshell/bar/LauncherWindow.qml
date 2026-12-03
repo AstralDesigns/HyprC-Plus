@@ -293,7 +293,6 @@ Item {
             property bool webShowError: false
             property bool webShowBookmarks: false
             property bool webShowCredentials: false
-            property bool webShowPrefs: false
             // Search-box text for the bookmarks / credentials dropdowns (they
             // can outgrow the scroll height, so both are filterable).
             property string webBookmarkQuery: ""
@@ -668,7 +667,7 @@ Item {
                     win.webShowError = false
                     win.searxDown = false
                     win.webShowBookmarks = false
-                    win.webShowPrefs = false
+                    win._maybeTeardownWebEngine()
                     if (win.tab === "websearch") win.switchTab("launcher")
                 }
             }
@@ -906,6 +905,46 @@ Item {
                     const err = (loadRequest.status === WebEngineView.LoadFailedStatus)
                     if (err && dest.indexOf(win.searxBase) === 0) win.webShowError = true
                     else if (loadRequest.status === WebEngineView.LoadSucceededStatus || dest.indexOf(win.searxBase) !== 0) win.webShowError = false
+                }
+                if (loadRequest.status === WebEngineView.LoadSucceededStatus && dest.indexOf(win.searxBase) === 0) {
+                    const tv = win._views[id]
+                    if (tv) {
+                        tv.runJavaScript(`(function(){
+                            if (window.__hcSelectPatched) return;
+                            window.__hcSelectPatched = true;
+                            var seq = 0;
+                            function emitSelect(sel) {
+                                if (!sel.dataset.hcSelId) sel.dataset.hcSelId = 'hc_sel_' + (++seq);
+                                var r = sel.getBoundingClientRect();
+                                var opts = Array.prototype.map.call(sel.options, function(o, i) {
+                                    return { i: i, t: (o.textContent || '').trim(), s: o.selected };
+                                });
+                                console.log('__HC_SELECT__' + JSON.stringify({
+                                    id: sel.dataset.hcSelId,
+                                    x: r.left, y: r.bottom, w: r.width,
+                                    selectedIndex: sel.selectedIndex,
+                                    opts: opts
+                                }));
+                            }
+                            document.addEventListener('mousedown', function(e) {
+                                var sel = e.target && e.target.closest ? e.target.closest('select') : null;
+                                if (!sel) return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                sel.focus();
+                                emitSelect(sel);
+                            }, true);
+                            document.addEventListener('keydown', function(e) {
+                                var sel = e.target && e.target.tagName === 'SELECT' ? e.target : null;
+                                if (!sel) return;
+                                if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown') {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    emitSelect(sel);
+                                }
+                            }, true);
+                        })();`)
+                    }
                 }
                 win.webRev++
             }
@@ -1536,6 +1575,10 @@ Item {
 
             // ON branch of the toggle: reveal the workspace, warm the runtime and
             // surface the agent tab (GJS _agentRevealWorkspace + _agentToggleWorkspace).
+            // Deliberately does NOT touch the SearXNG container: that container belongs
+            // to the web-search tab (webToggleEnabled / webEnsureUp / the Start SearXNG
+            // card), and the workspace's web preview is for loading domains and sites
+            // directly, so it needs no metasearch engine up behind it.
             function agentRevealWorkspace() {
                 win.agentReady = false
                 win.agentStarting = false
@@ -1548,7 +1591,11 @@ Item {
             }
 
             // The circular workspace toggle handler: flip + persist the policy, then
-            // reveal (ON) or hide-and-return-to-launcher (OFF).
+            // reveal (ON) or hide-and-return-to-launcher (OFF). The OFF branch clears
+            // the SHARED profile's HTTP cache (the agent view runs on win.webProfile)
+            // but leaves the SearXNG container alone — only the web-search toggle owns
+            // it, so switching the workspace off can never pull the search engine out
+            // from under live websearch tabs.
             function agentToggleWorkspace() {
                 const next = !win.wsEnabled
                 win.wsEnabled = next
@@ -1561,7 +1608,29 @@ Item {
                     win._webClearCache()
                     ollamaStopProc.running = false
                     ollamaStopProc.running = true
+                    win._maybeTeardownWebEngine()
                     win.switchTab("launcher")
+                }
+            }
+
+            Process {
+                id: qtWebTeardownProc
+                command: ["bash", "-c", "pkill -u \"$(id -u)\" -P \"$(pgrep -o -f 'qs -c bar' || echo 0)\" -f QtWebEngineProcess 2>/dev/null || true"]
+            }
+            Timer {
+                id: qtWebTeardownTimer
+                interval: 400
+                repeat: false
+                onTriggered: {
+                    if (!win.webEnabled && !win.wsEnabled) {
+                        qtWebTeardownProc.running = false
+                        qtWebTeardownProc.running = true
+                    }
+                }
+            }
+            function _maybeTeardownWebEngine() {
+                if (!win.webEnabled && !win.wsEnabled) {
+                    qtWebTeardownTimer.restart()
                 }
             }
 
@@ -1779,7 +1848,6 @@ Item {
             // preferences button: it is meaningless on third-party sites.
             readonly property bool webOnSearx: (win.webRev, win.tab === "websearch"
                 && !!(win.activeView) && String(win.activeView.url || "").indexOf(win.searxBase) === 0)
-            onWebOnSearxChanged: if (!webOnSearx) webShowPrefs = false
 
             Timer {
                 id: webDebounce
@@ -1935,7 +2003,6 @@ Item {
             }
 
             function searxStopDocker() {
-                if (!win.searxDockerAutoStarted) return
                 win.searxDockerAutoStarted = false
                 dockerProc._action = "stop"
                 dockerProc.running = false
@@ -1948,8 +2015,7 @@ Item {
 
             // Ensure the SearXNG service is up for the embedded webview: if it is
             // already healthy, clear any stale overlay (reloading the page if we had
-            // errored out); otherwise kick off the docker start and let healthRetry
-            // finish the boot and recover the view.
+            // errored out); otherwise kick off the docker start when network is up.
             function webEnsureUp() {
                 win._ensureWebProfile()
                 win._syncProxy(true)
@@ -1962,13 +2028,20 @@ Item {
                             win.webNavigateActive(win.searxBase)
                         }
                         win.webShowError = false
-                        // Fresh session: make sure the active tab has a view and
-                        // defaults to the SearXNG home, not about:blank (2b).
                         win.syncWebSurface()
                     } else {
                         win.searxStartDocker()
                     }
                 })
+            }
+
+            Connections {
+                target: NetworkState
+                function onNetTypeChanged() {
+                    if (NetworkState.netType !== "offline" && win.webEnabled && win.searxDown) {
+                        win.webEnsureUp()
+                    }
+                }
             }
 
             // Toggle a search-result URL in the shared bookmarks store.
@@ -4118,7 +4191,7 @@ Item {
                                             glyph: "\u{F00C3}"
                                             tint: win.webShowBookmarks ? Theme.cPrimary : Theme.cOnSurf
                                             tip: "Bookmarks"
-                                            handler: function () { win.webShowBookmarks = !win.webShowBookmarks; win.webShowCredentials = false; win.webShowPrefs = false }
+                                            handler: function () { win.webShowBookmarks = !win.webShowBookmarks; win.webShowCredentials = false }
                                         }
 
                                         // Open the saved-credentials (cookies) library.
@@ -4129,7 +4202,6 @@ Item {
                                             handler: function () {
                                                 win.webShowCredentials = !win.webShowCredentials
                                                 win.webShowBookmarks = false
-                                                win.webShowPrefs = false
                                                 if (win.webShowCredentials) win.webRefreshCredOrigins()
                                             }
                                         }
@@ -4155,21 +4227,6 @@ Item {
                                             handler: function () {
                                                 var v = win.activeView
                                                 if (v && v.url) Qt.openUrlExternally(v.url.toString())
-                                            }
-                                        }
-
-                                        // Search-engine preferences: opens the in-card
-                                        // settings.yml editor overlay. Only shown on the
-                                        // SearXNG origin (home / search results).
-                                        WebNavBtn {
-                                            visible: win.webOnSearx
-                                            glyph: "\u{F08BB}"
-                                            tint: win.webShowPrefs ? Theme.cPrimary : Theme.cOnSurf
-                                            tip: "Search preferences"
-                                            handler: function () {
-                                                win.webShowPrefs = !win.webShowPrefs
-                                                win.webShowBookmarks = false
-                                                win.webShowCredentials = false
                                             }
                                         }
                                     }
@@ -4313,6 +4370,104 @@ Item {
                                                 onTriggered: webContextMenu.targetView.triggerWebAction(WebEngineView.Copy)
                                             }
                                         }
+                                        // Themed HTML <select> dropdown overlay for SearXNG
+                                        // preferences (replaces native Wayland/Chromium popups
+                                        // that dismiss on pointer move).
+                                        Item {
+                                            id: webSelectPopup
+                                            anchors.fill: webViewContainer
+                                            z: 250
+                                            visible: false
+                                            property var targetView: null
+                                            property string selId: ""
+                                            property var opts: []
+                                            property int selectedIndex: -1
+                                            property real boxX: 0
+                                            property real boxY: 0
+                                            property real boxW: 220
+
+                                            function showSelect(view, data) {
+                                                targetView = view
+                                                selId = String(data.id || "")
+                                                opts = data.opts || []
+                                                selectedIndex = (typeof data.selectedIndex === "number") ? data.selectedIndex : -1
+                                                var w = Math.max(180, Math.min(340, Number(data.w || 220)))
+                                                var h = Math.min(280, Math.max(36, opts.length * 30 + 10))
+                                                var px = Math.max(4, Math.min(width - w - 4, Number(data.x || 0)))
+                                                var py = Number(data.y || 0) + 4
+                                                if (py + h > height - 4) py = Math.max(4, py - h - 38)
+                                                boxW = w
+                                                boxX = px
+                                                boxY = py
+                                                visible = true
+                                                if (selectedIndex >= 0 && selectedIndex < opts.length)
+                                                    webSelectList.positionViewAtIndex(selectedIndex, ListView.Center)
+                                            }
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                onClicked: webSelectPopup.visible = false
+                                            }
+
+                                            Rectangle {
+                                                x: webSelectPopup.boxX
+                                                y: webSelectPopup.boxY
+                                                width: webSelectPopup.boxW
+                                                height: Math.min(280, Math.max(36, webSelectPopup.opts.length * 30 + 10))
+                                                radius: 10
+                                                color: Theme.cOnSecondary
+                                                border.width: 1
+                                                border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.28)
+                                                clip: true
+
+                                                ListView {
+                                                    id: webSelectList
+                                                    anchors { fill: parent; margins: 5 }
+                                                    model: webSelectPopup.opts
+                                                    clip: true
+                                                    boundsBehavior: Flickable.StopAtBounds
+                                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                                    delegate: Rectangle {
+                                                        required property var modelData
+                                                        required property int index
+                                                        readonly property bool isCur: index === webSelectPopup.selectedIndex
+                                                        width: webSelectList.width
+                                                        height: 30
+                                                        radius: 6
+                                                        color: isCur
+                                                               ? Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g, Theme.cSurfaceTint.b, 0.25)
+                                                               : optMa.containsMouse
+                                                                 ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.10)
+                                                                 : "transparent"
+                                                        Text {
+                                                            anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
+                                                            verticalAlignment: Text.AlignVCenter
+                                                            elide: Text.ElideRight
+                                                            text: String(modelData.t || "")
+                                                            font.family: Config.labelFont
+                                                            font.pixelSize: 12
+                                                            font.weight: isCur ? Font.DemiBold : Font.Normal
+                                                            color: isCur ? Theme.cSurfaceTint : Theme.cPrimary
+                                                        }
+                                                        MouseArea {
+                                                            id: optMa
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: {
+                                                                const tv = webSelectPopup.targetView
+                                                                const sid = webSelectPopup.selId
+                                                                const idx = index
+                                                                webSelectPopup.visible = false
+                                                                if (tv && sid) {
+                                                                    tv.runJavaScript("(function(){var el=document.querySelector('select[data-hc-sel-id=' + JSON.stringify(" + JSON.stringify(sid) + ") + ']');if(el){el.selectedIndex=" + idx + ";el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}})();")
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                         Component {
                                             id: tabViewProto
                                             WebEngineView {
@@ -4381,6 +4536,13 @@ Item {
                                                     // and reload (HttpOnly cookies are unreachable from JS).
                                                     if (message === "__HC_FAB_CLEAR__") {
                                                         win._clearYouTubeCookiesAndReload(tabId)
+                                                        return
+                                                    }
+                                                    if (message.indexOf("__HC_SELECT__") === 0) {
+                                                        try {
+                                                            const selData = JSON.parse(message.slice(13))
+                                                            webSelectPopup.showSelect(tabView, selData)
+                                                        } catch (_) {}
                                                         return
                                                     }
                                                     // Media-error diagnostic: route the tagged
@@ -4645,20 +4807,6 @@ Item {
                                             }
                                         }
 
-                                        // ── Search-engine preferences overlay ────────────
-                                        // Full-card scrim + a themed settings editor
-                                        // bound to the SearXNG settings.yml. Instantiated
-                                        // only while shown (fresh read each open).
-                                        Loader {
-                                            anchors.fill: parent
-                                            z: 201
-                                            visible: active
-                                            active: win.webShowPrefs && win.tab === "websearch"
-                                            sourceComponent: Component {
-                                                WebSearchPrefs { onDismissed: win.webShowPrefs = false }
-                                            }
-                                        }
-
                                         // ── Credentials dropdown (websearch header) ──────
                                         // Same scrim+card pattern as bookmarks: a
                                         // scrollable, filterable list of the sites that
@@ -4844,7 +4992,11 @@ Item {
                                                         anchors.fill: parent
                                                         hoverEnabled: true
                                                         cursorShape: Qt.PointingHandCursor
-                                                        onClicked: win.webEnsureUp()
+                                                        onClicked: {
+                                                            win._ensureWebProfile()
+                                                            win._syncProxy(true)
+                                                            win.searxStartDocker()
+                                                        }
                                                     }
                                                 }
                                             }
