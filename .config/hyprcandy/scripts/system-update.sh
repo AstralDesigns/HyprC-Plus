@@ -255,6 +255,38 @@ if [ "$1" == "run" ]; then
     PAGER=cat ${aur_helper} -Syu
   fi
 
+  # ── The rest of the Tela circle pack, on demand ──────────────────────────────
+  # The ISO and install.sh ship only Tela-circle-black, the variant these dotfiles
+  # actually select (gtk-icon-theme-name in gtk-3/gtk-4/xsettingsd, icon_theme in
+  # qt5ct/qt6ct - measured: those five files are the only places any Tela-circle name
+  # appears in the dotfiles). tela-circle-icon-theme-all is a metapackage of 15 variant
+  # packages, and each of them owns 45,921 paths and 184 MiB of disk (23 MiB of that is
+  # content; the rest is 4 KiB rounding on a quarter of a million tiny SVGs). So the pack
+  # is 688,815 paths and 2.7 GiB - about 70% of the 981,659 entries the installer's unpack
+  # step creates, for an icon theme nobody chose.
+  # Someone who wants to *choose* an icon theme needs the pack, and this is the one
+  # place that runs on the installed desktop, in a terminal the user is watching, with
+  # the mirrors just refreshed. Each skip has its own reason: the pack is already
+  # installed (so this happens at most once), the live medium (2.5 GiB into an overlayfs
+  # that vanishes at reboot, and Calamares would copy it into the install), no default
+  # route (nothing to download from), or the opt-out file - creating
+  # ~/.config/hyprcandy/no-tela-pack is the only way to stop it, and a failed download
+  # simply leaves the file absent so the next run tries again.
+  if ! pacman -Qq tela-circle-icon-theme-all >/dev/null 2>&1 &&
+     [ ! -d /run/archiso/airootfs ] && [ ! -e "$HOME/.config/hyprcandy/no-tela-pack" ] &&
+     ip route show default 2>/dev/null | grep -q .; then
+    echo
+    print_status ":: This system ships the Tela-circle-black icon theme only."
+    print_status "   Fetching tela-circle-icon-theme-all (14 more variants, ~2.5 GiB on disk) so you can"
+    print_status "   pick another one: open 'GTK Settings' from the app launcher, Icons tab, Apply."
+    print_status "   (Create ~/.config/hyprcandy/no-tela-pack to keep this from happening.)"
+    if ${aur_helper} -S --noconfirm --needed tela-circle-icon-theme-all; then
+      print_status ":: tela-circle-icon-theme-all is installed - pick a variant in GTK Settings."
+    else
+      print_warning "tela-circle-icon-theme-all could not be installed; the next update will try again."
+    fi
+  fi
+
   [ -d "$HOME/.cargo/bin" ] && case ":$PATH:" in *":$HOME/.cargo/bin:"*) ;; *) export PATH="$HOME/.cargo/bin:$PATH" ;; esac
   if command -v cargo >/dev/null && command -v cargo-install-update >/dev/null; then
     cargo install-update -a || print_warning "cargo install-update failed (continuing)"

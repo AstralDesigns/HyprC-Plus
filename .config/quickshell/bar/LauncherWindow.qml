@@ -284,6 +284,10 @@ Item {
             property string webLastQuery: ""
             property bool searxDockerAutoStarted: false
             property bool searxDockerStarting: false
+            // The session-scoped container kick has settled: set once the script
+            // reports the container running, already running, or genuinely not
+            // installed. Cleared only by a shell restart.
+            property bool _searxAutoDone: false
 
             // ── Web-Search tab: persistent embedded SearXNG webview ──
             // The tab is always an in-page WebEngineView pointed at SearXNG (which
@@ -484,14 +488,17 @@ Item {
                 ignoreUnknownSignals: true
             }
 
-            // ── Web-Search startup policy (SearXNG container ON/OFF) ──────
-            // Mirrors the workspace (agent) toggle: a persisted ON/OFF policy
-            // decides whether the SearXNG docker container is warmed when a
-            // launcher session starts and whether the websearch tab shows its
-            // live view. ON  → container runs from startup, the shared view is
-            // live. OFF → stop the container, forget the open tabs and blank the
-            // view (the WebView object itself is never destroyed — a fresh one
-            // would be a second WebContentsAdapter and crash the shell).
+            // ── Web-Search tab policy (view ON/OFF; the container is perpetual) ────
+            // A persisted ON/OFF decides whether the websearch tab shows its live
+            // view. ON  → the shared view is live. OFF → forget the open tabs and
+            // blank the view (the WebView object itself is never destroyed — a fresh
+            // one would be a second WebContentsAdapter and crash the shell).
+            // It no longer starts or stops the SearXNG container: that runs for the
+            // whole bar session (searxPerpetual / searxAutoStart below), because the
+            // container is a fixed-name docker container with `--restart
+            // unless-stopped`, so it costs nothing to keep and a bar restart re-attaches
+            // to it instead of racing a second `docker run` against the same name and
+            // the same 127.0.0.1:8080.
             readonly property string webStatePath: Config.home
                 + "/.local/share/hyprcandy/websearch-startup-state.json"
             property bool webEnabled: false
@@ -516,7 +523,10 @@ Item {
             // The launcher window is now kept loaded (hidden) so the shared
             // WebEngineView survives hide/show. Defer backend warm-up until the
             // window is first shown — otherwise shell startup would spin up the
-            // SearXNG container / uvicorn runtime while the launcher is closed.
+            // uvicorn runtime while the launcher is closed. SearXNG is the
+            // exception: its container is started for the bar session regardless
+            // of visibility (searxPerpetual), since it is lightweight, idempotent
+            // and shared by the tab, the JSON search path and the web preview.
             property bool _everVisible: false
 
             // ── Collapsible web header (tab strip + nav toolbar) ─────────
@@ -644,8 +654,11 @@ Item {
                 } catch (e) { return true }
             }
 
-            // The circular websearch toggle handler: flip + persist, then warm
-            // (ON) or tear the container down and blank the shared view (OFF).
+            // The circular websearch toggle handler: flip + persist, then reveal the
+            // live view (ON) or tear the tab views down and blank it (OFF). Neither
+            // branch touches the SearXNG container any more - it belongs to the bar
+            // session (searxPerpetual), and an OFF tab must not take the engine out
+            // from under the JSON search path or a re-shown tab.
             function webToggleEnabled() {
                 const next = !win.webEnabled
                 win.webEnabled = next
@@ -661,7 +674,6 @@ Item {
                     win.activeWebTab = 0
                     win._setActiveView(null)
                     win._webTouch()
-                    win.searxStopDocker()
                     win._webClearCache()
                     win._syncProxy(false)
                     win.webShowError = false
@@ -1575,10 +1587,10 @@ Item {
 
             // ON branch of the toggle: reveal the workspace, warm the runtime and
             // surface the agent tab (GJS _agentRevealWorkspace + _agentToggleWorkspace).
-            // Deliberately does NOT touch the SearXNG container: that container belongs
-            // to the web-search tab (webToggleEnabled / webEnsureUp / the Start SearXNG
-            // card), and the workspace's web preview is for loading domains and sites
-            // directly, so it needs no metasearch engine up behind it.
+            // Deliberately does NOT touch the SearXNG container: it is session-scoped
+            // (searxPerpetual), so it is already up wherever the bar has a link and the
+            // image, and the workspace's web preview is for loading domains and sites
+            // directly, so it needs no metasearch engine up behind it either way.
             function agentRevealWorkspace() {
                 win.agentReady = false
                 win.agentStarting = false
@@ -1593,9 +1605,9 @@ Item {
             // The circular workspace toggle handler: flip + persist the policy, then
             // reveal (ON) or hide-and-return-to-launcher (OFF). The OFF branch clears
             // the SHARED profile's HTTP cache (the agent view runs on win.webProfile)
-            // but leaves the SearXNG container alone — only the web-search toggle owns
-            // it, so switching the workspace off can never pull the search engine out
-            // from under live websearch tabs.
+            // but leaves the SearXNG container alone — it belongs to the bar session
+            // (searxPerpetual), so switching the workspace off can never pull the
+            // search engine out from under live websearch tabs.
             function agentToggleWorkspace() {
                 const next = !win.wsEnabled
                 win.wsEnabled = next
@@ -1911,8 +1923,9 @@ Item {
                 }
             }
 
-            // docker start|stop via a port-local copy of the SearXNG control
-            // script (bar/scripts/hyprcandy-docker.sh). Invoked DIRECTLY
+            // docker start (the explicit user kick: the Start SearXNG card, or a
+            // health check that found nothing) via a port-local copy of the SearXNG
+            // control script (bar/scripts/hyprcandy-docker.sh). Invoked DIRECTLY
             // (shebang + exec bit), NOT via a `bash` wrapper, so the script's
             // `sudo -n "$0" "$@"` self-elevation resolves $0 to this exact path
             // — which is the path the NOPASSWD rule in
@@ -1931,6 +1944,71 @@ Item {
                     }
                     dockerProc.running = false
                 }
+            }
+
+            // ── Perpetual SearXNG (bar-session scope) ──────────────────────────────
+            // `autostart` is the same idempotent bring-up as `start` minus the
+            // registry pull: it only uses what the install already has (the
+            // prepackaged image tar or an image pulled earlier by the card). This is
+            // the only place the container is started for the session — the
+            // websearch tab's ON/OFF toggle no longer starts or stops it. Same
+            // direct-invocation rule as dockerProc above, so the script's
+            // `sudo -n "$0" "$@"` resolves to the sudoers-permitted path.
+            Process {
+                id: searxAutoProc
+                command: [Config.barDir + "/scripts/hyprcandy-docker.sh", "autostart"]
+                stdout: StdioCollector {
+                    onStreamFinished: {
+                        const out = text.trim()
+                        if (out === "running" || out === "already_running") {
+                            win._searxAutoDone = true
+                            // Only chase health when the tab can actually show the
+                            // result. At bar start the container merely has to exist;
+                            // the tab's own webEnsureUp() re-checks on entry.
+                            if (win.tab === "websearch") {
+                                healthRetry.attempts = 0
+                                healthRetry.restart()
+                            }
+                        } else if (out === "no_image") {
+                            // SearXNG is simply not installed here — stop asking for
+                            // the rest of the session. The interactive Start SearXNG
+                            // card still pulls it on demand.
+                            win._searxAutoDone = true
+                        }
+                    }
+                }
+                onExited: searxAutoProc.running = false
+            }
+
+            // Boot kicker: the shell usually comes up before NetworkManager has a
+            // link, so retry on a slow clock instead of firing once at t=0 and
+            // giving up. Bounded (~2 min) so a machine without the image settles.
+            Timer {
+                id: searxPerpetual
+                interval: 3000
+                repeat: true
+                running: true
+                property int tries: 0
+                onTriggered: {
+                    if (win._searxAutoDone || ++tries > 40) {
+                        stop()
+                        return
+                    }
+                    win.searxAutoStart()
+                }
+            }
+
+            // One kick for the session-scoped container, gated only on the link: a
+            // SearXNG with no upstream is useless and the live ISO boots offline. The
+            // image gate and the single-instance guarantee live in the script (fixed
+            // container name, `already_running` short-circuit), so repeated kicks are
+            // cheap and can never race a second `docker run` on 127.0.0.1:8080.
+            function searxAutoStart() {
+                if (win._searxAutoDone) return
+                if (NetworkState.netType === "offline") return
+                if (searxAutoProc.running) return
+                searxAutoProc.running = false
+                searxAutoProc.running = true
             }
 
             Timer {
@@ -2002,13 +2080,6 @@ Item {
                 dockerProc.running = true
             }
 
-            function searxStopDocker() {
-                win.searxDockerAutoStarted = false
-                dockerProc._action = "stop"
-                dockerProc.running = false
-                dockerProc.running = true
-            }
-
             function webOpenExternal(url) {
                 if (url) Quickshell.execDetached(["xdg-open", String(url)])
             }
@@ -2038,6 +2109,9 @@ Item {
             Connections {
                 target: NetworkState
                 function onNetTypeChanged() {
+                    // The container belongs to the session, not the tab, so a link
+                    // that comes back re-arms it regardless of the tab policy.
+                    if (NetworkState.netType !== "offline") win.searxAutoStart()
                     if (NetworkState.netType !== "offline" && win.webEnabled && win.searxDown) {
                         win.webEnsureUp()
                     }
@@ -2544,7 +2618,9 @@ Item {
                     // First show of the (now persistent) window: resolve the
                     // startup policies and warm any enabled backend. Deferred here
                     // rather than Component.onCompleted so a hidden-at-boot window
-                    // never starts docker/uvicorn on shell launch.
+                    // never starts the uvicorn runtime on shell launch. The SearXNG
+                    // container is the deliberate exception: searxPerpetual kicks it
+                    // at Component scope regardless of visibility or tab policy.
                     if (!win._everVisible) {
                         win._everVisible = true
                         wsInitProbe.restart()
@@ -2600,9 +2676,11 @@ Item {
                     }
                 }
             }
-            // Resolve the persisted web-search startup policy at session start and
-            // warm the SearXNG container if it is ON (the FileView.onLoaded path
-            // handles an existing state file; this probe handles an absent one).
+            // Resolve the persisted websearch TAB policy at session start: ON reveals
+            // the view and confirms the engine (the FileView.onLoaded path handles an
+            // existing state file; this probe handles an absent one). The container
+            // itself is normally already up by now via searxPerpetual — webEnsureUp()
+            // only checks health and recovers the surface.
             Timer {
                 id: webInitProbe
                 interval: 650
@@ -3084,11 +3162,11 @@ Item {
                     }
 
                     // ── Web-search ON/OFF circular toggle (tab-rail top) ──
-                    // Mirrors the workspace toggle: ON warms the SearXNG container
-                    // (kept running from launcher startup) and reveals the live view;
-                    // OFF stops the container, forgets the open tabs and blanks the
-                    // shared view. Only one of this / the workspace toggle is visible
-                    // at a time (websearch vs agent), so both anchor above the pill.
+                    // A pure view switch: ON reveals the live view, OFF forgets the
+                    // open tabs and blanks it. It never touches the SearXNG container,
+                    // which belongs to the bar session (searxPerpetual). Only one of
+                    // this / the workspace toggle is visible at a time (websearch vs
+                    // agent), so both anchor above the pill.
                     Rectangle {
                         id: webSearchToggle
                         width: 40
