@@ -146,6 +146,7 @@ export const OllamaModelView: React.FC<{ mode: 'completions' | 'agents' }> = ({ 
   const isOnline = !!status?.online;
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [serviceActionLoading, setServiceActionLoading] = useState(false);
+  const [serviceError, setServiceError] = useState<string | null>(null);
   const [downloadedModels, setDownloadedModels] = useState<OllamaDownloadedItem[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
   const [search, setSearch] = useState('');
@@ -219,14 +220,33 @@ export const OllamaModelView: React.FC<{ mode: 'completions' | 'agents' }> = ({ 
     return () => clearTimeout(timer);
   }, [search, fetchLibrary]);
 
+  // ollama-service.sh writes exactly one status word to stdout and puts every explanation on
+  // stderr, which the runtime hands back as "error". That text is the difference between a port
+  // clash saying "sudo systemctl stop ollama" and saying nothing at all, so it is kept short
+  // enough for the one subtitle line the status card has.
+  const summarizeServiceError = (text: string) => {
+    const one = text
+      .split('\n')
+      // the script prefixes its notes and indents the log tail; the "Last lines of <path>:" suffix
+      // is noise in a one-line summary, but the indented daemon message after it is the reason
+      .map(line => line.replace(/^ollama-service:\s*/, '').split('Last lines of')[0].trim())
+      .filter(Boolean)
+      .join(' · ');
+    return one.length > 220 ? one.slice(0, 219) + '…' : one;
+  };
+
   const handleToggleService = async () => {
     setServiceActionLoading(true);
+    setServiceError(null);
     const currentlyOnline = !!store.ollamaStatus?.online;
     const targetOnline = !currentlyOnline;
     const action = currentlyOnline ? 'stop' : 'start';
 
     try {
-      await bridge.setOllamaService(action);
+      const svc = await bridge.setOllamaService(action);
+      const reason = svc?.error
+        ? summarizeServiceError(svc.error)
+        : (action === 'start' && svc?.status === 'failed' ? 'Ollama did not start.' : null);
       // Fast reactive polling every 250ms until daemon state transitions
       let attempts = 0;
       const maxAttempts = 24; // 6 seconds max
@@ -240,17 +260,21 @@ export const OllamaModelView: React.FC<{ mode: 'completions' | 'agents' }> = ({ 
             setServiceActionLoading(false);
             if (res.online) {
               fetchModels();
+            } else if (reason) {
+              setServiceError(reason);
             }
           }
         } catch {
           if (attempts >= maxAttempts) {
             clearInterval(interval);
             setServiceActionLoading(false);
+            if (reason) setServiceError(reason);
           }
         }
       }, 250);
-    } catch (e) {
+    } catch (e: any) {
       setServiceActionLoading(false);
+      setServiceError(e?.message || 'The local runtime could not run the service script.');
       fetchStatus();
     }
   };
@@ -447,10 +471,10 @@ export const OllamaModelView: React.FC<{ mode: 'completions' | 'agents' }> = ({ 
                 {isOnline ? `Online (v${status?.version || '0.40'})` : 'Offline'}
               </span>
             </div>
-            <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+            <div style={{ fontSize: '10.5px', color: serviceError && !isOnline ? ERROR_COLOR : 'var(--text-muted)' }}>
               {isOnline
                 ? `Ready on ${status?.host || 'http://localhost:11434'}`
-                : 'Turn on to run local completions and agent models without cloud APIs.'}
+                : serviceError || 'Turn on to run local completions and agent models without cloud APIs.'}
             </div>
           </div>
         </div>

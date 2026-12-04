@@ -460,7 +460,10 @@ class AgentBridge {
     }
   }
 
-  public async setOllamaService(action: 'start' | 'stop' | 'toggle'): Promise<{ status: string }> {
+  // "error" is the service script's stderr: why a start was refused (port held by another user's
+  // unit, sudo needs a password, ollama's own bind message). Callers that ignore it make a refused
+  // start look like a button that does nothing.
+  public async setOllamaService(action: 'start' | 'stop' | 'toggle'): Promise<{ status: string; error?: string; returncode?: number }> {
     return this.runtimeRequest(`/api/ollama/service/${action}`, {}, 'POST');
   }
 

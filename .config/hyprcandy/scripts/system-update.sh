@@ -277,14 +277,21 @@ if [ "$1" == "run" ]; then
      ip route show default 2>/dev/null | grep -q .; then
     echo
     print_status ":: This system ships the Tela-circle-black icon theme only."
-    print_status "   Fetching tela-circle-icon-theme-all (14 more variants, ~2.5 GiB on disk) so you can"
-    print_status "   pick another one: open 'GTK Settings' from the app launcher, Icons tab, Apply."
-    print_status "   (Create ~/.config/hyprcandy/no-tela-pack to keep this from happening.)"
+    print_status "   Fetching tela-circle-icon-theme-all (14 more variants) so you can"
+    print_status "   pick another one: open 'GTK Settings' from the app launcher, Icons tab, Select theme, Apply."
     if ${aur_helper} -S --noconfirm --needed tela-circle-icon-theme-all; then
       print_status ":: tela-circle-icon-theme-all is installed - pick a variant in GTK Settings."
     else
       print_warning "tela-circle-icon-theme-all could not be installed; the next update will try again."
     fi
+  else
+    # Silent skip. bash requires a command in an else body, so this is the null one - an echo here
+    # would print a blank line into a run that has nothing to say. Reached when the pack is already
+    # installed, and then all fifteen variants are ordinary members of the package database: the
+    # $aur_helper -Syu above updates them, which is why this block is a once-only step rather than a
+    # line item on every future update. The other three reasons are the live medium, the
+    # ~/.config/hyprcandy/no-tela-pack opt-out, and no default route.
+    :
   fi
 
   [ -d "$HOME/.cargo/bin" ] && case ":$PATH:" in *":$HOME/.cargo/bin:"*) ;; *) export PATH="$HOME/.cargo/bin:$PATH" ;; esac

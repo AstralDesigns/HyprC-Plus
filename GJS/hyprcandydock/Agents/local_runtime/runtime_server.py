@@ -299,9 +299,20 @@ async def ollama_service_action(action: str):
                     return {"status": "active", "returncode": 0}
         except Exception:
             pass
+    # The service script probes and frees a LOCAL port, so it only learns about the configured one when
+    # that host really is this machine: pointing ollama at another box must not make the script
+    # terminate whatever happens to listen on 11434 here. With no override it uses ollama's default.
+    hc_env = {}
+    try:
+        hc_url = urllib.parse.urlparse(host)
+        if hc_url.hostname in ("127.0.0.1", "localhost", "::1"):
+            hc_env["OLLAMA_PORT"] = str(hc_url.port or 11434)
+    except Exception:
+        pass
     try:
         proc = await asyncio.create_subprocess_exec(
             "bash", OLLAMA_SERVICE_SCRIPT, action,
+            env={**os.environ, **hc_env},
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
