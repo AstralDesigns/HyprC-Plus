@@ -39,10 +39,15 @@ DB_DIR="${HC_PACMAN_DB_DIR:-/var/lib/pacman/sync}"
 DB_LOCK="${HC_PACMAN_DB_LOCK:-/var/lib/pacman/db.lck}"
 STATE="${HC_PACMAN_SYNC_STATE:-/run/hyprcandy-pacman-sync.state}"
 
-# A live `pacman -Syu` legitimately holds db.lck for tens of minutes; only an
-# orphan (SIGKILL'd pacman leaves the file behind) should ever look this old.
-# Past that it is treated as absent, so a crash cannot gate the popup forever.
-LOCK_MAX_AGE="${HC_PACMAN_DB_LOCK_MAX_AGE:-21600}"        # 6 h
+# A live `pacman -Syu` legitimately holds db.lck; on the slow link this was measured
+# on, one 26 MiB transaction took 8m28s of downloading before it aborted. Six hours is
+# far past any real transaction and it is how a killed pacman gates the popup for half
+# a working day, so the ceiling is now 45 min AND the lock is only believed when a
+# process that could own it is actually running (see db_lock_held).
+LOCK_MAX_AGE="${HC_PACMAN_DB_LOCK_MAX_AGE:-2700}"          # 45 min
+# Test hook: a command whose exit status decides "the lock has an owner". Lets the
+# state table be exercised without spawning a real transaction.
+LOCK_HELD_CMD="${HC_PACMAN_DB_LOCK_HELD:-}"
 # The root side rewrites the sentinel at every state change, so a fresh
 # scheduled/running means it is alive. Past this window it died mid-sync without
 # writing a terminal state -> stop trusting it and fall through to the db check.
@@ -63,12 +68,38 @@ for _db in "$DB_DIR"/*.db; do
     [ -e "$_db" ] && dbs=$((dbs + 1))
 done
 
+# Does anything actually own db.lck? pacman removes the lock on SIGINT/SIGTERM but a
+# SIGKILL, a power cut or an OOM kill leaves the file behind with no owner, and presence
+# alone then reads as "a transaction is running" forever. /proc/<pid>/comm is world
+# readable, so this needs no privilege. `checkupdates` runs pacman too - under fakeroot,
+# against a copy of the database in $TMPDIR - so a warm scan can make an orphan look
+# held; that only ever keeps the previous verdict for at most LOCK_MAX_AGE, and the
+# worst case is a button that does nothing because pacman itself refuses a second
+# transaction.
+db_lock_held() {
+    local _p _c _seen=0
+    if [ -n "$LOCK_HELD_CMD" ]; then
+        $LOCK_HELD_CMD >/dev/null 2>&1
+        return $?
+    fi
+    for _p in /proc/[0-9]*; do
+        _c=$(cat "$_p/comm" 2>/dev/null) || continue
+        _seen=$((_seen + 1))
+        case "$_c" in
+            pacman | paru | yay | pamac | pamac-manager | octopi | topgrade) return 0 ;;
+        esac
+    done
+    # An unreadable /proc proves nothing; keep trusting the lock rather than inventing
+    # an orphan and sending the user a button that cannot work.
+    [ "$_seen" -eq 0 ]
+}
+
 # 1. A transaction owns the database. This covers the root first sync's own
 #    `pacman -Sy` window, which is the longest part of it.
-if [ -e "$DB_LOCK" ]; then
+if [ -e "$DB_LOCK" ] && db_lock_held; then
     lock_age=$(age_of "$DB_LOCK" || true)
     if [ -z "$lock_age" ] || [ "$lock_age" -le "$LOCK_MAX_AGE" ]; then
-        [ "${1:-}" = "--explain" ] && printf 'lock=%s age=%s dbs=%s\n' "$DB_LOCK" "${lock_age:-?}" "$dbs" >&2
+        [ "${1:-}" = "--explain" ] && printf 'lock=%s age=%s dbs=%s held=1\n' "$DB_LOCK" "${lock_age:-?}" "$dbs" >&2
         echo locked
         exit 0
     fi

@@ -103,8 +103,19 @@ blame_failed_scan() {
 # pacman path was indistinguishable from an up-to-date system and the reason
 # (stderr was swallowed) never surfaced. Retries once against a clean temp db -
 # a stale /tmp/checkup-db-$UID left behind by a killed run is the common cause.
+#
+# The scan is a download, and it is the reason a slow link looks like a stuck bar:
+# SYNC=1 is checkupdates' default (/usr/bin/checkupdates:26) and the sync it runs is
+# `fakeroot -- pacman -Sy --disable-sandbox-filesystem --dbpath $TMPDIR/checkup-db-$UID`
+# (line 150), i.e. a fresh copy of every enabled repository database - 11 MiB measured
+# here, 8.7 MiB of it extra.db - on EVERY invocation. The system's own
+# /var/lib/pacman/sync is not involved at all, so no amount of root-side syncing makes
+# this scan cheaper; the hourly poll pays it again whether or not anything changed.
+# `-n` (--nosync) reuses the copy already on disk, so it is used whenever that copy is
+# under 12 h old, and the timeout means a mirror that stops answering can never hold the
+# bar's spinner open (Quickshell's Process has no timeout of its own).
 official_updates() {
-  local out rc
+  local out rc cache="${TMPDIR:-/tmp}/checkup-db-$(id -u)" cu_flags=()
   if ! command -v checkupdates >/dev/null 2>&1; then
     diag "checkupdates not found - install pacman-contrib to scan the official repos."
     echo 0; return
@@ -113,14 +124,31 @@ official_updates() {
     diag "fakeroot not found - checkupdates cannot run (install fakeroot)."
     echo 0; return
   fi
-  out=$(checkupdates 2>&1); rc=$?
+  if [ -n "$(find "$cache/sync" -name '*.db' -mmin -720 -print -quit 2>/dev/null)" ]; then
+    cu_flags=(-n)
+  fi
+  out=$(timeout "${HC_CHECK_SCAN_TIMEOUT:-300}" checkupdates "${cu_flags[@]}" 2>&1); rc=$?
   if [ "$rc" -eq 0 ]; then line_count "$out"; return; fi
   if [ "$rc" -eq 2 ]; then echo 0; return; fi
+  # 124 is timeout(1)'s status, 137 the SIGKILL escalation after it.
+  if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+    diag "checkupdates was still fetching after ${HC_CHECK_SCAN_TIMEOUT:-300}s - reporting 0 for this scan rather than hanging the bar. The next poll retries."
+    echo 0; return
+  fi
+  # A mirror or DNS failure is not a poisoned cache, and the retry below would download
+  # the same 11 MiB a second time on a link that just proved it cannot carry it. Only the
+  # local failure class (a dead temp db from a killed run) is worth re-running.
+  if printf '%s' "$out" | grep -qiE 'could not resolve host|name or service not known|temporary failure in name resolution|failed to initiate|Connection timed out|Operation too slow|failed retrieving file'; then
+    blame_failed_scan "$out"
+    echo 0; return
+  fi
   diag "checkupdates failed ($out) - retrying with a clean temp database."
-  rm -rf "${TMPDIR:-/tmp}/checkup-db-$(id -u)"
-  out=$(checkupdates 2>&1); rc=$?
+  rm -rf "$cache"
+  out=$(timeout "${HC_CHECK_SCAN_TIMEOUT:-300}" checkupdates 2>&1); rc=$?
   if [ "$rc" -eq 0 ]; then line_count "$out"; return
   elif [ "$rc" -eq 2 ]; then echo 0; return
+  elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+    diag "the clean-cache retry hit the same ${HC_CHECK_SCAN_TIMEOUT:-300}s ceiling - the mirrors, not the cache."
   fi
   blame_failed_scan "$out"
   echo 0
@@ -208,9 +236,9 @@ if [ "$1" == "up" ]; then
   command="
     $0 upgrade
     if [ "$aur_helper" = "paru" ]; then
-    PAGER=cat PARU_PAGER=cat paru -Syu --skipreview
+    PAGER=cat PARU_PAGER=cat paru -Syu --skipreview --noconfirm
   else
-    PAGER=cat ${aur_helper} -Syu
+    PAGER=cat ${aur_helper} -Syu --noconfirm
   fi
     command -v cargo >/dev/null && cargo install-update -a
     if command -v checkrebuild >/dev/null; then
@@ -235,24 +263,81 @@ fi
 
 # Run upgrade inside terminal (launched directly by QML via kitty)
 if [ "$1" == "run" ]; then
-  # Keep window open on any error
-  trap 'echo; print_warning "An error occurred (exit code: $?)"; echo "Press Enter to close..."; read' ERR
+  # A step failing mid-run must not look like a hang. This trap used to end in `read`, so
+  # ANY non-zero command - a failed `hyprctl reload`, `flatpak update`, `checkrebuild` or
+  # `cargo install-update` was enough - stopped a still-running upgrade at "Press Enter to
+  # close..." while the transaction carried on behind it, which is precisely how a slow run
+  # reads as a stuck one. It also reported "exit code: 0" every time, because the leading
+  # `echo` reset `$?` before it was read; the status is now captured first. Only the
+  # upgrade itself gets the window held open, and that is handled explicitly below.
+  trap 'hc_step_rc=$?; echo; print_warning "note: a step exited $hc_step_rc (continuing)"' ERR
 
   if [ -z "$aur_helper" ]; then
       print_warning "No AUR helper (yay/paru) found in PATH."
       echo "PATH: $PATH"
       echo "Press Enter to close..."
-      read
+      # `|| true`: with no tty stdin (or an Enter already consumed) the read fails and the
+      # ERR trap above would print a second, misleading "a step exited 1" under the exit 1.
+      read _hc_dismiss || true
       exit 1
   fi
 
   print_status ":: Starting full system upgrade ($aur_helper -Syu)..."
   echo
 
+  # --noconfirm on both helpers, matching what the CachyOS package installer does
+  # (`cachyos-pi-helper upgrade` runs `pacman -Syu --noconfirm`, measured). Without it the
+  # popup-launched kitty stops at "Proceed with installation? [Y/n]" - after a download that
+  # took minutes on a slow link, which is indistinguishable from a hang. paru keeps
+  # --skipreview, so the AUR PKGBUILD review prompt is gone too.
+  # `|| hc_up_rc=$?` rather than a following `hc_up_rc=$?` for one specific reason: bash does
+  # not run the ERR trap for a command on the left of ||, so the upgrade's failure produces
+  # the dedicated report below instead of also tripping the generic "a step exited N" note -
+  # and `$?` still holds paru's status when the assignment runs (verified).
+  hc_up_rc=0
   if [ "$aur_helper" = "paru" ]; then
-    PAGER=cat PARU_PAGER=cat paru -Syu --skipreview
+    PAGER=cat PARU_PAGER=cat paru -Syu --skipreview --noconfirm || hc_up_rc=$?
   else
-    PAGER=cat ${aur_helper} -Syu
+    PAGER=cat ${aur_helper} -Syu --noconfirm || hc_up_rc=$?
+  fi
+
+  # Retry the transaction once. The first slow-Wi-Fi run measured here spent 08:28 pulling
+  # 26.2 MiB at 52.9 KiB/s average and then upgraded nothing: `github-cli` alone took 7m16s
+  # from one mirror, because pacman only abandons a server below 1 byte/s over 10 s - a
+  # mirror dribbling at 27 KiB/s is, to pacman, healthy - after which `uv` timed out against
+  # four more, one of which "does not seem to support byte ranges. Cannot resume", giving
+  # `error: failed to commit transaction (failed to retrieve some files)`. That is a
+  # per-server verdict and pacman rotates servers between attempts, so the retry is what
+  # made the second manual run on that machine succeed. It is deliberately gated on the
+  # resolver rather than on the transaction text: /var/log/pacman.log is world-readable but
+  # carries only the summary, not curl's per-mirror errors, so the class cannot be read back.
+  # "No resolver" fails identically twice and is skipped; "a resolver that answers" means the
+  # link works and some server in the list does not.
+  if [ "$hc_up_rc" -ne 0 ] && grep -qE '^[[:space:]]*nameserver' /etc/resolv.conf 2>/dev/null &&
+     ip route show default 2>/dev/null | grep -q .; then
+    echo
+    print_warning "The upgrade failed (exit $hc_up_rc). That is usually one bad mirror rather than"
+    print_warning "no network, and pacman tries different servers each run - retrying once."
+    print_warning "Ctrl-C stops it if you would rather wait for a better link."
+    echo
+    if [ "$aur_helper" = "paru" ]; then
+      PAGER=cat PARU_PAGER=cat paru -Syu --skipreview --noconfirm || hc_up_rc=$?
+    else
+      PAGER=cat ${aur_helper} -Syu --noconfirm || hc_up_rc=$?
+    fi
+  fi
+
+  if [ "$hc_up_rc" -ne 0 ]; then
+    echo
+    print_warning "The upgrade did not complete (exit $hc_up_rc) - nothing further is safe to clean up."
+    print_warning "Common causes, in order of likelihood on this image: a mirror that is too slow to"
+    print_warning "finish a file (rank mirrors: sudo cachyos-rate-mirrors, or CachyOS Hello), or no DNS."
+    echo "Press Enter to close..."
+    # `|| true` because read returns non-zero at EOF, and a non-TTY caller (the state test
+    # that pipes this script) would otherwise trip the ERR trap above with a note about a
+    # step that was only the prompt running out of input.
+    read _hc_dismiss || true
+    exit "$hc_up_rc"
   fi
 
   # ── The rest of the Tela circle pack, on demand ──────────────────────────────
@@ -333,9 +418,12 @@ if [ "$1" == "run" ]; then
   exit 0
 fi
 
-# Check for AUR updates
+# Check for AUR updates. Bounded and counted like the official scan: `grep -c '^'` on empty
+# output reports 1, which is the exact bug line_count() above exists to avoid, and an
+# unbounded `paru -Qua` reaches the AUR RPC over the same link that took 8 minutes for 26
+# MiB - with no ceiling the bar's spinner has no way to end.
 if [ -n "$aur_helper" ]; then
-  aur_updates=$(${aur_helper} -Qua | grep -c '^')
+  aur_updates=$(line_count "$(timeout "${HC_AUR_SCAN_TIMEOUT:-120}" ${aur_helper} -Qua 2>/dev/null)")
 else
   aur_updates=0
 fi

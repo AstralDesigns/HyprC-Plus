@@ -62,9 +62,39 @@ Item {
     function _rescanNow() {
         root._hcBuffer  = ""
         root._sysBuffer = ""
+        scanWatchdog.restart()
         if (!checkProc.running)   checkProc.running   = true
         if (!hcCheckProc.running) hcCheckProc.running = true
     }
+
+    // ── Watchdog: a scan that never finishes must never hold the gate shut ──────
+    // Quickshell's Process has no timeout, and both checks are network round trips:
+    // system-update.sh runs `checkupdates` (which, unless its $TMPDIR cache is warm,
+    // downloads every enabled repository database) plus `paru -Qua` (the AUR RPC), and
+    // hc-update-check.sh reaches the dotfiles remote. On the link this was measured on,
+    // one transaction took 8m28s for 26 MiB at 52.9 KiB/s — so "still working" and
+    // "wedged" are indistinguishable from here, and _checking feeds
+    // UpdatesPopupState.sysChecking, which feeds updateBlocked, which disables every
+    // button in the popup and parks the bar icon on the spinner.
+    // The scripts now bound their own calls (300 s per checkupdates pass, twice; 120 s
+    // for paru), so their honest worst case is ~9 minutes. This fires at 15, which means
+    // it only ever catches a process that ignored its own ceilings — killing a merely
+    // slow scan was not the point, and the hourly poll retries anything it clears.
+    Timer {
+        id: scanWatchdog
+        interval: 900000
+        repeat: false
+        running: false
+        onTriggered: {
+            if (checkProc.running)   checkProc.running   = false
+            if (hcCheckProc.running) hcCheckProc.running = false
+            root._checking   = false
+            root._hcChecking = false
+            if (root._tooltip === "Checking for updates…")
+                root._tooltip = "Update scan timed out — it will retry on the next poll"
+        }
+    }
+    on_AnyCheckingChanged: if (!_anyChecking) scanWatchdog.stop()
 
     // Exit code 0 → a gaming pattern matched, so skip the scan entirely.
     // Non-zero → clear to proceed.

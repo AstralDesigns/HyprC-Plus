@@ -57,7 +57,17 @@ db_count() {
 
 # Already done, or already running: never fight a live transaction, and never
 # re-sync a healthy database just because the popup was clicked.
+# The publish is not optional. The dispatcher writes `scheduled dispatcher` before it
+# spawns this, and it only spawns when no db.lck existed - so reaching this branch means
+# a transaction started in the gap. Exiting silently left that announcement standing
+# with no databases and no terminal state behind it, which is the one shape
+# hc-pacman-db.sh reads as "syncing": the popup sat gated on a transaction that was not
+# ours and would not have been affected by our leaving. `running held` is the honest
+# token - whoever holds the lock is about to produce the databases - and it is the same
+# token the flock-lost branch below already publishes, so the reader's state table does
+# not grow.
 if [ -e "$DB_LOCK" ]; then
+    publish running held
     say "a pacman transaction holds $DB_LOCK — leaving the database alone"
     exit 0
 fi
