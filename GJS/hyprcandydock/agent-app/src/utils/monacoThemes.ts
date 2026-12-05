@@ -249,10 +249,30 @@ export function registerMatugenTheme(monaco: any, force = false): void {
       'editorBracketHighlight.foreground5':   '#' + rfg(wc2),
       'editorBracketHighlight.foreground6':   '#' + rfg(wc6),
       'editorBracketHighlight.unexpectedBracket.foreground': '#' + strip(outline),
-      // Indent guides use wallust color6; whitespace stays a dim surface tone.
+      // Indent guides cycle by depth. Monaco 0.55.1 (viewParts/indentGuides/
+      // indentGuides.js) builds a list from editorIndentGuide.background1..6,
+      // DROPS every slot that is fully transparent — the shipped default for 2..6 —
+      // then gives level N the entry N % list.length. Setting only slot 1 therefore
+      // made every depth the same colour. Filling all six with the same wallust
+      // tones as editorBracketHighlight.foreground1..6 above makes the guide at
+      // indent level N take the colour of the brace at nesting level N: both cycle
+      // on the same modulus, so lines and brackets stay in step through depth 6 and
+      // repeat together beyond it. (Bracket-pair guides, if editor.guides.bracketPairs
+      // is ever enabled, already fall back to those bracket tones on their own.)
+      // Whitespace stays a dim surface tone.
       'editorWhitespace.foreground':          '#' + strip(surfaceVariant) + '44',
-      'editorIndentGuide.background1':        withAlpha(ensureReadable(wc6, lightBase), 38),
-      'editorIndentGuide.activeBackground1':  withAlpha(ensureReadable(wc6, lightBase), 75),
+      'editorIndentGuide.background1':        withAlpha(ensureReadable(wc3, lightBase), 38),
+      'editorIndentGuide.background2':        withAlpha(ensureReadable(wc4, lightBase), 38),
+      'editorIndentGuide.background3':        withAlpha(ensureReadable(wc1, lightBase), 38),
+      'editorIndentGuide.background4':        withAlpha(ensureReadable(wc5, lightBase), 38),
+      'editorIndentGuide.background5':        withAlpha(ensureReadable(wc2, lightBase), 38),
+      'editorIndentGuide.background6':        withAlpha(ensureReadable(wc6, lightBase), 38),
+      'editorIndentGuide.activeBackground1':  withAlpha(ensureReadable(wc3, lightBase), 75),
+      'editorIndentGuide.activeBackground2':  withAlpha(ensureReadable(wc4, lightBase), 75),
+      'editorIndentGuide.activeBackground3':  withAlpha(ensureReadable(wc1, lightBase), 75),
+      'editorIndentGuide.activeBackground4':  withAlpha(ensureReadable(wc5, lightBase), 75),
+      'editorIndentGuide.activeBackground5':  withAlpha(ensureReadable(wc2, lightBase), 75),
+      'editorIndentGuide.activeBackground6':  withAlpha(ensureReadable(wc6, lightBase), 75),
       // Widgets & popups — all use matugen on-secondary as bg
       'quickInput.background':                '#' + strip(onSecondary),
       'quickInput.foreground':                '#' + strip(primary),

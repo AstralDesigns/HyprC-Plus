@@ -8393,6 +8393,19 @@ PanelWindow {
                                         if (_tabVisible && !vpnStatusProc.running) vpnStatusProc.running = true
                                     }
 
+                                    // Pre-load like the other System sub-tabs. The CC is
+                                    // Loader-gated and destroyed on hide, so this fires on
+                                    // every CC open - by the time VPN is selected the real
+                                    // install/sign-in/connection state is already there
+                                    // instead of a "Checking ProtonVPN status..." placeholder.
+                                    // sysSubStack is a StackLayout, so this Flickable is
+                                    // instantiated even when another sub-tab is showing.
+                                    // The handler above still re-probes on entry, which is
+                                    // what picks up a connect/disconnect done from here.
+                                    Component.onCompleted: {
+                                        if (!vpnStatusProc.running) vpnStatusProc.running = true
+                                    }
+
                                     Process {
                                         id: vpnStatusProc
                                         command: ["bash", "-c",
