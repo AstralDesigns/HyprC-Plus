@@ -424,6 +424,32 @@ if [ "$1" == "run" ]; then
   exit 0
 fi
 
+# ── Single flight (bar poll only — never an install) ─────────────────────────
+# Every scan below reads one shared database: checkupdates' temp copy at
+# ${TMPDIR:-/tmp}/checkup-db-$UID. Before the scan moved into UpdatesPopupState
+# the bar ran three copies of it at once (Bar.qml instantiates modules/Updates.qml
+# three times), and a failure in one of them makes official_updates() `rm -rf`
+# that directory and re-download it - pulling the db out from under the siblings
+# that are still reading it. Measured here: three concurrent cold scans, two
+# printed "Packages are up to date", the third printed the true 29.
+#
+# The singleton fixes the source; this covers a second Quickshell instance or a
+# manual run. Scoped to no-argument check mode on purpose - `up`, `upgrade` and
+# `run` are the installer paths, and making one of them exit silently because an
+# hourly poll happened to be in flight would be a worse bug than the race.
+#
+# `touch` comes first because a failed `exec` redirection makes a non-interactive
+# bash exit before the `||` can run; if the file can be created the open cannot
+# fail. Exiting with no stdout is deliberate: the bar keeps its last real verdict
+# instead of reading a bare "0" as "up to date".
+if [ -z "${1:-}" ] && command -v flock >/dev/null 2>&1; then
+  LOCK="${TMPDIR:-/tmp}/hyprcandy-update-check.lock"
+  if touch "$LOCK" 2>/dev/null; then
+    exec 9>"$LOCK" || exit 0
+    flock -n 9 || exit 0
+  fi
+fi
+
 # Check for AUR updates. Bounded and counted like the official scan: `grep -c '^'` on empty
 # output reports 1, which is the exact bug line_count() above exists to avoid, and an
 # unbounded `paru -Qua` reaches the AUR RPC over the same link that took 8 minutes for 26

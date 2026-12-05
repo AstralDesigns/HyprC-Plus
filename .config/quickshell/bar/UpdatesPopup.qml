@@ -202,6 +202,22 @@ PanelWindow {
                 wrapMode: Text.WordWrap
             }
 
+            // ── Why the card is empty ───────────────────────────────────────────
+            // Offline and watchdog notes published by the scan owner. Kept out of
+            // UpdatesPopupState.text deliberately: `text` is the package list that
+            // renders whenever hasUpdates is true, so a status sentence written
+            // there would replace real counts with a sentence.
+            Text {
+                width: parent.width
+                visible: UpdatesPopupState.statusNote !== "" && !UpdatesPopupState.updateBlocked
+                text: UpdatesPopupState.statusNote
+                color: Theme.cOnSurfVar
+                font.family: Config.labelFont
+                font.pixelSize: Config.labelFontSize - 1
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+            }
+
             // ── Database is missing and nothing is fixing it ──────────────────
             // A fresh install ships no /var/lib/pacman/sync at all, so the very
             // first scan legitimately sees zero updates. That is not a state to
