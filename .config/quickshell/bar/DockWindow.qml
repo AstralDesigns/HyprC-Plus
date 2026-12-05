@@ -1814,7 +1814,7 @@ PanelWindow {
             text: "\u200a\u200a\u200a\u200a\u{F165D}\u200a\u200a\u200a\u200a"
             color: Theme.cSurfaceTint
             font.family: Theme.fontFamily
-            font.pixelSize: Math.round(btn.iconSize * 0.62)
+            font.pixelSize: Math.round(btn.iconSize * 0.75)
         }
 
         // Indicator dots: radius 2.5, gap 2, max 2, cSurfaceTint. Placed

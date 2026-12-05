@@ -11,7 +11,7 @@ import {
   Sparkles,
   KeyRound,
 } from 'lucide-react';
-import { useStore, storeActions, setStore } from '../store';
+import { useStore, storeActions, setStore, hasAgentsAccess } from '../store';
 import { FileIcon } from '../utils/fileIcons';
 import { ChatStream } from './ChatStream';
 import { Composer } from './Composer';
@@ -61,11 +61,10 @@ const LockedGate: React.FC = () => {
       </div>
 
       <p style={{ fontSize: '12.5px', lineHeight: 1.55, color: 'var(--text-muted)', maxWidth: '320px', margin: 0 }}>
-        Agentic chat — where the agent reads your project, edits files and runs
-        commands — needs an Agents membership. It's $5/mo and starts with a
-        1-week free trial. Prefer just code help? Free inline completions work
-        without any membership: open the model manager's Completions tab and add
-        a Cerebras, OpenRouter or Groq key.
+        Your 2-week free trial has ended. Agentic chat — local Ollama or
+        OpenRouter BYOK — needs a HyprCandy Workspace membership ($2/mo,
+        UI-only; you never pay extra on tokens). Free inline completions still
+        work on the Completions tab.
       </p>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', maxWidth: '260px', marginTop: '4px' }}>
@@ -78,7 +77,7 @@ const LockedGate: React.FC = () => {
             letterSpacing: '.01em',
           }}
         >
-          Start 1-week free trial
+          Subscribe ($2/mo)
         </button>
         <button
           type="button"
@@ -303,9 +302,8 @@ export const ChatPanel: React.FC = () => {
 
       </div>
 
-      {/* Locked (no validated Agents license): show a friendly membership gate
-          in place of the stream + composer. Unlocked: the normal chat surface. */}
-      {!store.byokLicenseKey ? (
+      {/* Locked (trial expired & no validated Agents license) */}
+      {!hasAgentsAccess(store) ? (
         <LockedGate />
       ) : (
         <>

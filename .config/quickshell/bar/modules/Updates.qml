@@ -203,6 +203,13 @@ Item {
         }
     }
 
+    Connections {
+        target: UpdatesPopupState
+        function onDbSyncingChanged() {
+            if (!UpdatesPopupState.dbSyncing && root._online) netConnectDelay.restart()
+        }
+    }
+
     // ── Hourly poll (paused while offline) ────────────────────────────────────
     Timer {
         interval: 3600000; running: root._online; repeat: true

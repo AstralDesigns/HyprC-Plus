@@ -52,7 +52,7 @@ class AppErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState>
             background: 'rgba(20,28,34,0.85)',
             border: '1px solid rgba(240,128,128,0.3)',
             color: 'var(--text, #e4eef3)',
-            fontFamily: 'system-ui, sans-serif',
+            fontFamily: "'FantasqueSansM Nerd Font Mono', monospace",
           }}>
             <h3 style={{ margin: '0 0 10px', color: 'var(--accent-red, #f8afa6)' }}>
               ⚠ Render Error Caught
@@ -120,6 +120,14 @@ export const App: React.FC = () => {
       clearTimeout(timer);
     };
   }, [settled]);
+
+  useEffect(() => {
+    const family = store.editorFontFamily || 'FantasqueSansM Nerd Font Mono';
+    const fontStack = `'${family}', 'FantasqueSansM Nerd Font Mono', 'JetBrainsMono Nerd Font Mono', ui-monospace, monospace`;
+    document.documentElement.style.setProperty('--font-mono', fontStack);
+    document.documentElement.style.setProperty('--font-sans', fontStack);
+    document.documentElement.style.setProperty('--editor-font-size', `${store.editorFontSize || 13}px`);
+  }, [store.editorFontFamily, store.editorFontSize]);
 
   useEffect(() => {
     storeActions.refreshPendingFiles();

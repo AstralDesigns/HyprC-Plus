@@ -577,6 +577,8 @@ export const Canvas: React.FC = () => {
     profileOpen: s.profileOpen,
     memoryPanelOpen: s.memoryPanelOpen,
     editorFocusToken: s.editorFocusToken,
+    editorFontFamily: s.editorFontFamily,
+    editorFontSize: s.editorFontSize,
   }));
   const activePane = store.panes.find(p => p.id === store.activePaneId);
   const monacoRef = useRef<any>(null);
@@ -769,6 +771,17 @@ export const Canvas: React.FC = () => {
     }
   }, [store.editorFocusToken]);
 
+  useEffect(() => {
+    const onUndo = () => { editorRef.current?.focus(); editorRef.current?.trigger('menu', 'undo', null); };
+    const onRedo = () => { editorRef.current?.focus(); editorRef.current?.trigger('menu', 'redo', null); };
+    window.addEventListener('agent_editor_undo', onUndo);
+    window.addEventListener('agent_editor_redo', onRedo);
+    return () => {
+      window.removeEventListener('agent_editor_undo', onUndo);
+      window.removeEventListener('agent_editor_redo', onRedo);
+    };
+  }, []);
+
   if (!activePane) {
     return (
       <div className="canvas-empty-state animate-fade-in">
@@ -955,8 +968,8 @@ export const Canvas: React.FC = () => {
                       readOnly: true,
                       renderSideBySide: true,
                       minimap: { enabled: false },
-                      fontSize: 13,
-                      fontFamily: 'var(--font-mono)',
+                      fontSize: store.editorFontSize || 13,
+                      fontFamily: `'${store.editorFontFamily || 'FantasqueSansM Nerd Font Mono'}', 'JetBrainsMono Nerd Font Mono', monospace`,
                       automaticLayout: true,
                       scrollBeyondLastLine: false,
                       accessibilitySupport: 'off',
@@ -1275,14 +1288,14 @@ export const Canvas: React.FC = () => {
                     options={{
                       readOnly: !!pane.isReadOnly,
                       minimap: { enabled: true, side: 'right', showSlider: 'always', renderCharacters: false, maxColumn: 120 },
-                      fontSize: 13,
+                      fontSize: store.editorFontSize || 13,
                       lineNumbers: 'on',
                       wordWrap: 'on',
                       automaticLayout: true,
                       padding: { top: 14, bottom: 14 },
                       scrollBeyondLastLine: false,
                       renderLineHighlight: 'all',
-                      fontFamily: 'var(--font-mono)',
+                      fontFamily: `'${store.editorFontFamily || 'FantasqueSansM Nerd Font Mono'}', 'JetBrainsMono Nerd Font Mono', monospace`,
                       cursorBlinking: 'smooth',
                       smoothScrolling: true,
                       accessibilitySupport: 'off',

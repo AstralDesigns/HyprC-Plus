@@ -156,12 +156,20 @@ export const DottedIntervalSlider: React.FC<DottedIntervalSliderProps> = ({
             const tickPercent = (idx / (ticks.length - 1)) * 100;
             const isCurrent = Math.abs(sliderPos - idx) < 0.35;
 
+            const isFirst = idx === 0;
+            const isLast = idx === ticks.length - 1;
+            const labelStyle: React.CSSProperties = isFirst
+              ? { left: '0%', transform: 'none' }
+              : isLast
+                ? { left: 'auto', right: '0%', transform: 'none' }
+                : { left: `${tickPercent}%` };
+
             return (
               <button
                 key={`lbl-${tick.label}-${idx}`}
                 type="button"
                 className={`dotted-slider-tick-btn ${isCurrent ? 'selected' : ''} ${tick.isRecommended ? 'recommended' : ''}`}
-                style={{ left: `${tickPercent}%` }}
+                style={labelStyle}
                 onClick={() => onChange(tick.value)}
               >
                 {tick.label}

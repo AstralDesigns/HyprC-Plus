@@ -164,6 +164,7 @@ export interface FilePane {
   sudoPassword?: string;
   isReadOnly?: boolean;
   isUnsaved?: boolean;
+  savedContent?: string;
   language?: string;
   data?: any;
   cursorPosition?: { lineNumber: number; column: number };
@@ -337,6 +338,12 @@ export interface AppState {
   /** Unix ms of the last time the Gumroad subscription verified `active`. Drives the
       24h grace window: an inactive key keeps the UI unlocked until this goes stale. */
   licenseLastActiveAt: number;
+  /** Unix ms when the built-in 14-day (2-week) free trial began. */
+  trialStartedAt: number;
+  /** Selected Nerd Mono font family for the workspace & Monaco editor. */
+  editorFontFamily: string;
+  /** Editor & UI monospace font size (px). */
+  editorFontSize: number;
 
   // ── Inline completions (Monaco ghost text) ────────────────────────────────
   /** Provider backing inline completions: 'cerebras' | 'openrouter' | 'groq' | null */
@@ -501,6 +508,9 @@ function loadInitialState(): AppState {
     byokLicenseKey: '',
     byokLicenseInstanceId: '',
     licenseLastActiveAt: 0,
+    trialStartedAt: Date.now(),
+    editorFontFamily: 'FantasqueSansM Nerd Font Mono',
+    editorFontSize: 13,
 
     // Inline completions defaults (opt-in; OpenRouter is the only provider whose
     // free-tier models reliably return inline completions, see below).
@@ -581,6 +591,9 @@ function persistedSnapshot() {
     byokLicenseKey: next.byokLicenseKey,
     byokLicenseInstanceId: next.byokLicenseInstanceId,
     licenseLastActiveAt: next.licenseLastActiveAt,
+    trialStartedAt: next.trialStartedAt,
+    editorFontFamily: next.editorFontFamily,
+    editorFontSize: next.editorFontSize,
     specMode: next.specMode,
     githubToken: next.githubToken,
     githubUser: next.githubUser,
@@ -702,10 +715,24 @@ function sanitizePersisted(defaultState: AppState, defSession: Session, parsed: 
     byokLicenseKey: typeof parsed.byokLicenseKey === 'string' ? parsed.byokLicenseKey : '',
     byokLicenseInstanceId: typeof parsed.byokLicenseInstanceId === 'string' ? parsed.byokLicenseInstanceId : '',
     licenseLastActiveAt: typeof parsed.licenseLastActiveAt === 'number' ? parsed.licenseLastActiveAt : 0,
+    trialStartedAt: (typeof parsed.trialStartedAt === 'number' && parsed.trialStartedAt > 0) ? parsed.trialStartedAt : Date.now(),
+    editorFontFamily: (typeof parsed.editorFontFamily === 'string' && parsed.editorFontFamily.trim()) ? parsed.editorFontFamily : 'FantasqueSansM Nerd Font Mono',
+    editorFontSize: (typeof parsed.editorFontSize === 'number' && parsed.editorFontSize >= 10 && parsed.editorFontSize <= 22) ? parsed.editorFontSize : 13,
     currentPath: (parsed.currentPath && parsed.currentPath !== '/var/tmp' && !parsed.currentPath.startsWith('/var/tmp/'))
       ? parsed.currentPath
       : defaultState.currentPath,
   };
+}
+
+export const TRIAL_DURATION_MS = 14 * 24 * 60 * 60 * 1000;
+
+export function getTrialRemainingMs(st: Pick<AppState, 'trialStartedAt'>): number {
+  const started = st.trialStartedAt || Date.now();
+  return Math.max(0, TRIAL_DURATION_MS - (Date.now() - started));
+}
+
+export function hasAgentsAccess(st: Pick<AppState, 'byokLicenseKey' | 'trialStartedAt'>): boolean {
+  return Boolean(st.byokLicenseKey) || getTrialRemainingMs(st) > 0;
 }
 
 let currentState: AppState = loadInitialState();
@@ -1641,7 +1668,11 @@ export const storeActions = {
 
   updatePaneContent: (id: string, content: string) => {
     setStore(prev => ({
-      panes: prev.panes.map(p => p.id === id ? { ...p, content, isUnsaved: true } : p),
+      panes: prev.panes.map(p => p.id === id ? {
+        ...p,
+        content,
+        isUnsaved: p.savedContent !== undefined ? content !== p.savedContent : true,
+      } : p),
       openFileContents: { ...prev.openFileContents, [id]: content },
     }));
   },
@@ -1711,7 +1742,7 @@ export const storeActions = {
     localSaveInFlight.add(pane.path);
     // Optimistically clear isUnsaved & externalChanged immediately so UI reflects saved state instantly
     setStore(prev => ({
-      panes: prev.panes.map(p => p.id === paneId ? { ...p, isUnsaved: false, externalChanged: false } : p),
+      panes: prev.panes.map(p => p.id === paneId ? { ...p, isUnsaved: false, savedContent: pane.content, externalChanged: false } : p),
     }));
     try {
       const res = await bridge.writeFile(pane.path, pane.content, pane.sudoPassword);
@@ -1719,7 +1750,7 @@ export const storeActions = {
         // Clear diskMtime so the next poll re-baselines against our own write
         // instead of mistaking it for an external edit and reloading.
         setStore(prev => ({
-          panes: prev.panes.map(p => p.id === paneId ? { ...p, isUnsaved: false, diskMtime: undefined, externalChanged: false } : p),
+          panes: prev.panes.map(p => p.id === paneId ? { ...p, isUnsaved: false, savedContent: pane.content, diskMtime: undefined, externalChanged: false } : p),
         }));
         storeActions.refreshGitStatus();
       }
@@ -1763,7 +1794,7 @@ export const storeActions = {
     setStore(prev => ({
       panes: prev.panes.map(p => p.id === paneId ? {
         ...p, path: newPath, name: meta.name, type: meta.type, language: meta.language,
-        isUnsaved: false, diskMtime: undefined, externalChanged: false,
+        isUnsaved: false, savedContent: pane.content, diskMtime: undefined, externalChanged: false,
       } : p),
       activePaneId: paneId,
       openFiles: prev.openFiles.includes(newPath) ? prev.openFiles : [...prev.openFiles, newPath],
@@ -2022,6 +2053,7 @@ export const storeActions = {
       data,
       isReadOnly,
       isUnsaved: false,
+      savedContent: content,
     };
 
     setStore(prev => ({

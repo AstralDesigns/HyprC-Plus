@@ -27,6 +27,8 @@ import {
   PenLine,
   TerminalSquare,
   Globe,
+  Undo2,
+  Redo2,
 } from 'lucide-react';
 import { useStore, setStore, storeActions, PRESET_MODELS, FilePane } from '../store';
 import { hasActiveAgentConfig } from '../utils/modelLabels';
@@ -99,6 +101,14 @@ export const Header: React.FC = () => {
       case 'copy-relative': if (pane?.path) void bridge.copyToClipboard(relativeToProject(pane.path)); break;
       case 'save': void storeActions.saveFile(id); break;
       case 'save-as': void storeActions.saveFileAs(id); break;
+      case 'undo':
+        if (store.activePaneId !== id) setStore({ activePaneId: id });
+        setTimeout(() => window.dispatchEvent(new CustomEvent('agent_editor_undo')), 20);
+        break;
+      case 'redo':
+        if (store.activePaneId !== id) setStore({ activePaneId: id });
+        setTimeout(() => window.dispatchEvent(new CustomEvent('agent_editor_redo')), 20);
+        break;
       case 'rename': if (pane?.path) setRenamePane(pane); break;
       case 'toggle-context': {
         if (!pane?.path) break;
@@ -569,6 +579,9 @@ export const Header: React.FC = () => {
               <button disabled={!hasRight} onClick={() => runTabAction('close-right')}><ArrowRight size={13} /> Close to the Right</button>
               <button disabled={!anySaved} onClick={() => runTabAction('close-saved')}><Check size={13} /> Close Saved</button>
               <button onClick={() => runTabAction('close-all')}><X size={13} /> Close All</button>
+              <div className="menu-separator" />
+              <button onClick={() => runTabAction('undo')}><Undo2 size={13} /> Undo<span className="menu-accel">Ctrl+Z</span></button>
+              <button onClick={() => runTabAction('redo')}><Redo2 size={13} /> Redo<span className="menu-accel">Ctrl+Shift+Z</span></button>
               <div className="menu-separator" />
               <button onClick={() => runTabAction('save')}><Save size={13} /> Save<span className="menu-accel">Ctrl+S</span></button>
               <button onClick={() => runTabAction('save-as')}><Save size={13} /> Save As<span className="menu-accel">Ctrl+Shift+S</span></button>

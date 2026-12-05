@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
 # ── pkg-action.sh ────────────────────────────────────────────────────────────
 # Privileged package transaction runner for the launcher Packages tab.
-# Launched INSIDE a floating-installer kitty so the user watches live output and
-# authenticates in the terminal (the helper's sudo prompt, or pkexec when no
-# helper is present). The tab itself never sees a password.
+# Spawned by scripts/pkg-priv-run.sh, which puts it on a real PTY with one shared
+# sudo ticket already open, so the transaction streams inline without ever asking
+# again: the helper reuses that ticket, HC_NONINTERACTIVE=1 turns into
+# --noconfirm/--skipreview so there is no review screen to answer, and any output
+# (including an unexpected question) is shown in the log instead of hanging blind.
+# Run straight from a terminal it still works - it just elevates per call.
 #
 #   pkg-action.sh <install|uninstall|update> <group>...
 #   group = native:a,b | aur:c | flatpak:org.a,org.b
 #
 # An AUR helper (paru/yay) is the preferred front-end: it covers the native
 # repos AND the AUR in a single transaction and self-elevates via sudo, so a
-# mixed selection is one prompt instead of a split pacman + paru pair. Only when
-# no helper exists do we fall back to `pkexec pacman`. Flatpak always stays
-# user-scoped (running it wholesale under root would target the wrong install).
+# mixed selection is one prompt instead of a split pacman + paru pair. Flatpak
+# always stays user-scoped (running it wholesale under root would target the
+# wrong install).
 set -u
 
 VERB="${1:-}"
@@ -38,8 +41,28 @@ done
 PKGS=( "${NATIVE[@]}" "${AUR[@]}" )
 if [ -n "$AUR_HELPER" ]; then
     PKG="$AUR_HELPER"; PRIV=()        # helper self-elevates via sudo
+elif [ "$(id -u 2>/dev/null || echo x)" = "0" ]; then
+    PKG="pacman"; PRIV=()             # already elevated (defensive: no nesting)
+elif [ "${HC_PRIV_TICKET:-0}" = "1" ] && command -v sudo >/dev/null 2>&1 \
+        && sudo -n true 2>/dev/null; then
+    # Streamed path: pkg-priv-run.sh authenticated on this PTY, so reuse the
+    # ticket. `-n` is the guarantee that we never block on an unreadable prompt;
+    # if the ticket is somehow gone it fails at once and reports "cancelled".
+    PKG="pacman"; PRIV=(sudo -n)
 else
-    PKG="pacman"; PRIV=(pkexec)       # bare pacman needs explicit elevation
+    PKG="pacman"; PRIV=(pkexec)       # terminal path: polkit asks for itself
+fi
+
+CONFIRM_FLAGS=()
+if [ "${HC_NONINTERACTIVE:-0}" = "1" ]; then
+    CONFIRM_FLAGS=(--noconfirm)
+    # Compare the program name, not the path: `command -v paru` yields
+    # /usr/bin/paru, so an equality test against "paru" never matched and the
+    # review screen was silently kept after all. yay has no equivalent flag, so
+    # anything it still asks is answered from the log's answer row instead.
+    case "${PKG##*/}" in
+        paru) CONFIRM_FLAGS+=(--skipreview) ;;
+    esac
 fi
 
 banner() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
@@ -56,7 +79,7 @@ run() {
     local rc=$?
     if [ "$rc" -ne 0 ]; then
         case "$rc" in
-            126|127) FINAL="cancelled" ;;                       # pkexec: auth declined
+            126|127) FINAL="cancelled" ;;                       # auth declined (pkexec/sudo)
             130)     FINAL="cancelled" ;;                       # SIGINT: interrupted
             *)       [ "$kind" = "remove" ] && FINAL="blocked" || FINAL="failed" ;;
         esac
@@ -68,7 +91,7 @@ case "$VERB" in
     install)
         if [ "${#PKGS[@]}" -gt 0 ]; then
             banner "Installing packages: ${PKGS[*]}"
-            run install "${PRIV[@]}" "$PKG" -S --needed "${PKGS[@]}"
+            run install "${PRIV[@]}" "$PKG" -S --needed "${CONFIRM_FLAGS[@]}" "${PKGS[@]}"
         fi
         if [ "${#FP[@]}" -gt 0 ]; then
             banner "Installing Flatpak apps: ${FP[*]}"
@@ -76,12 +99,10 @@ case "$VERB" in
         fi
         ;;
     uninstall)
-        # Interactive on purpose (no --noconfirm): the helper/pacman prints the
-        # transaction and asks, so the user answers y/n. A reverse-dependency
-        # refusal exits non-zero WITHOUT removing anything -> "blocked".
+        # Interactive on purpose in terminal; non-interactive when streamed inline.
         if [ "${#PKGS[@]}" -gt 0 ]; then
             banner "Removing packages: ${PKGS[*]}"
-            run remove "${PRIV[@]}" "$PKG" -Rns "${PKGS[@]}"
+            run remove "${PRIV[@]}" "$PKG" -Rns "${CONFIRM_FLAGS[@]}" "${PKGS[@]}"
         fi
         if [ "${#FP[@]}" -gt 0 ]; then
             banner "Removing Flatpak apps: ${FP[*]}"
@@ -91,7 +112,7 @@ case "$VERB" in
     update)
         if [ "${#PKGS[@]}" -gt 0 ]; then
             banner "Updating packages: ${PKGS[*]}"
-            run update "${PRIV[@]}" "$PKG" -S --needed "${PKGS[@]}"
+            run update "${PRIV[@]}" "$PKG" -S --needed "${CONFIRM_FLAGS[@]}" "${PKGS[@]}"
         fi
         if [ "${#FP[@]}" -gt 0 ]; then
             banner "Updating Flatpak apps: ${FP[*]}"

@@ -121,7 +121,7 @@ case "$ACTION" in
         [ -n "$OLLAMA_BIN" ] || { echo "failed"; exit 1; }
         mkdir -p "$(dirname "$LOG")"
         setsid "$OLLAMA_BIN" serve </dev/null >"$LOG" 2>&1 &
-        for i in {1..25}; do
+        for i in {1..50}; do
             if is_running; then
                 echo "active"
                 exit 0

@@ -918,6 +918,44 @@ Item {
                     if (err && dest.indexOf(win.searxBase) === 0) win.webShowError = true
                     else if (loadRequest.status === WebEngineView.LoadSucceededStatus || dest.indexOf(win.searxBase) !== 0) win.webShowError = false
                 }
+                if (loadRequest.status === WebEngineView.LoadSucceededStatus) {
+                    const tv = win._views[id]
+                    if (tv) {
+                        tv.runJavaScript(`(function(){
+                            if (window.__hcTipPatched) return;
+                            window.__hcTipPatched = true;
+                            var tipTimer = null;
+                            document.addEventListener('mouseover', function(e) {
+                                var el = e.target && e.target.closest ? e.target.closest('[title], [data-hc-tip]') : null;
+                                if (!el) { clearTimeout(tipTimer); console.log('__HC_TIP_HIDE__'); return; }
+                                if (el.hasAttribute('title')) {
+                                    var raw = el.getAttribute('title') || '';
+                                    if (raw) el.setAttribute('data-hc-tip', raw);
+                                    el.removeAttribute('title');
+                                }
+                                var tip = el.getAttribute('data-hc-tip') || '';
+                                if (!tip) { clearTimeout(tipTimer); console.log('__HC_TIP_HIDE__'); return; }
+                                clearTimeout(tipTimer);
+                                var x = e.clientX, y = e.clientY;
+                                tipTimer = setTimeout(function() {
+                                    console.log('__HC_TIP__' + JSON.stringify({ t: tip, x: x, y: y }));
+                                }, 320);
+                            }, true);
+                            document.addEventListener('mouseout', function() {
+                                clearTimeout(tipTimer);
+                                console.log('__HC_TIP_HIDE__');
+                            }, true);
+                            document.addEventListener('mousedown', function() {
+                                clearTimeout(tipTimer);
+                                console.log('__HC_TIP_HIDE__');
+                            }, true);
+                            document.addEventListener('scroll', function() {
+                                clearTimeout(tipTimer);
+                                console.log('__HC_TIP_HIDE__');
+                            }, true);
+                        })();`)
+                    }
+                }
                 if (loadRequest.status === WebEngineView.LoadSucceededStatus && dest.indexOf(win.searxBase) === 0) {
                     const tv = win._views[id]
                     if (tv) {
@@ -4546,6 +4584,39 @@ Item {
                                                 }
                                             }
                                         }
+                                        // Themed hover tooltip for web tabs (replaces Chromium's unthemed native tooltip).
+                                        Rectangle {
+                                            id: webHoverTip
+                                            parent: webViewContainer
+                                            z: 260
+                                            visible: tipText !== "" && win.tab === "websearch" && !webSelectPopup.visible
+                                            property string tipText: ""
+                                            property real tipX: 0
+                                            property real tipY: 0
+                                            x: Math.max(6, Math.min(webViewContainer.width - width - 6, tipX + 10))
+                                            y: {
+                                                var py = tipY + 18
+                                                if (py + height > webViewContainer.height - 6) py = Math.max(6, tipY - height - 10)
+                                                return py
+                                            }
+                                            width: Math.min(340, webHoverTipLbl.implicitWidth + 18)
+                                            height: webHoverTipLbl.implicitHeight + 10
+                                            radius: 8
+                                            color: Theme.cOnSecondary
+                                            border.width: 1
+                                            border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.25)
+                                            Text {
+                                                id: webHoverTipLbl
+                                                anchors { fill: parent; margins: 5; leftMargin: 9; rightMargin: 9 }
+                                                text: webHoverTip.tipText
+                                                color: Theme.cPrimary
+                                                font.family: Config.labelFont
+                                                font.pixelSize: 11
+                                                wrapMode: Text.WordWrap
+                                                maximumLineCount: 3
+                                                elide: Text.ElideRight
+                                            }
+                                        }
                                         Component {
                                             id: tabViewProto
                                             WebEngineView {
@@ -4617,9 +4688,23 @@ Item {
                                                         return
                                                     }
                                                     if (message.indexOf("__HC_SELECT__") === 0) {
+                                                        webHoverTip.tipText = ""
                                                         try {
                                                             const selData = JSON.parse(message.slice(13))
                                                             webSelectPopup.showSelect(tabView, selData)
+                                                        } catch (_) {}
+                                                        return
+                                                    }
+                                                    if (message === "__HC_TIP_HIDE__") {
+                                                        webHoverTip.tipText = ""
+                                                        return
+                                                    }
+                                                    if (message.indexOf("__HC_TIP__") === 0) {
+                                                        try {
+                                                            const td = JSON.parse(message.slice(10))
+                                                            webHoverTip.tipX = Number(td.x || 0)
+                                                            webHoverTip.tipY = Number(td.y || 0)
+                                                            webHoverTip.tipText = String(td.t || "")
                                                         } catch (_) {}
                                                         return
                                                     }

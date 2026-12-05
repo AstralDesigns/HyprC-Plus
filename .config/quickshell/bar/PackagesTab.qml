@@ -11,9 +11,12 @@ import Quickshell.Io
 //    • native  (pacman repos, incl. chaotic-aur)
 //    • aur     (paru / yay, search only)
 //    • flatpak (Flathub)
-//  The tab only lists, searches and multi-selects. Every install / uninstall /
-//  update is delegated to a pkexec-driven floating-installer kitty window (the
-//  same model as the updater), so no root password is ever handled here.
+//  The tab only lists, searches and multi-selects. Install / uninstall / update run
+//  inline: scripts/pkg-priv-run.sh puts scripts/pkg-action.sh on a PTY holding one
+//  sudo ticket, so the password collected here authenticates the whole transaction
+//  (no second prompt, no pkexec dialog, no review screen) and the live output
+//  streams into the log overlay below. The password goes to the child through its
+//  environment only - never written to the terminal, which would echo it back.
 //
 //  Reads `query` (bound to the launcher's shared search field). Data comes from
 //  scripts/pkg-query.sh (JSON); actions go through scripts/pkg-action.sh.
@@ -165,31 +168,107 @@ Item {
     }
 
     // Build the argv group list (native:a,b aur:c flatpak:d) for pkg-action.sh.
+    // Not shell-quoted: it is handed over as argv.
     function buildGroups(recs) {
         const g = { native: [], aur: [], flatpak: [] }
         for (const r of recs) if (g[r.source]) g[r.source].push(r.name)
         const parts = []
-        if (g.native.length)  parts.push("'native:" + g.native.join(",") + "'")
-        if (g.aur.length)     parts.push("'aur:" + g.aur.join(",") + "'")
-        if (g.flatpak.length) parts.push("'flatpak:" + g.flatpak.join(",") + "'")
+        if (g.native.length)  parts.push("native:" + g.native.join(","))
+        if (g.aur.length)     parts.push("aur:" + g.aur.join(","))
+        if (g.flatpak.length) parts.push("flatpak:" + g.flatpak.join(","))
         return parts
     }
 
-    // Launch the privileged transaction in a floating-installer kitty.
+    // Transaction overlay state. Authenticated once, through pkg-priv-run.sh, which
+    // holds a PTY + sudo ticket for the whole run; the output streams inline. Nothing
+    // is ever asked back: --noconfirm plus paru --skipreview suppress the prompts, and
+    // flatpak is driven non-interactively and needs no authorisation, so there is
+    // deliberately no answer field here.
+    property bool   txAuthOpen: false
+    property bool   txLogOpen: false
+    property string txTitle: ""
+    property string txVerb: ""
+    property var    txParts: []
+    property bool   txNeedsSudo: false
+    property string txAuthError: ""
+    property var    txLogLines: []
+    property int    txExitCode: -1
+
+    // The stream is a log, not a terminal, so escape sequences must never survive as
+    // text. Two families were leaking:
+    //  - CSI with private parameters (\x1b[?25l cursor on/off), which the old
+    //    [0-9;]*[a-zA-Z] pattern could not match, so "[?25l" printed as literal text;
+    //  - the UAPI.15 "OSC 3008" context markers systemd prints for real terminals:
+    //    pam_systemd emits \x1b]3008;start=…;user=…;hostname=…;machineid=…;bootid=…;
+    //    comm=sudo;targetuser=root;type=session around every elevated command, and
+    //    /etc/profile.d/80-systemd-osc-context.sh (a systemd 262 symlink) emits the
+    //    type=shell / type=command ones around every prompt. They wrap whole lines.
+    // Now that the transaction runs on a PTY they are unavoidable at the source (the
+    // integration checks $TERM, not who is reading), so scrubbing here is the right
+    // layer: we render text, not terminal semantics.
+    // Unterminated strings are dropped as well, since SplitParser can cut a sequence
+    // at a newline. Tabs and CR stay: tabs are pacman's column layout, CR is collapsed
+    // per line in _appendLog.
+    function _stripAnsi(s) {
+        return String(s || "")
+            .replace(/\x1b[\x40-\x5a\x5c-\x5f][^\x07\x1b]*(\x07|\x1b\\)?/g, "")  // OSC/DCS/APC/PM/SOS
+            .replace(/\x1b\[[0-9;?]*[\x20-\x2f]*[@-\x7e]/g, "")                  // CSI, incl. ?25l
+            .replace(/\x1b[@-\x7e]?/g, "")                                        // leftover ESC pairs
+            .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "")                     // other control bytes
+    }
+
+    // A PTY terminates lines with \r\n and redraws progress with a bare \r. Inside one
+    // \n-delimited chunk the last \r segment is what a terminal would be showing, so
+    // collapse to it rather than logging a line per progress tick.
+    function _appendLog(line) {
+        const seg = String(line || "").replace(/\r$/, "").split("\r")
+        const clean = _stripAnsi(seg[seg.length - 1]).replace(/\s+$/, "")
+        if (clean === "") return
+        const next = txLogLines.concat([clean])
+        txLogLines = next.length > 350 ? next.slice(next.length - 350) : next
+        Qt.callLater(function() {
+            if (txLogList.count > 0) txLogList.positionViewAtEnd()
+        })
+    }
+
+    // One spawn, one authentication. pkg-priv-run.sh allocates the PTY, opens the
+    // ticket from HC_SUDO_PW, drops the password from the environment and runs the
+    // transaction with --noconfirm / --skipreview. argv, not a shell string, so a
+    // package name can never be re-interpreted by a second shell, and the password is
+    // never typed into the terminal (a PTY echoes input straight back into the log).
+    function _startTx(password) {
+        txAuthOpen = false
+        txAuthError = ""
+        txLogOpen = true
+        txLogLines = []
+        txExitCode = -1
+        busy = true
+        dispatchProc.environment = password ? ({ HC_SUDO_PW: password }) : ({})
+        dispatchProc.command = ["bash", Config.barDir + "/scripts/pkg-priv-run.sh", txVerb]
+                               .concat(txParts)
+        dispatchProc.running = false
+        dispatchProc.running = true
+    }
+
     function dispatch(verb, recs) {
         if (busy || recs.length === 0) return
         const parts = buildGroups(recs)
         if (parts.length === 0) return
         const title = verb.charAt(0).toUpperCase() + verb.slice(1)
-        dispatchProc._title = "   " + title
-        dispatchProc._cmd = "'" + Config.barDir + "/scripts/pkg-action.sh' "
-                            + verb + " " + parts.join(" ")
-                            + "; echo; read -rn1 -p 'Done — press a key to close'"
-        busy = true
+        txVerb = verb
+        txParts = parts
+        txTitle = title
+        txNeedsSudo = parts.some(p => p.indexOf("native:") !== -1 || p.indexOf("aur:") !== -1)
         clearSelection()
         ctxMenu = ({ open: false, x: 0, y: 0, rec: null })
-        dispatchProc.running = false
-        dispatchProc.running = true
+        if (txNeedsSudo) {
+            txAuthError = ""
+            txPwInput.text = ""
+            txAuthOpen = true
+            Qt.callLater(function() { txPwInput.forceActiveFocus() })
+        } else {
+            _startTx("")
+        }
     }
 
     // ── Remote search process (native repo + AUR + Flathub) ──────────────────
@@ -244,16 +323,38 @@ Item {
         }
     }
 
-    // ── Transaction process (visible elevated terminal) ──────────────────────
+    // ── Transaction process (streamed inline in launcher) ──────────────────
     Process {
         id: dispatchProc
-        property string _cmd: ""
-        property string _title: "Install"
-        command: ["kitty", "--class", "floating-installer", "--title", _title,
-                  "-e", "bash", "-ic", _cmd]
-        onExited: {
+        command: ["true"]
+        // Nothing writes here any more - the prompts this existed for are suppressed at
+        // the source. Left enabled because that is the configuration that was verified,
+        // and it is not load-bearing either way: `script -c` runs its child to
+        // completion even when its own stdin is already at EOF.
+        stdinEnabled: true
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: function(line) { tabRoot._appendLog(line) }
+        }
+        stderr: SplitParser {
+            splitMarker: "\n"
+            onRead: function(line) { tabRoot._appendLog(line) }
+        }
+        onExited: function(exitCode) {
             running = false
             tabRoot.busy = false
+            tabRoot.txExitCode = exitCode
+            // 126 from pkg-priv-run.sh = it stopped before touching anything (missing
+            // or wrong password, or the ticket could not be shared). Send the user back
+            // to the prompt instead of reporting a generic failure.
+            if (exitCode === 126 && tabRoot.txNeedsSudo) {
+                tabRoot.txLogOpen = false
+                tabRoot.txAuthError = "Not authenticated — nothing was changed. Try again."
+                tabRoot.txAuthOpen = true
+                txPwInput.text = ""
+                Qt.callLater(function() { txPwInput.forceActiveFocus() })
+                return
+            }
             PackagesIndex.rescan()   // refresh + persist the installed index
             tabRoot.refresh(true)    // re-run the active remote search after a tx
         }
@@ -639,6 +740,186 @@ Item {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: tabRoot.dispatch(modelData.verb, [tabRoot.ctxMenu.rec])
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Inline sudo password prompt ─────────────────────────────────────────
+    Rectangle {
+        anchors.fill: parent
+        visible: tabRoot.txAuthOpen
+        color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g, Theme.cScrim.b, 0.55)
+        radius: 12        // follow the launcher's own rounded corners, no square block
+        z: 40
+        MouseArea { anchors.fill: parent }
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(340, parent.width - 32)
+            height: authCol.implicitHeight + 28
+            radius: 14
+            color: Theme.cOnSecondary
+            border.width: 1
+            border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.28)
+            Column {
+                id: authCol
+                anchors { fill: parent; margins: 14 }
+                spacing: 10
+                Text {
+                    text: "Authenticate " + tabRoot.txTitle
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    color: Theme.cPrimary
+                }
+                Text {
+                    width: parent.width
+                    text: "Enter your sudo password to run pacman / paru inline."
+                    font.pixelSize: 11
+                    color: Theme.cOnSurf
+                    opacity: 0.78
+                    wrapMode: Text.WordWrap
+                }
+                Text {
+                    visible: tabRoot.txAuthError !== ""
+                    width: parent.width
+                    text: tabRoot.txAuthError
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                    color: Theme.cErr
+                    wrapMode: Text.WordWrap
+                }
+                Rectangle {
+                    width: parent.width
+                    height: 34
+                    radius: 8
+                    color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g, Theme.cScrim.b, 0.35)
+                    border.width: 1
+                    border.color: txPwInput.activeFocus
+                                  ? Theme.cPrimary
+                                  : Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.25)
+                    TextInput {
+                        id: txPwInput
+                        anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
+                        verticalAlignment: TextInput.AlignVCenter
+                        echoMode: TextInput.Password
+                        color: Theme.cPrimary
+                        font.pixelSize: 12
+                        onAccepted: tabRoot._startTx(text)
+                    }
+                }
+                Row {
+                    anchors.right: parent.right
+                    spacing: 8
+                    Rectangle {
+                        width: 74; height: 28; radius: 8
+                        color: authCancelMa.containsMouse
+                               ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.12)
+                               : "transparent"
+                        border.width: 1
+                        border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.25)
+                        Text { anchors.centerIn: parent; text: "Cancel"; font.pixelSize: 11; color: Theme.cPrimary }
+                        MouseArea {
+                            id: authCancelMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: { tabRoot.txAuthOpen = false; txPwInput.text = "" }
+                        }
+                    }
+                    Rectangle {
+                        width: 110; height: 28; radius: 8
+                        color: Theme.cPrimary
+                        Text { anchors.centerIn: parent; text: "Authenticate"; font.pixelSize: 11; font.weight: Font.DemiBold; color: Theme.cOnPrimary }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: tabRoot._startTx(txPwInput.text)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Inline streaming transaction log ────────────────────────────────────
+    Rectangle {
+        anchors.fill: parent
+        visible: tabRoot.txLogOpen
+        color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g, Theme.cScrim.b, 0.55)
+        radius: 12        // matches the auth backdrop; set to 0 for a plain full-bleed scrim
+        z: 41
+        MouseArea { anchors.fill: parent }
+        Rectangle {
+            anchors { fill: parent; margins: 14 }
+            radius: 14
+            color: Theme.cOnSecondary
+            border.width: 1
+            border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.28)
+            Column {
+                anchors { fill: parent; margins: 12 }
+                spacing: 8
+                Row {
+                    width: parent.width
+                    height: 28
+                    Text {
+                        width: parent.width - txActionBtn.width
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: tabRoot.busy
+                              ? (tabRoot.txTitle + " — running…")
+                              : (tabRoot.txExitCode === 0 ? tabRoot.txTitle + " — complete" : tabRoot.txTitle + " — finished (exit " + tabRoot.txExitCode + ")")
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        color: tabRoot.busy ? Theme.cPrimary : (tabRoot.txExitCode === 0 ? Theme.cPrimary : Theme.cErr)
+                        elide: Text.ElideRight
+                    }
+                    Rectangle {
+                        id: txActionBtn
+                        width: 70; height: 26; radius: 8
+                        color: txCloseMa.containsMouse
+                               ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.14)
+                               : Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.08)
+                        border.width: 1
+                        border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.25)
+                        Text {
+                            anchors.centerIn: parent
+                            text: tabRoot.busy ? "Abort" : "Close"
+                            font.pixelSize: 11
+                            color: Theme.cPrimary
+                        }
+                        MouseArea {
+                            id: txCloseMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (tabRoot.busy) dispatchProc.running = false
+                                else tabRoot.txLogOpen = false
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    width: parent.width
+                    height: parent.height - 36
+                    radius: 10
+                    color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g, Theme.cScrim.b, 0.4)
+                    clip: true
+                    ListView {
+                        id: txLogList
+                        anchors { fill: parent; margins: 8 }
+                        model: tabRoot.txLogLines
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        delegate: Text {
+                            required property string modelData
+                            width: txLogList.width
+                            text: modelData
+                            font.family: Config.labelFont
+                            font.pixelSize: 11
+                            color: Theme.cOnSurf
+                            wrapMode: Text.WrapAnywhere
+                        }
                     }
                 }
             }

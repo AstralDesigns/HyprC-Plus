@@ -390,11 +390,17 @@ if [ "$1" == "run" ]; then
   # the runtime isn't installed). requirements.txt has no version pins, so
   # --upgrade safely moves the runtime deps to their latest releases only when
   # an update exists; unrelated/transitive packages are left untouched.
-  agent_pip="$HOME/.hyprcandy/GJS/hyprcandydock/Agents/local_runtime/.venv/bin/python3"
+  agent_venv="$HOME/.hyprcandy/GJS/hyprcandydock/Agents/local_runtime/.venv"
+  agent_py="$agent_venv/bin/python3"
   agent_reqs="$HOME/.hyprcandy/GJS/hyprcandydock/Agents/requirements.txt"
-  if [ -x "$agent_pip" ]; then
-      "$agent_pip" -m pip install --upgrade pip
-      [ -f "$agent_reqs" ] && "$agent_pip" -m pip install --upgrade -r "$agent_reqs"
+  if [ -x "$agent_py" ] && [ -f "$agent_reqs" ]; then
+      print_status "Updating HyprCandy agent runtime Python dependencies..."
+      if command -v uv >/dev/null 2>&1; then
+          uv pip install --python "$agent_py" --upgrade -r "$agent_reqs" || print_warning "uv agent runtime update failed (continuing)"
+      elif "$agent_py" -m pip --version >/dev/null 2>&1; then
+          "$agent_py" -m pip install --upgrade pip
+          "$agent_py" -m pip install --upgrade -r "$agent_reqs"
+      fi
   fi
 
   if command -v checkrebuild >/dev/null; then

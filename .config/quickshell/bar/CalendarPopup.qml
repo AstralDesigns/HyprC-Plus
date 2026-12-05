@@ -38,14 +38,30 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer:     WlrLayer.Top
     WlrLayershell.namespace: "quickshell"
-    WlrLayershell.keyboardFocus: calWin._formOpen ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    // A layer-shell surface only receives keystrokes while the compositor grants it
+    // keyboard focus, so this has to cover the country-code field too: that field lives
+    // in the compact row which is visible only while the event form is closed, i.e.
+    // exactly when the surface used to refuse the keyboard - clicks landed, keys never
+    // did. _ccFocused is set by the click itself because a surface without keyboard
+    // focus may also never report activeFocus, which would make this a dead lock.
+    property bool _ccFocused: false
+    WlrLayershell.keyboardFocus: (calWin._formOpen || calWin._ccFocused || countryField.focused)
+                                 ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     color: "transparent"
 
     // ── Deferred-destroy animation pattern ──────────────────────────────
     property bool _stateVisible: CalendarPopupState.visible
     Timer { id: _calExitDelay; interval: 220; repeat: false }
     visible: _stateVisible || _calExitDelay.running
-    on_StateVisibleChanged: { if (!_stateVisible) _calExitDelay.restart() }
+    on_StateVisibleChanged: {
+        // Release the field and the exclusive keyboard grab on close, so a hidden popup
+        // can never keep the keyboard away from the rest of the desktop.
+        if (!_stateVisible) {
+            calWin._ccFocused = false
+            countryField.focused = false
+            _calExitDelay.restart()
+        }
+    }
 
     // ── Dismiss on focus change ───────────────────────────────────────────
     Connections {
@@ -204,6 +220,9 @@ PanelWindow {
         id: fld
         property alias text: ti.text
         property alias placeholder: ph.text
+        // Readable/writable from outside: the surface's keyboard-focus binding needs to
+        // know when this field holds focus, and the popup has to be able to clear it.
+        property alias focused: ti.activeFocus
         signal edited()
         function requestFocus() { ti.forceActiveFocus() }
         implicitHeight: 28
@@ -747,6 +766,14 @@ PanelWindow {
                         id: countryField
                         Layout.preferredWidth: 52
                         placeholder: "CC"
+                        // Ask for the keyboard before focusing: the surface is not in
+                        // form mode here, so without this the field takes the click and
+                        // the keystrokes go nowhere.
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.IBeamCursor
+                            onClicked: { calWin._ccFocused = true; countryField.requestFocus() }
+                        }
                         onEdited: {
                             const cc = countryField.text.trim().toUpperCase()
                             if (/^[A-Z]{2}$/.test(cc)) { EventsState.setCountry(cc); countryField.text = "" }

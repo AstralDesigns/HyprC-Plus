@@ -1,13 +1,35 @@
 import React from 'react';
-import { Sliders, RotateCcw, Check, Globe } from 'lucide-react';
+import { Sliders, RotateCcw, Check, Globe, ChevronDown } from 'lucide-react';
 import { useStore, setStore } from '../store';
 import { bridge } from '../bridge';
 import { DottedIntervalSlider, SliderTick } from './DottedIntervalSlider';
 
-export const AISettingsPanel: React.FC<{ tab: 'ollama' | 'openrouter' }> = ({ tab }) => {
+const NERD_MONO_FONTS = [
+  'FantasqueSansM Nerd Font Mono',
+  'JetBrainsMono Nerd Font Mono',
+  'CaskaydiaCove Nerd Font Mono',
+  'FiraCode Nerd Font Mono',
+  'MesloLGS Nerd Font Mono',
+];
+
+export const AISettingsPanel: React.FC<{ tab: 'ollama' | 'openrouter' | 'workspace' }> = ({ tab }) => {
   const [store] = useStore();
   const [hostStatus, setHostStatus] = React.useState<string | null>(null);
   const [testingHost, setTestingHost] = React.useState(false);
+  const [fontMenuOpen, setFontMenuOpen] = React.useState(false);
+  const [hoveredFont, setHoveredFont] = React.useState<string | null>(null);
+  const fontMenuRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (!fontMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (fontMenuRef.current && !fontMenuRef.current.contains(e.target as Node)) {
+        setFontMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [fontMenuOpen]);
 
   const aiSettings = store.aiSettings;
 
@@ -36,7 +58,12 @@ export const AISettingsPanel: React.FC<{ tab: 'ollama' | 'openrouter' }> = ({ ta
   };
 
   const resetDefaults = () => {
-    if (tab === 'openrouter') {
+    if (tab === 'workspace') {
+      setStore({
+        editorFontFamily: 'FantasqueSansM Nerd Font Mono',
+        editorFontSize: 13,
+      });
+    } else if (tab === 'openrouter') {
       updateOpenRouter({
         temperature: 0.2,
         reasoningEffort: 'high',
@@ -145,26 +172,28 @@ export const AISettingsPanel: React.FC<{ tab: 'ollama' | 'openrouter' }> = ({ ta
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-        <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <Sliders size={14} color="var(--matugen-primary, #a0c9dc)" />
-          <span>{tab === 'openrouter' ? 'OpenRouter Cloud Parameters' : 'Ollama Local Engine Parameters'}</span>
+      {tab !== 'workspace' && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+          <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Sliders size={14} color="var(--matugen-primary, #a0c9dc)" />
+            <span>{tab === 'openrouter' ? 'OpenRouter Cloud Parameters' : 'Ollama Local Engine Parameters'}</span>
+          </div>
+          <button
+            type="button"
+            onClick={resetDefaults}
+            style={{
+              background: 'none', border: '1px solid var(--border-subtle)', borderRadius: '4px',
+              color: 'var(--text-muted)', fontSize: '11px', padding: '3px 8px', cursor: 'pointer',
+              display: 'inline-flex', alignItems: 'center', gap: '4px',
+            }}
+            title="Restore recommended defaults"
+          >
+            <RotateCcw size={10} /> Reset Defaults
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={resetDefaults}
-          style={{
-            background: 'none', border: '1px solid var(--border-subtle)', borderRadius: '4px',
-            color: 'var(--text-muted)', fontSize: '11px', padding: '3px 8px', cursor: 'pointer',
-            display: 'inline-flex', alignItems: 'center', gap: '4px',
-          }}
-          title="Restore recommended defaults"
-        >
-          <RotateCcw size={10} /> Reset Defaults
-        </button>
-      </div>
+      )}
 
-      {tab === 'openrouter' ? (
+      {tab === 'openrouter' && (
         <>
           {/* Reasoning tokens slider */}
           <DottedIntervalSlider
@@ -238,7 +267,9 @@ export const AISettingsPanel: React.FC<{ tab: 'ollama' | 'openrouter' }> = ({ ta
             formatDisplay={(v) => `${v.toFixed(2)}`}
           />
         </>
-      ) : (
+      )}
+
+      {tab === 'ollama' && (
         <>
           {/* Ollama Host URL */}
           <div className="dotted-slider-card">
@@ -321,6 +352,157 @@ export const AISettingsPanel: React.FC<{ tab: 'ollama' | 'openrouter' }> = ({ ta
             onChange={(val) => updateOllama({ topP: val })}
             ticks={olTopPTicks}
             formatDisplay={(v) => `${v.toFixed(2)}`}
+          />
+        </>
+      )}
+
+      {tab === 'workspace' && (
+        <>
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingBottom: '8px',
+            borderBottom: '1px solid var(--border-subtle)',
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Sliders size={14} color="var(--matugen-primary, #a0c9dc)" />
+              <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                Workspace & Editor Settings
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={resetDefaults}
+              style={{
+                display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 8px',
+                background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-subtle)',
+                borderRadius: '6px', color: 'var(--text-muted)', fontSize: '11px', cursor: 'pointer',
+              }}
+              title="Reset Workspace font settings to defaults"
+            >
+              <RotateCcw size={11} /> Reset Defaults
+            </button>
+          </div>
+
+          <div style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            padding: '12px 14px',
+            background: 'rgba(0,0,0,0.2)',
+            border: '1px solid var(--border-subtle)',
+            borderRadius: 'var(--radius-md)',
+          }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                Workspace & Editor Font
+              </div>
+              <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                Nerd Mono fonts ensure icon and glyph resolution in Monaco and the UI.
+              </div>
+            </div>
+
+            <div ref={fontMenuRef} style={{ position: 'relative', flexShrink: 0 }}>
+              <button
+                type="button"
+                onClick={() => setFontMenuOpen((v) => !v)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '6px 10px',
+                  background: 'var(--matugen-on-secondary, #1d343c)',
+                  border: '1px solid color-mix(in srgb, var(--matugen-primary, #a0c9dc) 28%, transparent)',
+                  borderRadius: 'var(--radius-sm)',
+                  color: 'var(--matugen-primary, #a0c9dc)',
+                  fontSize: '11.5px',
+                  fontFamily: 'var(--font-mono)',
+                  cursor: 'pointer',
+                }}
+              >
+                <span>{store.editorFontFamily || 'FantasqueSansM Nerd Font Mono'}</span>
+                <ChevronDown size={12} />
+              </button>
+
+              {fontMenuOpen && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 4px)',
+                    right: 0,
+                    minWidth: '240px',
+                    padding: '4px',
+                    background: 'var(--matugen-on-secondary, #1d343c)',
+                    border: '1px solid color-mix(in srgb, var(--matugen-primary, #a0c9dc) 28%, transparent)',
+                    borderRadius: '10px',
+                    boxShadow: '0 10px 28px rgba(0,0,0,0.55)',
+                    zIndex: 60,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '2px',
+                  }}
+                >
+                  {NERD_MONO_FONTS.map((f) => {
+                    const isSelected = (store.editorFontFamily || 'FantasqueSansM Nerd Font Mono') === f;
+                    const isHovered = hoveredFont === f;
+                    return (
+                      <button
+                        key={f}
+                        type="button"
+                        onMouseEnter={() => setHoveredFont(f)}
+                        onMouseLeave={() => setHoveredFont(null)}
+                        onClick={() => {
+                          setStore({ editorFontFamily: f });
+                          setFontMenuOpen(false);
+                        }}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          width: '100%',
+                          padding: '7px 10px',
+                          border: 'none',
+                          borderRadius: '6px',
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                          fontSize: '11.5px',
+                          fontFamily: `'${f}', monospace`,
+                          color: isSelected
+                            ? 'var(--matugen-surface-tint, #a0c9dc)'
+                            : 'var(--matugen-primary, #a0c9dc)',
+                          background: isHovered || isSelected
+                            ? 'color-mix(in srgb, var(--matugen-primary, #a0c9dc) 10%, transparent)'
+                            : 'transparent',
+                        }}
+                      >
+                        <span>{f}</span>
+                        {isSelected && <Check size={12} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <DottedIntervalSlider
+            label="Editor Font Size"
+            description="Font size (px) for the Monaco code editor and diff viewer."
+            value={store.editorFontSize || 13}
+            onChange={(val) => setStore({ editorFontSize: Math.round(val) })}
+            ticks={[
+              { value: 11, label: '11px' },
+              { value: 12, label: '12px' },
+              { value: 13, label: '13px', isRecommended: true },
+              { value: 14, label: '14px' },
+              { value: 16, label: '16px' },
+              { value: 18, label: '18px' },
+              { value: 20, label: '20px' },
+            ]}
+            formatDisplay={(v) => `${Math.round(v)} px`}
           />
         </>
       )}

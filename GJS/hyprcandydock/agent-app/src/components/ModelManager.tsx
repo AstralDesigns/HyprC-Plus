@@ -4,7 +4,7 @@ import {
   Eye, EyeOff, ExternalLink, Key, Loader,
   RefreshCw, X, Search, Sliders, Settings,
 } from 'lucide-react';
-import { useStore, setStore } from '../store';
+import { useStore, setStore, getTrialRemainingMs, hasAgentsAccess } from '../store';
 import { bridge } from '../bridge';
 import { AISettingsPanel } from './AISettingsPanel';
 import { OllamaModelView } from './OllamaModelView';
@@ -758,7 +758,7 @@ const CloudTab: FC = () => {
   // Gumroad license was activated or revoked.
   const lastScrolledQueryRef = useRef<Record<string, string>>({});
   useEffect(() => {
-    if (!store.byokLicenseKey) return;
+    if (!hasAgentsAccess(store)) return;
     const q = (searchQuery[selectedProviderId] || '').trim().toLowerCase();
     if (!q || q === (lastScrolledQueryRef.current[selectedProviderId] || '')) return;
     lastScrolledQueryRef.current[selectedProviderId] = q;
@@ -768,10 +768,15 @@ const CloudTab: FC = () => {
       m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q) || (m.desc && m.desc.toLowerCase().includes(q)));
     const el = first ? cardRefs.current[first.id] : null;
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [store.byokLicenseKey, selectedProviderId, searchQuery[selectedProviderId]]);
+  }, [store.byokLicenseKey, store.trialStartedAt, selectedProviderId, searchQuery[selectedProviderId]]);
 
-  // ── Agents gate — no Gumroad license ──────────────────────────────────────
-  if (!store.byokLicenseKey) {
+  const trialRemainingMs = getTrialRemainingMs(store);
+  const trialDays = Math.floor(trialRemainingMs / (24 * 60 * 60 * 1000));
+  const trialHours = Math.floor((trialRemainingMs % (24 * 60 * 60 * 1000)) / (60 * 60 * 1000));
+  const unlocked = hasAgentsAccess(store);
+
+  // ── Agents gate — trial expired & no Gumroad license ──────────────────────
+  if (!unlocked) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
         <div style={{
@@ -785,14 +790,14 @@ const CloudTab: FC = () => {
             Agents membership
           </div>
           <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-            The agentic chat panel — multi-step tasks, tool use and repo edits — needs the HyprCandy Workspace membership. Bring your own OpenRouter / Groq keys; model calls go <strong>straight from your machine to your provider</strong>, never through our servers.
+            Your 2-week free trial has ended. The agentic chat panel (local <strong>Ollama</strong> and <strong>OpenRouter</strong> BYOK) needs the HyprCandy Workspace membership. Model calls go <strong>straight from your machine</strong> — we never host or mark up your tokens.
           </div>
           <div style={{ marginTop: '10px', fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.6 }}>
-            Not ready to join? Inline code completions are free to set up right now on the <strong>Completions</strong> tab — no license required.
+            Inline code completions remain free on the <strong>Completions</strong> tab — no license required.
           </div>
           <div style={{ marginTop: '12px', display: 'flex', gap: '8px', alignItems: 'center' }}>
-            <span style={{ fontSize: '20px', fontWeight: 800, color: 'var(--text-primary)' }}>$5</span>
-            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>/month · 1-week free trial · cancel anytime</span>
+            <span style={{ fontSize: '20px', fontWeight: 800, color: 'var(--text-primary)' }}>$2</span>
+            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>/month · UI-only · cancel anytime</span>
           </div>
         </div>
 
@@ -880,24 +885,44 @@ const CloudTab: FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-      {/* Licensed strip — agents membership active */}
+      {/* Licensed or 2-week trial strip */}
       <div style={{
         display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px',
         background: `color-mix(in srgb, ${PRIMARY} 12%, transparent)`,
         border: `1px solid color-mix(in srgb, ${PRIMARY} 35%, transparent)`,
         borderRadius: 'var(--radius-sm)',
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-          <Check size={13} color={PRIMARY} />
-          <span style={{ fontSize: '11.5px', fontWeight: 600, color: PRIMARY }}>Agents unlocked</span>
-          <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{store.byokLicenseKey?.slice(0, 8)}…</span>
-        </div>
-        <button
-          onClick={() => setStore({ byokLicenseKey: '', byokLicenseInstanceId: '', byokProvider: null, byokKeys: {}, byokModel: '', inferenceMode: 'byok' })}
-          style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '10px', display: 'flex', alignItems: 'center', gap: '3px' }}
-        >
-          <X size={11} /> Revoke license
-        </button>
+        {store.byokLicenseKey ? (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+              <Check size={13} color={PRIMARY} />
+              <span style={{ fontSize: '11.5px', fontWeight: 600, color: PRIMARY }}>Agents unlocked</span>
+              <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{store.byokLicenseKey?.slice(0, 8)}…</span>
+            </div>
+            <button
+              onClick={() => setStore({ byokLicenseKey: '', byokLicenseInstanceId: '', byokProvider: null, byokKeys: {}, byokModel: '', inferenceMode: 'byok' })}
+              style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '10px', display: 'flex', alignItems: 'center', gap: '3px' }}
+            >
+              <X size={11} /> Revoke license
+            </button>
+          </>
+        ) : (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+              <Check size={13} color={PRIMARY} />
+              <span style={{ fontSize: '11.5px', fontWeight: 600, color: PRIMARY }}>
+                2-week trial: {trialDays}d {trialHours}h left
+              </span>
+              <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>· $2/mo after</span>
+            </div>
+            <button
+              onClick={() => bridge.openExternalUrl(GUMROAD_CHECKOUT_URL)}
+              style={{ background: 'transparent', border: 'none', color: PRIMARY, cursor: 'pointer', fontSize: '10.5px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}
+            >
+              Subscribe <ExternalLink size={10} />
+            </button>
+          </>
+        )}
       </div>
 
       {/* ── Scrollable Material-You Rounded Pill Tab-Bar ───────────────────── */}
@@ -1825,7 +1850,7 @@ const CompletionsTab: FC = () => {
 export const ModelManager: FC = () => {
   const [store] = useStore();
   const [showSettings, setShowSettings] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'ollama' | 'openrouter'>('openrouter');
+  const [settingsTab, setSettingsTab] = useState<'ollama' | 'openrouter' | 'workspace'>('openrouter');
 
   // Sub-tab is store-controlled so other surfaces (the chat gate) can open the
   // popup directly on the Agents tab. Defaults to Completions; transient (not
@@ -1966,6 +1991,19 @@ export const ModelManager: FC = () => {
                 }}
               >
                 Cloud Settings (OpenRouter)
+              </button>
+              <button
+                type="button"
+                onClick={() => setSettingsTab('workspace')}
+                style={{
+                  flex: 1, padding: '7px 0', borderRadius: '9999px', border: 'none', cursor: 'pointer',
+                  background: settingsTab === 'workspace' ? PRIMARY : 'transparent',
+                  color: settingsTab === 'workspace' ? ON_PRIMARY : PRIMARY,
+                  fontSize: '12px', fontWeight: 700,
+                  transition: 'all .18s ease',
+                }}
+              >
+                Workspace
               </button>
             </div>
           ) : (
