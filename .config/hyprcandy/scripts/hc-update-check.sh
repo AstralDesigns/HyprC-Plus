@@ -124,20 +124,26 @@ fi
 # watchdog, and sysChecking/hcChecking gate every button in the popup meanwhile.
 export GIT_TERMINAL_PROMPT=0 LC_ALL=C
 TMO="${HC_PULL_TIMEOUT:-120}"
-old_head=$(git -C "$HC_STORE" rev-parse HEAD 2>/dev/null)
-pull_out=$(timeout "$TMO" git -C "$HC_STORE" pull --ff-only 2>&1); pull_exit=$?
-new_head=$(git -C "$HC_STORE" rev-parse HEAD 2>/dev/null)
+GIT="git -C $HC_STORE -c safe.directory=$HC_STORE"
+old_head=$($GIT rev-parse HEAD 2>/dev/null)
+pull_out=$(timeout "$TMO" $GIT pull --ff-only 2>&1); pull_exit=$?
+new_head=$($GIT rev-parse HEAD 2>/dev/null)
 
 changed=0
 if [ -n "$old_head" ] && [ -n "$new_head" ] && [ "$old_head" != "$new_head" ]; then
     changed=1
 elif [ $pull_exit -ne 0 ] || [ -z "$new_head" ]; then
-    # Diverged history, an upstream force-push, a stale index.lock, an
-    # unreachable host: ask the remote rather than reporting "up to date" or
-    # hiding a pending update.
-    if timeout "$TMO" git -C "$HC_STORE" fetch --quiet 2>/dev/null; then
-        remote_head=$(git -C "$HC_STORE" rev-parse '@{u}' 2>/dev/null)
-        [ -n "$remote_head" ] && [ "$remote_head" != "$new_head" ] && changed=1
+    # Diverged history, dirty tree from skel sync, or upstream force-push:
+    # ~/.HCUpdates is a read-only mirror store, so fetch and hard-reset to
+    # upstream rather than failing future pulls.
+    if timeout "$TMO" $GIT fetch --quiet origin 2>/dev/null; then
+        remote_head=$($GIT rev-parse '@{u}' 2>/dev/null || $GIT rev-parse origin/main 2>/dev/null)
+        if [ -n "$remote_head" ]; then
+            $GIT reset --hard "$remote_head" >/dev/null 2>&1 || true
+            $GIT clean -fd >/dev/null 2>&1 || true
+            new_head=$($GIT rev-parse HEAD 2>/dev/null)
+            [ -n "$new_head" ] && [ "$old_head" != "$new_head" ] && changed=1
+        fi
     elif [ "$pending_before" -eq 1 ]; then
         # Network/remote failure is not evidence that the home tree is synced.
         emit "true" "$(saved_tip)" "false"

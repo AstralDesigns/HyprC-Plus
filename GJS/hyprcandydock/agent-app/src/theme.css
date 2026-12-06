@@ -139,6 +139,13 @@ body,
   background-color: transparent;
   color: var(--text-primary);
   font-family: var(--font-sans);
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
   font-size: 13px;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;

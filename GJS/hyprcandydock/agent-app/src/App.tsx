@@ -250,6 +250,27 @@ export const App: React.FC = () => {
         else storeActions.createNewFile();
         return;
       }
+      // Ctrl + / Ctrl - / Ctrl 0 adjusts Monaco editor font size (10-22px).
+      if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === '=' || ev.key === '+' || ev.code === 'Equal' || ev.code === 'NumpadAdd')) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const cur = getStore().editorFontSize || 13;
+        setStore({ editorFontSize: Math.min(22, cur + 1) });
+        return;
+      }
+      if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === '-' || ev.key === '_' || ev.code === 'Minus' || ev.code === 'NumpadSubtract')) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const cur = getStore().editorFontSize || 13;
+        setStore({ editorFontSize: Math.max(10, cur - 1) });
+        return;
+      }
+      if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && (ev.key === '0' || ev.code === 'Digit0' || ev.code === 'Numpad0')) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        setStore({ editorFontSize: 13 });
+        return;
+      }
       // Ctrl+W closes the active canvas tab.
       if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && (ev.key === 'w' || ev.key === 'W')) {
         const st = getStore();
