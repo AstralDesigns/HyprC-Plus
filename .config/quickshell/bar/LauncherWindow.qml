@@ -10,11 +10,11 @@ import QtWebEngine
 import QtQuick.Effects
 
 // ═══════════════════════════════════════════════════════════════════════════
-//  LauncherWindow.qml — qs port of GJS hyprcandydock/app-launcher.js.
+//  LauncherWindow.qml — qs port of GJS hyprcandydock/app-launcher.js. (DELETED)
 //
 //  Full-screen transparent overlay surface (ns hyprcandy-launcher, Overlay
 //  layer, exclusive keyboard) with the launcher card anchored to the dock
-//  edge — SmallLauncher dismiss pattern + GJS geometry contract:
+//  edge — click-outside dismiss pattern + GJS geometry contract:
 //    margin = live dock thickness + Config.dockMargin + 3 (GAP_FROM_DOCK)
 //    size   = Config.launcherFrame{Width,Height}(+Vert)
 //  Tabs: launcher (Apps|Groups sub-tabs), clipboard, icons, web search,

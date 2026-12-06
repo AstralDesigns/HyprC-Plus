@@ -23,6 +23,14 @@ Item {
         path: Quickshell.env("HOME") + "/.config/hyprcandy/candy-start-icon.txt"
         watchChanges: true
         onFileChanged: reload()
+        // Absent until someone picks a custom start glyph (ControlCenterPopup.qml
+        // writes it, and prepare-payload.sh excludes it from the staged repo), so
+        // this read fails on every fresh machine and FileView logs each failure:
+        //   WARN scene: QML FileView at @modules/ControlCenter.qml[22:5]:
+        //   Read of ~/.config/hyprcandy/candy-start-icon.txt failed: File does not
+        // exist. The default already came from Config.ccGlyph on the line above,
+        // so there is nothing to report. Same reasoning as HCCLauncherState.qml.
+        printErrors: false
         onLoaded: {
             const g = text().trim()
             if (g.length > 0) root._glyph = g
