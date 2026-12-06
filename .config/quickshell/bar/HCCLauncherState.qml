@@ -84,6 +84,7 @@ QtObject {
     property FileView _tabFileView: FileView {
         path: root._tabSelectPath
         watchChanges: false
+        printErrors: false
         onLoaded: {
             const t = text().trim()
             if (t && root.tabs.indexOf(t) !== -1) root.setTab(t)

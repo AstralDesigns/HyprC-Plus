@@ -350,6 +350,11 @@ PanelWindow {
         path: Config.home + "/.config/hyprcandy/candy-start-icon.txt"
         watchChanges: true
         onFileChanged: reload()
+        // Expected-absent runtime override, exactly as in modules/ControlCenter.qml:
+        // _startGlyph above already holds Config.ccGlyph (or the fallback glyph), so a
+        // missing file is the normal state and FileView's per-failure WARN is noise -
+        // it fired here on every config load and dock reload.
+        printErrors: false
         onLoaded: {
             const g = text().trim()
             if (g.length > 0) dock._startGlyph = g
