@@ -76,7 +76,7 @@ PanelWindow {
     exclusiveZone: _shellMode
                    ? -1
                    : Config.barHeight + (_isTop ? Config.outerMarginBottom : _isBottom ? Config.outerMarginTop : 0)
-    WlrLayershell.layer: WlrLayer.Bottom
+    WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.exclusionMode: _shellMode ? ExclusionMode.Ignore : ExclusionMode.Auto
 
     // Reserve the island's full height only while it is actually shown:
