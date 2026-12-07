@@ -7,9 +7,13 @@ import ".."
 //  Weather bar module
 //
 //  Display is bound directly to WeatherPopupState properties so the bar and
-//  popup always show the same data. The poll timer here is the primary driver
-//  of WeatherPopupState.refresh() — the singleton's own background timer is
-//  a safety net only.
+//  popup always show the same data. This timer is the primary driver of
+//  WeatherPopupState.refresh(). The singleton adds two things this interval
+//  cannot do on its own: it skips the WAN calls entirely while offline (serving
+//  the disk cache instead of burning curl's timeouts every tick), and it kicks a
+//  fetch as soon as NetworkState reports a link — so reconnecting does not wait
+//  out this interval, and a boot where the first tick lands before nmcli answers
+//  still gets data seconds later instead of a full interval stale.
 // ─────────────────────────────────────────────────────────────────────────────
 Item {
     id: root

@@ -174,6 +174,40 @@ QtObject {
         if (_lastRaw) applyData(_lastRaw)
     }
 
+    // ── Network gating (mirrors UpdatesPopupState.qml) ────────────────────────
+    // NetworkState.netType initialises to "offline" and only flips once its nmcli
+    // poll lands, so this is a live binding and not a boot-time snapshot. Both
+    // weather endpoints are WAN calls (ipinfo.io for location, api.open-meteo.com
+    // for data): with no connection every poll tick used to burn curl's full
+    // --max-time (8s then 12s) for nothing, and because _ipinfoProc's empty catch
+    // never fell through to _cacheReadProc, a machine with no pinned location and
+    // no waybar-weather-ipinfo.json cache sat on "Loading…" indefinitely.
+    // Offline now means "render whatever the cache holds", and the reconnect timer
+    // below restarts real fetches as soon as the link is up instead of waiting out
+    // Config.weatherInterval (300s).
+    readonly property bool _online: NetworkState.netType !== "offline"
+
+    // One bound timer covers both transitions: it cannot start while offline, and
+    // `running` is a binding, so every false -> true flip restarts it. That handles the
+    // boot case (modules/Weather.qml ticks with triggeredOnStart, but NetworkState is
+    // still "offline" until its first nmcli poll lands, so that first tick used to burn
+    // curl timeouts and show nothing) and the reconnect case (previously the next fetch
+    // waited up to Config.weatherInterval) with the same mechanism.
+    // 2500ms lets a fresh association finish DHCP/DNS before the fetch; a curl failure
+    // still falls through to the cache, so the settle is not a correctness requirement.
+    readonly property var netFetchTimer: Timer {
+        interval: 2500; running: root._online; repeat: false
+        onTriggered: root.refresh()
+    }
+
+    // Deliberately NOT the Connections/_wasOnline edge detector UpdatesPopupState.qml
+    // uses: there `property bool _wasOnline: NetworkState.netType !== "offline"` is a
+    // BINDING, so it re-evaluates to the new value before onNetTypeChanged runs and the
+    // offline -> online edge is never visible (measured: a reconnect fired no fetch
+    // through that path). The binding above gets the same effect without the trap, and
+    // also covers a singleton created while the link was already up, where no change
+    // signal can ever arrive.
+
     // ── Pipeline: unit → location → (ipinfo?) → fetch → (cache fallback) ─
 
     property var _unitReadProc: Process {
@@ -200,7 +234,13 @@ QtObject {
         stdout: StdioCollector {
             onStreamFinished: {
                 const t = this.text.trim()
-                if (!t || t === "FETCH") { _ipinfoProc.running = true; return }
+                if (!t || t === "FETCH") {
+                    // No usable location: ipinfo is a WAN call, so while offline go
+                    // straight to the last cached forecast instead of a doomed curl.
+                    if (root._online) _ipinfoProc.running = true
+                    else _cacheReadProc.running = true
+                    return
+                }
                 const p   = t.split(",")
                 const lat = parseFloat(p[0])
                 const lon = parseFloat(p[1])
@@ -232,7 +272,11 @@ QtObject {
                     root.city  = d.city || "Unknown"
                     root._locReady = true
                     _fetchProc._doFetch()
-                } catch(e) {}
+                } catch(e) {
+                    // Unparseable/absent ipinfo payload (offline, captive portal,
+                    // rate limit): still show what the weather cache already holds.
+                    _cacheReadProc.running = true
+                }
             }
         }
     }
@@ -246,6 +290,9 @@ QtObject {
         running: false
         function _doFetch() {
             if (!root._locReady) return
+            // Offline: skip the 12s timeout and serve the cache. The reconnect
+            // trigger above refetches once the link returns.
+            if (!root._online) { _cacheReadProc.running = true; return }
             _url = "https://api.open-meteo.com/v1/forecast" +
                 "?latitude="  + root._lat + "&longitude=" + root._lon +
                 "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,precipitation" +
