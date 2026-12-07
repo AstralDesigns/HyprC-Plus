@@ -156,8 +156,12 @@ hc_proxy="$HOME/.config/quickshell/bar/scripts/webproxy/hcproxy"
 if [ -f "$hc_proxy" ]; then
   mkdir -p "$HOME/.local/bin"
   ln -sf "$hc_proxy" "$HOME/.local/bin/hcproxy"
-  if command -v mitmdump >/dev/null 2>&1 && python -c 'import adblock' >/dev/null 2>&1; then
+  if ! python3 -c 'import email.utils, http.server' >/dev/null 2>&1; then
+    echo "firstboot: python stdlib (email.utils/http.server) incomplete - reinstall python"
+  elif command -v mitmdump >/dev/null 2>&1 && python -c 'import adblock' >/dev/null 2>&1; then
     bash "$hc_proxy" setup || true
+    bash "$hc_proxy" repair >/dev/null 2>&1 || true
+    systemctl --user restart hcproxy.service >/dev/null 2>&1 || true
   else
     echo "firstboot: mitmproxy/python-adblock missing - leaving hcproxy to the updater chain"
   fi
