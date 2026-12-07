@@ -2850,7 +2850,7 @@ PanelWindow {
                                     CCSlider { label:"Start Icon ×"; from:0.5;to:1.5;stepSize:0.05;decimals:2; value:Config.dockStartIconScale; onMoved:function(v){Config.dockStartIconScale=v} }
                                     CCSlider { label:"Trash Icon ×"; from:0.5;to:1.5;stepSize:0.05;decimals:2; value:Config.dockTrashIconScale; onMoved:function(v){Config.dockTrashIconScale=v} }
                                     CCSlider { label:"Spacing"; from:0;to:30;stepSize:1; value:Config.dockButtonSpacing; onMoved:function(v){Config.dockButtonSpacing=v} }
-                                    CCSlider { label:"Padding"; from:8;to:20;stepSize:1; value:Config.dockInnerPadding; onMoved:function(v){Config.dockInnerPadding=v} }
+                                    CCSlider { label:"Padding"; from:7;to:20;stepSize:1; value:Config.dockInnerPadding; onMoved:function(v){Config.dockInnerPadding=v} }
 
                                     CCSection { text: "Corner Radius" }
                                     CCSlider { label:"Top-Left"; from:0;to:60;stepSize:1; value:Config.dockTopLeftRadius; onMoved:function(v){Config.dockTopLeftRadius=v} }
@@ -3028,10 +3028,10 @@ PanelWindow {
                                 spacing: 6
                                 Repeater {
                                     model: [
-                                        { name: "Scrolling", key: "scrolling" },
                                         { name: "Dwindle",   key: "dwindle"   },
                                         { name: "Master",    key: "master"    },
-                                        { name: "Monocle",   key: "monocle"   }
+                                        { name: "Monocle",   key: "monocle"   },
+                                        { name: "Scrolling", key: "scrolling" }
                                     ]
                                     delegate: CCPillBtn {
                                         required property var modelData
