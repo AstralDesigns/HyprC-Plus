@@ -45,7 +45,7 @@ PanelWindow {
     implicitHeight: (screen ? screen.height : 1080)
 
     exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.layer:     WlrLayer.Top
+    WlrLayershell.layer:     FusedPopups.surfaceLayer
     WlrLayershell.namespace: "quickshell"
     // A layer-shell surface only receives keystrokes while the compositor grants it
     // keyboard focus, so this has to cover the country-code field too: that field lives
@@ -320,15 +320,17 @@ PanelWindow {
         Component.onCompleted: _syncFused()
         Component.onDestruction: FusedPopups.set("cal", "center", false, 0, 0, 0)
 
-        opacity: calWin._stateVisible ? 1.0 : 0.0
+        // Fused: the card follows the backdrop's own progress instead of running
+        // a private fade and a private slide of two different lengths.
+        readonly property real _fuseProg: calWin._fused ? FusedPopups.shapeProgress("cal") : 1.0
+        opacity: calWin._fused ? calPanel._fuseProg : (calWin._stateVisible ? 1.0 : 0.0)
         scale:   calWin._fused ? 1.0 : (calWin._stateVisible ? 1.0 : 0.92)
         transform: Translate {
-            y: calWin._fused ? (calWin._stateVisible ? 0 : (calWin._barAtBottom ? 12 : -12)) : 0
-            Behavior on y { enabled: calWin._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            y: calWin._fused ? (1.0 - calPanel._fuseProg) * (calWin._barAtBottom ? 12 : -12) : 0
         }
         transformOrigin: calWin._barAtBottom ? Item.Bottom : Item.Top
-        Behavior on opacity { NumberAnimation { duration: calWin._fused ? FusedPopups.easeMs : 200; easing.type: Easing.OutCubic } }
-        Behavior on scale   { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on opacity { enabled: !calWin._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on scale   { enabled: !calWin._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
         Rectangle {
             anchors { top: parent.top; left: parent.left; right: parent.right }

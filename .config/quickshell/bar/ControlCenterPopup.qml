@@ -830,7 +830,7 @@ PanelWindow {
     implicitHeight: (screen ? screen.height : 1080)
 
     exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.layer: WlrLayer.Top
+    WlrLayershell.layer: FusedPopups.surfaceLayer
     WlrLayershell.namespace: "quickshell-controlcenter"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
     color: "transparent"
@@ -1086,17 +1086,20 @@ PanelWindow {
         Component.onDestruction: FusedPopups.set("cc", "center", false, 0, 0, 0)
         clip: false
 
-        // Scale-in (non-fused) or slide-in from bar edge (fused)
-        scale: _fused ? 1.0 : (ControlCenterState.visible ? 1.0 : 0.94)
+        // Fused: the card reads the backdrop's own progress. "cc" is in
+        // snapRetractIds, so its shape drains over snapRetractMs, not retractMs
+        // — tracking the shape is what stops the content outliving the fill it
+        // sits on, which the mirrored easeMs fade used to do by ~130ms.
+        readonly property real _fuseProg: panel._fused ? FusedPopups.shapeProgress("cc") : 1.0
+        scale: panel._fused ? 1.0 : (ControlCenterState.visible ? 1.0 : 0.94)
         transformOrigin: _barAtBottom ? Item.Bottom : Item.Top
-        Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        Behavior on scale { enabled: !panel._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         transform: Translate {
-            y: panel._fused ? (ControlCenterState.visible ? 0 : (ccWin._barAtBottom ? 12 : -12)) : 0
-            Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            y: panel._fused ? (1.0 - panel._fuseProg) * (ccWin._barAtBottom ? 12 : -12) : 0
         }
 
-        opacity: ControlCenterState.visible ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: panel._fused ? FusedPopups.easeMs : 140 } }
+        opacity: panel._fused ? panel._fuseProg : (ControlCenterState.visible ? 1.0 : 0.0)
+        Behavior on opacity { enabled: !panel._fused; NumberAnimation { duration: 200 } }
 
         Keys.onEscapePressed: ControlCenterState.close()
         focus: true

@@ -96,14 +96,20 @@ Item {
             }
         }
 
+        // Fused: the card takes its opacity and its slide from the backdrop's
+        // own progress instead of running a private fade and a private slide of
+        // two different lengths (easeMs 160 vs 200), which is what let content
+        // and shell disagree at either end. Non-fused keeps the old fade.
+        readonly property real _fuseProg: wxPanel._fused ? FusedPopups.shapeProgress("weather") : 1.0
         scale: (_fused || !popupMode) ? 1.0 : (WeatherPopupState.visible ? 1.0 : 0.94)
-        opacity: popupMode ? (WeatherPopupState.visible ? 1.0 : 0.0) : 1.0
+        opacity: wxPanel._fused ? wxPanel._fuseProg
+                                : (popupMode ? (WeatherPopupState.visible ? 1.0 : 0.0) : 1.0)
         transformOrigin: popupMode && Config.barPosition === "bottom" ? Item.BottomRight : Item.TopRight
         Behavior on scale   { enabled: popupMode && !wxPanel._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-        Behavior on opacity { enabled: popupMode; NumberAnimation { duration: wxPanel._fused ? FusedPopups.easeMs : 200; easing.type: Easing.OutCubic } }
+        Behavior on opacity { enabled: popupMode && !wxPanel._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         transform: Translate {
-            y: (wxPanel.popupMode && wxPanel._fused) ? (WeatherPopupState.visible ? 0 : (Config.barPosition === "bottom" ? 12 : -12)) : 0
-            Behavior on y { enabled: wxPanel.popupMode && wxPanel._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            y: wxPanel._fused
+                ? (1.0 - wxPanel._fuseProg) * (Config.barPosition === "bottom" ? 12 : -12) : 0
         }
 
         MouseArea {
@@ -541,7 +547,7 @@ Item {
 
         implicitHeight: (screen ? screen.height : 1080)
         exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.layer: FusedPopups.surfaceLayer
         WlrLayershell.namespace: "quickshell:weather-popup"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         color: "transparent"

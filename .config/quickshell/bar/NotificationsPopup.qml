@@ -452,7 +452,7 @@ Item {
         on_StateVisibleChanged: { if (!_stateVisible) _histExitDelay.restart() }
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.namespace: "quickshell:notifications:history"
-        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.layer: FusedPopups.surfaceLayer
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
 
         readonly property bool  _barAtBottom: Config.barPosition === "bottom"
@@ -552,17 +552,19 @@ Item {
                 function onClosedByFusion(id) { if (id === "notif") NotificationsState.historyVisible = false }
             }
             transform: Translate {
-                y: historyWindow._fused ? (NotificationsState.historyVisible ? 0 : (historyWindow._barAtBottom ? 12 : -12)) : 0
-                Behavior on y { enabled: historyWindow._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                y: historyWindow._fused ? (1.0 - histPanel._fuseProg) * (historyWindow._barAtBottom ? 12 : -12) : 0
             }
             Component.onCompleted: _syncFused()
             Component.onDestruction: FusedPopups.set("notif", "left", false, 0, 0, 0)
-            // Animate in/out with opacity + scale
-            opacity: historyWindow._stateVisible ? 1.0 : 0.0
-            scale: historyWindow._stateVisible ? 1.0 : 0.92
+            // Fused: opacity and slide follow the backdrop's own progress, and
+            // the scale pop is dropped while fused because the shell never
+            // scales — a 0.92→1.0 animation has nothing to stay in step with.
+            readonly property real _fuseProg: historyWindow._fused ? FusedPopups.shapeProgress("notif") : 1.0
+            opacity: historyWindow._fused ? histPanel._fuseProg : (historyWindow._stateVisible ? 1.0 : 0.0)
+            scale: historyWindow._fused ? 1.0 : (historyWindow._stateVisible ? 1.0 : 0.92)
             transformOrigin: historyWindow._barAtBottom ? Item.BottomLeft : Item.TopLeft
-            Behavior on opacity { NumberAnimation { duration: historyWindow._fused ? FusedPopups.easeMs : 200; easing.type: Easing.OutCubic } }
-            Behavior on scale   { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            Behavior on opacity { enabled: !historyWindow._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            Behavior on scale   { enabled: !historyWindow._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
             Keys.onEscapePressed: NotificationsState.historyVisible = false
             focus: true
             Connections {

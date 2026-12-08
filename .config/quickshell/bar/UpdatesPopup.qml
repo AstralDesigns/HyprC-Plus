@@ -11,6 +11,11 @@ PanelWindow {
     Timer { id: _updExitDelay; interval: 220; repeat: false }
     visible: _stateVisible || _updExitDelay.running
     color: "transparent"
+    // Was unset, i.e. whatever layer PanelWindow defaults to. It publishes a
+    // fused shape ("updates", right), so it has to sit on the fused family's
+    // layer like every other panel — an implicit default here would silently
+    // fall behind the backdrop the moment that layer moves.
+    WlrLayershell.layer: FusedPopups.surfaceLayer
 
     readonly property bool _barAtBottom: Config.barPosition === "bottom"
     readonly property bool _fused: Config.barMode === "fixed" && Config.fixedFusedPanels
@@ -153,20 +158,23 @@ PanelWindow {
             function onClosedByFusion(id) { if (id === "updates") UpdatesPopupState.close() }
         }
         transform: Translate {
-            y: win._fused ? (win._stateVisible ? 0 : (win._barAtBottom ? 12 : -12)) : 0
-            Behavior on y { enabled: win._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            y: win._fused ? (1.0 - popRect._fuseProg) * (win._barAtBottom ? 12 : -12) : 0
         }
         Component.onCompleted: _syncFused()
         Component.onDestruction: FusedPopups.set("updates", "right", false, 0, 0, 0)
         border.color: Qt.rgba(Config.barBorderColor.r, Config.barBorderColor.g,
                       Config.barBorderColor.b, Config.barBorderAlpha)
 
-        // Animate in/out with opacity + scale
-        opacity: win._stateVisible ? 1.0 : 0.0
-        scale:   win._stateVisible ? 1.0 : 0.92
+        // Fused: opacity and slide read the backdrop's own progress, so the two
+        // are one clock rather than a 160ms fade and a 200ms slide that happen
+        // to be aimed at the same state change. Scale is pinned while fused —
+        // the shell never shrinks, so a 0.92→1.0 pop has nothing to match.
+        readonly property real _fuseProg: win._fused ? FusedPopups.shapeProgress("updates") : 1.0
+        opacity: win._fused ? popRect._fuseProg : (win._stateVisible ? 1.0 : 0.0)
+        scale:   win._fused ? 1.0 : (win._stateVisible ? 1.0 : 0.92)
         transformOrigin: win._barAtBottom ? Item.BottomRight : Item.TopRight
-        Behavior on opacity { NumberAnimation { duration: win._fused ? FusedPopups.easeMs : 200; easing.type: Easing.OutCubic } }
-        Behavior on scale   { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on opacity { enabled: !win._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on scale   { enabled: !win._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
         // Inner OnSecondary card: fills the blurred backdrop minus `pad`, and the
         // UI Column is laid out inside it with the same `pad` inset. The fill is

@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import Quickshell.Wayland
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  FusedPopups — fusion coordinator for fixed mode's "Fused panels".
@@ -52,6 +53,25 @@ QtObject {
     /// two shapes don't briefly clobber as one hides and the other shows.
     readonly property int revealDelayMs: 50
 
+    /// The layer the fused shell AND every fused panel must share.
+    ///
+    /// Top is not enough, because the launcher is a Top-layer surface too and
+    /// same-layer stacking is decided by map order: the bar maps once at shell
+    /// startup, so the backdrop it paints sat *under* the launcher, while each
+    /// popup's content — mapped later, in its own window — stayed over it. The
+    /// shape then read as detached from its own content, correct over ordinary
+    /// app windows but buried whenever the launcher was up.
+    ///
+    /// Overlay lifts the whole fused family above the launcher in one step.
+    /// The backdrop still stays *under* the panels, for the same reason it
+    /// always did: it is mapped at startup, panels re-map on every open. That
+    /// is why the backdrop and the panels move together — lifting only the
+    /// backdrop would paint the fill over the content instead.
+    ///
+    /// Non-fused modes keep Top: each popup paints its own frame there, so the
+    /// ordering question never comes up.
+    readonly property int surfaceLayer: WlrLayer.Overlay
+
     property int rev: 0
     property var _slots: ({
         left:   ({}),
@@ -72,14 +92,20 @@ QtObject {
         "weather", "volume", "network", "systray", "workspaces"
     ]
 
-    /// Panels that fade out with their own backdrop — every panel except these
-    /// two. The control centre lives in a Loader that is destroyed with the
-    /// state and the media card's surface simply unmaps, so their content is
-    /// gone within a frame or two of the state flip; an eased retract would
-    /// leave the shell extension sitting there with nothing on it. Everything
-    /// else keeps the deferred-destroy window and fades in lockstep with the
-    /// shape (see shapeProgress), which retractMs is timed against.
-    readonly property var snapRetractIds: ["cc", "media"]
+    /// Panels whose shape must not ease back in. Two different reasons, one lever:
+    ///  - "cc" and "media" can't hold their content while a shape eases. The
+    ///    control centre's window is `visible: ControlCenterState.visible` with
+    ///    no deferred destroy, so its surface unmaps on the state tick, and the
+    ///    media card's unmaps the same way. An eased retract would leave the
+    ///    shell extension sitting there with nothing on it for ~180ms.
+    ///  - "updates" *could* hold it and still shouldn't. The card fades while
+    ///    the shape loses height, so on a panel this tall the shell visibly
+    ///    drains out from under its own list — same clock, different motion.
+    ///    Retracting instantly makes the two disappear as one event, which is
+    ///    what reads as hiding together.
+    /// Everything else keeps the deferred-destroy window and fades in lockstep
+    /// with the shape (see shapeProgress), which retractMs is timed against.
+    readonly property var snapRetractIds: ["cc", "media", "updates"]
 
     /// Panels whose shape appears at full height instead of growing.
     ///

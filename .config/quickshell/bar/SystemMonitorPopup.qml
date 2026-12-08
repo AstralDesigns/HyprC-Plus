@@ -941,7 +941,7 @@ Item {
 
         implicitHeight: (screen ? screen.height : 1080)
         exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.layer: FusedPopups.surfaceLayer
         WlrLayershell.namespace: "quickshell:sysmon-popup"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         color: "transparent"

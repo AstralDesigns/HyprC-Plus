@@ -22,7 +22,7 @@ PanelWindow {
     on_StateVisibleChanged: { if (!_stateVisible) _menuExitDelay.restart() }
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.namespace: "quickshell:startmenu"
-    WlrLayershell.layer: WlrLayer.Top
+    WlrLayershell.layer: FusedPopups.surfaceLayer
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
 
     readonly property bool  _barAtBottom: Config.barPosition === "bottom"

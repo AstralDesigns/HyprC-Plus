@@ -501,7 +501,7 @@ Item {
         implicitWidth: clkPanel.implicitWidth + 8
         implicitHeight: (screen ? screen.height : 1080)
         exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.layer: FusedPopups.surfaceLayer
         WlrLayershell.namespace: "quickshell:clock-popup"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         color: "transparent"
@@ -525,15 +525,17 @@ Item {
                 horizontalCenter: parent.horizontalCenter
             }
             y: clkPopup._barAtBottom ? (parent.height - height) : 0
-            // Animate in/out with opacity + scale
-            opacity: clkPopup._stateVisible ? 1.0 : 0.0
+            // Fused: opacity and slide read the backdrop's own progress, so the
+            // card can't lead or lag the shape it sits in (a 160ms fade beside a
+            // 200ms slide drifts apart by four frames at the tail).
+            readonly property real _fuseProg: clkPanel._fused ? FusedPopups.shapeProgress("clock") : 1.0
+            opacity: clkPanel._fused ? clkPanel._fuseProg : (clkPopup._stateVisible ? 1.0 : 0.0)
             scale:   clkPanel._fused ? 1.0 : (clkPopup._stateVisible ? 1.0 : 0.92)
             transformOrigin: clkPopup._barAtBottom ? Item.Bottom : Item.Top
-            Behavior on opacity { NumberAnimation { duration: clkPanel._fused ? FusedPopups.easeMs : 200; easing.type: Easing.OutCubic } }
+            Behavior on opacity { enabled: !clkPanel._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
             Behavior on scale   { enabled: !clkPanel._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
             transform: Translate {
-                y: clkPanel._fused ? (clkPopup._stateVisible ? 0 : (clkPopup._barAtBottom ? 12 : -12)) : 0
-                Behavior on y { enabled: clkPanel._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                y: clkPanel._fused ? (1.0 - clkPanel._fuseProg) * (clkPopup._barAtBottom ? 12 : -12) : 0
             }
 
             // Publish off the *state*, not the window: the window stays mapped

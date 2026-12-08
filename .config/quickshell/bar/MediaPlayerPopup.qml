@@ -1382,7 +1382,7 @@ Item {
         implicitWidth:  (screen ? screen.width  : 1920)
         implicitHeight: (screen ? screen.height : 1080)
         exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.layer: FusedPopups.surfaceLayer
         WlrLayershell.namespace: "quickshell"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         color: "transparent"
