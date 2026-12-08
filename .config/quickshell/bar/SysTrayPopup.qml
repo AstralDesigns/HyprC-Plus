@@ -66,10 +66,23 @@ PanelWindow {
         implicitWidth:  Math.max(win._minSlot, trayRow.implicitWidth + win._pad * 2)
 
         radius: implicitHeight / 2
-        color: Theme.blurBackground
+        color: Config.barRectBgStyle === "gradient" ? "transparent" : Theme.blurBackground
         border.width: Config.barBorderWidth
         border.color: Qt.rgba(Config.barBorderColor.r, Config.barBorderColor.g,
                       Config.barBorderColor.b, Config.barBorderAlpha)
+
+        Rectangle {
+            anchors { fill: parent; margins: parent.border.width }
+            radius: parent.radius
+            visible: Config.barRectBgStyle === "gradient"
+            z: -1
+            gradient: Gradient {
+                orientation: Gradient.Vertical
+                GradientStop { position: 0.0; color: Theme.cScrim }
+                GradientStop { position: 0.5; color: Theme.cInversePrimary }
+                GradientStop { position: 1.0; color: Theme.cScrim }
+            }
+        }
 
         // Animate in/out with opacity + scale
         opacity: win._stateVisible ? 1.0 : 0.0

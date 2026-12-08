@@ -70,23 +70,41 @@ Item {
         required property var root
         property bool showClose: true
         property bool popupMode: false
+        readonly property bool _fused: popupMode && Config.barMode === "fixed" && Config.fixedFusedPanels
 
         width: 560
         implicitHeight: wxCol.implicitHeight + 32
-        topLeftRadius: 20
-        topRightRadius: 20
-        bottomLeftRadius: 20
-        bottomRightRadius: 20
-        color: Theme.blurBackground
-        border.width: Config.barBorderWidth
+        topLeftRadius:     (_fused && Config.barPosition !== "bottom") ? Config.shellInnerRadius : 20
+        topRightRadius:    _fused ? 0 : 20
+        bottomLeftRadius:  (_fused && Config.barPosition === "bottom") ? Config.shellInnerRadius : 20
+        bottomRightRadius: _fused ? 0 : 20
+        color: _fused ? "transparent" : (Config.barRectBgStyle === "gradient" ? "transparent" : Theme.blurBackground)
+        border.width: _fused ? 0 : Config.barBorderWidth
         border.color: Qt.rgba(Config.barBorderColor.r, Config.barBorderColor.g,
                       Config.barBorderColor.b, Config.barBorderAlpha)
 
-        scale: popupMode && WeatherPopupState.visible ? 1.0 : (popupMode ? 0.94 : 1.0)
+        Rectangle {
+            anchors { fill: parent; margins: parent.border.width }
+            radius: 20
+            visible: !wxPanel._fused && Config.barRectBgStyle === "gradient"
+            z: -1
+            gradient: Gradient {
+                orientation: Gradient.Vertical
+                GradientStop { position: 0.0; color: Theme.cScrim }
+                GradientStop { position: 0.5; color: Theme.cInversePrimary }
+                GradientStop { position: 1.0; color: Theme.cScrim }
+            }
+        }
+
+        scale: (_fused || !popupMode) ? 1.0 : (WeatherPopupState.visible ? 1.0 : 0.94)
         opacity: popupMode ? (WeatherPopupState.visible ? 1.0 : 0.0) : 1.0
         transformOrigin: popupMode && Config.barPosition === "bottom" ? Item.BottomRight : Item.TopRight
-        Behavior on scale   { enabled: popupMode; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-        Behavior on opacity { enabled: popupMode; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on scale   { enabled: popupMode && !wxPanel._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on opacity { enabled: popupMode; NumberAnimation { duration: wxPanel._fused ? FusedPopups.easeMs : 200; easing.type: Easing.OutCubic } }
+        transform: Translate {
+            y: (wxPanel.popupMode && wxPanel._fused) ? (WeatherPopupState.visible ? 0 : (Config.barPosition === "bottom" ? 12 : -12)) : 0
+            Behavior on y { enabled: wxPanel.popupMode && wxPanel._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        }
 
         MouseArea {
             anchors.fill: parent
@@ -492,13 +510,18 @@ Item {
     PanelWindow {
         id: wxPopup
         readonly property bool _barAtBottom: Config.barPosition === "bottom"
-        readonly property real _barGap: Config.barMode === "fixed"
-            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
-            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4)
-        readonly property real _barGapBot: Config.barMode === "fixed"
-            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
-            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)
-        readonly property real _panelMargin: Config.barMode === "fixed" ? (Config.shellArmThickness + 4) : Config.barMode === "shell" ? Config.popupSideMargin : Config.popupSideMargin * 2
+        readonly property bool _fused: Config.barMode === "fixed" && Config.fixedFusedPanels
+        readonly property real _barGap: _fused
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+            : Config.barMode === "fixed"
+                ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+                : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4)
+        readonly property real _barGapBot: _fused
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+            : Config.barMode === "fixed"
+                ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+                : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)
+        readonly property real _panelMargin: _fused ? Config.shellArmThickness : Config.barMode === "fixed" ? (Config.shellArmThickness + 4) : Config.barMode === "shell" ? Config.popupSideMargin : Config.popupSideMargin * 2
 
         // ── Deferred-destroy animation pattern ──────────────────────────────
         property bool _stateVisible: WeatherPopupState.visible
@@ -544,6 +567,32 @@ Item {
                 rightMargin: wxPopup._panelMargin
             }
             y: wxPopup._barAtBottom ? (parent.height - height) : 0
+
+            // Publish off the *state*, not the window: the window stays mapped
+            // for the 220 ms exit animation, so following its visibility left
+            // the painted backdrop up after the content had started fading out.
+            function _syncFused() {
+                const on = wxPopup._fused && wxPopup._stateVisible
+                const sw = wxPopup.screen ? wxPopup.screen.width : 0
+                if (on && sw <= 0) return   // unmapped: wait for onScreenChanged
+                const sx = Math.round(sw - wxPopup._panelMargin - width)
+                FusedPopups.set("weather", "right", on, sx, width, height)
+            }
+            onWidthChanged: _syncFused()
+            onHeightChanged: _syncFused()
+            Connections {
+                target: wxPopup
+                function onVisibleChanged() { wxPanelPopup._syncFused() }
+                function on_StateVisibleChanged() { wxPanelPopup._syncFused() }
+                function onScreenChanged() { wxPanelPopup._syncFused() }
+                function on_FusedChanged() { wxPanelPopup._syncFused() }
+            }
+            Connections {
+                target: FusedPopups
+                function onClosedByFusion(id) { if (id === "weather") WeatherPopupState.close() }
+            }
+            Component.onCompleted: _syncFused()
+            Component.onDestruction: FusedPopups.set("weather", "right", false, 0, 0, 0)
         }
     }
 

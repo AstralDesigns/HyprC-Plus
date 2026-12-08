@@ -2912,10 +2912,23 @@ Item {
                    : (DockState.position === "top" ? win.edgeMargin
                        : win.height - win.edgeMargin - height)
                 radius: Config.launcherBorderRadius
-                color: Theme.blurBackground
+                color: Config.barRectBgStyle === "gradient" ? "transparent" : Theme.blurBackground
                 border.width: Config.barBorderWidth
                 border.color: Qt.rgba(Config.barBorderColor.r, Config.barBorderColor.g,
                                       Config.barBorderColor.b, Config.barBorderAlpha)
+
+                Rectangle {
+                    anchors { fill: parent; margins: parent.border.width }
+                    radius: parent.radius
+                    visible: Config.barRectBgStyle === "gradient"
+                    z: -1
+                    gradient: Gradient {
+                        orientation: Gradient.Vertical
+                        GradientStop { position: 0.0; color: Theme.cScrim }
+                        GradientStop { position: 0.5; color: Theme.cInversePrimary }
+                        GradientStop { position: 1.0; color: Theme.cScrim }
+                    }
+                }
                 clip: true
                 opacity: win.visible ? 1.0 : 0.0
                 Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
@@ -3040,6 +3053,7 @@ Item {
                             anchors.rightMargin: 12
                             verticalAlignment: TextInput.AlignVCenter
                             color: Theme.cPrimary
+                            selectionColor: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.1)
                             cursorVisible: searchInput.activeFocus
                             font.pixelSize: 13
                             clip: true

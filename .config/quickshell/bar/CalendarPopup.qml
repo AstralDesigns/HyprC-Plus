@@ -19,12 +19,17 @@ PanelWindow {
     id: calWin
 
     readonly property bool _barAtBottom: Config.barPosition === "bottom"
-    readonly property real _barGap: Config.barMode === "fixed"
-        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
-        : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop - 8) : Config.outerMarginTop + 4) + Config.barHeight)
-    readonly property real _barGapBot: Config.barMode === "fixed"
-        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
-        : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom - 8) : Config.outerMarginBottom + 4) + Config.barHeight)
+    readonly property bool _fused: Config.barMode === "fixed" && Config.fixedFusedPanels
+    readonly property real _barGap: _fused
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+        : Config.barMode === "fixed"
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop - 8) : Config.outerMarginTop + 4) + Config.barHeight)
+    readonly property real _barGapBot: _fused
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+        : Config.barMode === "fixed"
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom - 8) : Config.outerMarginBottom + 4) + Config.barHeight)
 
     // StartMenu-style backdrop: full width, single bar-edge anchor (exactly one
     // of top/bottom active) sized to the full screen so the z:-1 backdrop catches
@@ -263,23 +268,73 @@ PanelWindow {
         height: mainCol.implicitHeight + 24
         Behavior on height { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
 
-        radius: 20
+        topLeftRadius:     (calWin._fused && !calWin._barAtBottom) ? Config.shellInnerRadius : 20
+        topRightRadius:    (calWin._fused && !calWin._barAtBottom) ? Config.shellInnerRadius : 20
+        bottomLeftRadius:  (calWin._fused && calWin._barAtBottom)  ? Config.shellInnerRadius : 20
+        bottomRightRadius: (calWin._fused && calWin._barAtBottom)  ? Config.shellInnerRadius : 20
         clip: true
-        color: Theme.blurBackground
-        border.width: Config.barBorderWidth
+        color: calWin._fused ? "transparent" : (Config.barRectBgStyle === "gradient" ? "transparent" : Theme.blurBackground)
+        border.width: calWin._fused ? 0 : Config.barBorderWidth
         border.color: Qt.rgba(Config.barBorderColor.r, Config.barBorderColor.g,
                       Config.barBorderColor.b, Config.barBorderAlpha)
 
+        Rectangle {
+            anchors { fill: parent; margins: parent.border.width }
+            radius: 20
+            visible: !calWin._fused && Config.barRectBgStyle === "gradient"
+            z: -1
+            gradient: Gradient {
+                orientation: Gradient.Vertical
+                GradientStop { position: 0.0; color: Theme.cScrim }
+                GradientStop { position: 0.5; color: Theme.cInversePrimary }
+                GradientStop { position: 1.0; color: Theme.cScrim }
+            }
+        }
+
+        // Publish off the *state*, not the window: the window stays mapped for
+        // the 220 ms exit animation, so following its visibility left the
+        // painted backdrop up long after the content had started fading out.
+        function _syncFused() {
+            const on = calWin._fused && calWin._stateVisible
+            const sw = calWin.screen ? calWin.screen.width : 0
+            // An unmapped surface has no screen yet, and a guessed width would
+            // centre the shell extension in the wrong place — skip it, the
+            // onScreenChanged publish right after this one is the real thing.
+            if (on && sw <= 0) return
+            const sx = Math.round((sw - width) / 2)
+            FusedPopups.set("cal", "center", on, sx, width, height)
+        }
+        onWidthChanged: _syncFused()
+        onHeightChanged: _syncFused()
+        Connections {
+            target: calWin
+            function onVisibleChanged() { calPanel._syncFused() }
+            function on_StateVisibleChanged() { calPanel._syncFused() }
+            function onScreenChanged() { calPanel._syncFused() }
+            function on_FusedChanged() { calPanel._syncFused() }
+        }
+        Connections {
+            target: FusedPopups
+            function onClosedByFusion(id) { if (id === "cal") CalendarPopupState.close() }
+        }
+        Component.onCompleted: _syncFused()
+        Component.onDestruction: FusedPopups.set("cal", "center", false, 0, 0, 0)
+
         opacity: calWin._stateVisible ? 1.0 : 0.0
-        scale:   calWin._stateVisible ? 1.0 : 0.92
+        scale:   calWin._fused ? 1.0 : (calWin._stateVisible ? 1.0 : 0.92)
+        transform: Translate {
+            y: calWin._fused ? (calWin._stateVisible ? 0 : (calWin._barAtBottom ? 12 : -12)) : 0
+            Behavior on y { enabled: calWin._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        }
         transformOrigin: calWin._barAtBottom ? Item.Bottom : Item.Top
-        Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: calWin._fused ? FusedPopups.easeMs : 200; easing.type: Easing.OutCubic } }
         Behavior on scale   { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
         Rectangle {
             anchors { top: parent.top; left: parent.left; right: parent.right }
             height: 35
             radius: 35
+            visible: !calWin._fused
             color: "transparent"
             gradient: Gradient {
                 GradientStop { position: 0.0; color: Qt.rgba(1,1,1,0.06) }
@@ -372,7 +427,10 @@ PanelWindow {
                 Layout.fillWidth: true
                 Layout.bottomMargin: 8
                 implicitHeight: headersRow.implicitHeight + 12
-                radius: 20
+                topLeftRadius:     20
+                topRightRadius:    20
+                bottomLeftRadius:  20
+                bottomRightRadius: 20
                 color: Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g, Theme.cSurfaceTint.b, 0.65)
                 border.width: 1
                 border.color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g, Theme.cScrim.b, 0.85)

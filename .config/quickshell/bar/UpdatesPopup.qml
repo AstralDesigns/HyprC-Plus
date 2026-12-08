@@ -13,8 +13,17 @@ PanelWindow {
     color: "transparent"
 
     readonly property bool _barAtBottom: Config.barPosition === "bottom"
-    readonly property real _barGap: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop + Config.barHeight) : Config.barMode === "fixed" ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad) : (Config.outerMarginTop + Config.barHeight)) + 4
-    readonly property real _barGapBot: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom + Config.barHeight) : Config.barMode === "fixed" ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad) : (Config.outerMarginBottom + Config.barHeight)) + 4
+    readonly property bool _fused: Config.barMode === "fixed" && Config.fixedFusedPanels
+    readonly property real _barGap: _fused
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+        : Config.barMode === "fixed"
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4)
+    readonly property real _barGapBot: _fused
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+        : Config.barMode === "fixed"
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)
     readonly property real _panelMargin: (Config.barMode === "shell" || Config.barMode === "fixed") ? Config.popupSideMargin : Config.popupSideMargin * 2
 
     // StartMenu-style backdrop: full width, single bar-edge anchor, tall enough
@@ -100,9 +109,55 @@ PanelWindow {
         width:  Math.max(240, col.implicitWidth + pad * 4)
         height: col.implicitHeight + pad * 4
 
-        color: Theme.blurBackground
-        radius:       20
-        border.width: Config.barBorderWidth
+        color: win._fused ? "transparent" : (Config.barRectBgStyle === "gradient" ? "transparent" : Theme.blurBackground)
+        topLeftRadius:     (win._fused && !win._barAtBottom) ? Config.shellInnerRadius : 20
+        topRightRadius:    (win._fused && !win._barAtBottom) ? Config.shellInnerRadius : 20
+        bottomLeftRadius:  (win._fused && win._barAtBottom)  ? Config.shellInnerRadius : 20
+        bottomRightRadius: (win._fused && win._barAtBottom)  ? Config.shellInnerRadius : 20
+        border.width: win._fused ? 0 : Config.barBorderWidth
+
+        Rectangle {
+            anchors { fill: parent; margins: parent.border.width }
+            radius: 20
+            visible: !win._fused && Config.barRectBgStyle === "gradient"
+            z: -1
+            gradient: Gradient {
+                orientation: Gradient.Vertical
+                GradientStop { position: 0.0; color: Theme.cScrim }
+                GradientStop { position: 0.5; color: Theme.cInversePrimary }
+                GradientStop { position: 1.0; color: Theme.cScrim }
+            }
+        }
+
+        // Publish off the *state*, not the window: the window stays mapped for
+        // the 220 ms exit animation, so following its visibility left the
+        // painted backdrop up long after the content had started fading out.
+        function _syncFused() {
+            const on = win._fused && win._stateVisible
+            const sw = win.screen ? win.screen.width : 0
+            if (on && sw <= 0) return   // unmapped: wait for onScreenChanged
+            const sx = Math.round(sw - (win._panelMargin + 125) - width)
+            FusedPopups.set("updates", "right", on, sx, width, height)
+        }
+        onWidthChanged: _syncFused()
+        onHeightChanged: _syncFused()
+        Connections {
+            target: win
+            function onVisibleChanged() { popRect._syncFused() }
+            function on_StateVisibleChanged() { popRect._syncFused() }
+            function onScreenChanged() { popRect._syncFused() }
+            function on_FusedChanged() { popRect._syncFused() }
+        }
+        Connections {
+            target: FusedPopups
+            function onClosedByFusion(id) { if (id === "updates") UpdatesPopupState.close() }
+        }
+        transform: Translate {
+            y: win._fused ? (win._stateVisible ? 0 : (win._barAtBottom ? 12 : -12)) : 0
+            Behavior on y { enabled: win._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        }
+        Component.onCompleted: _syncFused()
+        Component.onDestruction: FusedPopups.set("updates", "right", false, 0, 0, 0)
         border.color: Qt.rgba(Config.barBorderColor.r, Config.barBorderColor.g,
                       Config.barBorderColor.b, Config.barBorderAlpha)
 
@@ -110,7 +165,7 @@ PanelWindow {
         opacity: win._stateVisible ? 1.0 : 0.0
         scale:   win._stateVisible ? 1.0 : 0.92
         transformOrigin: win._barAtBottom ? Item.BottomRight : Item.TopRight
-        Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: win._fused ? FusedPopups.easeMs : 200; easing.type: Easing.OutCubic } }
         Behavior on scale   { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
         // Inner OnSecondary card: fills the blurred backdrop minus `pad`, and the

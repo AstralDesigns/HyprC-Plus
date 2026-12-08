@@ -1188,6 +1188,8 @@ PanelWindow {
         anchors.fill: parent
         visible: bar._shellMode
         z: -1
+        renderTarget: Canvas.FramebufferObject
+        renderStrategy: Canvas.Immediate
 
         readonly property real  _leftT:   bar._shellLeftT
         readonly property real  _rightT:  bar._shellRightT
@@ -1218,6 +1220,8 @@ PanelWindow {
         readonly property bool _leftShown:   !bar._triLeftAhHidden   || bar._triLeftPinned
         readonly property bool _centerShown: !bar._triCenterAhHidden || bar._triCenterPinned
         readonly property bool _rightShown:  !bar._triRightAhHidden  || bar._triRightPinned
+        readonly property int  _fusedRev:    FusedPopups.rev
+        readonly property bool _fusedOn:     bar._fixedMode && Config.fixedFusedPanels
 
         onWidthChanged:    requestPaint()
         onHeightChanged:   requestPaint()
@@ -1241,6 +1245,8 @@ PanelWindow {
         on_LeftShownChanged:   requestPaint()
         on_CenterShownChanged: requestPaint()
         on_RightShownChanged:  requestPaint()
+        on_FusedRevChanged:    requestPaint()
+        on_FusedOnChanged:     requestPaint()
 
         onPaint: {
             const ctx = getContext("2d")
@@ -1304,6 +1310,11 @@ PanelWindow {
             r = Math.min(r, (W - 2 * armT) / 2, (H - 2 * armT) / 2)
 
             const isFixed = bar._fixedMode
+            const fusedOn = isFixed && Config.fixedFusedPanels
+            const pL = fusedOn ? FusedPopups.activeFor("left")   : null
+            const pC = fusedOn ? FusedPopups.activeFor("center") : null
+            const pR = fusedOn ? FusedPopups.activeFor("right")  : null
+
             const centerActive = (!bar._triCenterAhHidden || bar._triCenterPinned) && (Config.showClock || Config.showDate || Config.showCava || Config.showDistro)
             const centerH = centerActive ? (armT + Config.moduleHeight + Config.barPad) : armT
             const cWidth = centerActive ? (shellCenterRow.implicitWidth + Config.barPad * 2) : 0
@@ -1333,6 +1344,25 @@ PanelWindow {
             const isTop = bar._isTop
             const isBot = bar._isBottom
 
+            function pRadii(p) {
+                const pr = Math.min(r, p.h * 0.45, p.w * 0.45)
+                return { rt: pr, fa: pr * 0.78, fv: pr * 0.5 }
+            }
+            function stepRadii(dx, pH, baseRt) {
+                const adx = Math.abs(dx)
+                if (adx <= 6) return { flush: true, rt: 0, fa: 0, fv: 0 }
+                const pr = Math.min(baseRt, adx * 0.48, pH * 0.45)
+                return { flush: false, rt: pr, fa: pr * 0.78, fv: pr * 0.5 }
+            }
+
+            const hasPL = isFixed && fusedOn && leftActive && pL && pL.w > 0 && pL.h > 0
+            const hasPC = isFixed && fusedOn && centerActive && pC && pC.w > 0 && pC.h > 0
+            const hasPR = isFixed && fusedOn && rightActive && pR && pR.w > 0 && pR.h > 0
+
+            const pLC = hasPL ? pRadii(pL) : null
+            const pCC = hasPC ? pRadii(pC) : null
+            const pRC = hasPR ? pRadii(pR) : null
+
             if (cw) {
                 if (isTop && leftActive) {
                     ctx.moveTo(lX2 + faL, armT)
@@ -1342,20 +1372,81 @@ PanelWindow {
                 if (isTop && centerH > armT && cWidth > 0) {
                     ctx.lineTo(cX1 - fa, armT)
                     ctx.quadraticCurveTo(cX1, armT, cX1, armT + fv)
-                    ctx.lineTo(cX1, centerH - rt)
-                    ctx.arcTo(cX1, centerH, cX1 + rt, centerH, rt)
-                    ctx.lineTo(cX2 - rt, centerH)
-                    ctx.arcTo(cX2, centerH, cX2, centerH - rt, rt)
+                    if (hasPC) {
+                        const px1 = pC.x, px2 = pC.x + pC.w, py = centerH + pC.h
+                        if (px1 < cX1 - 2) {
+                            ctx.lineTo(cX1, centerH - pCC.fv)
+                            ctx.quadraticCurveTo(cX1, centerH, cX1 - pCC.fa, centerH)
+                            ctx.lineTo(px1 + pCC.rt, centerH)
+                            ctx.arcTo(px1, centerH, px1, centerH + pCC.rt, pCC.rt)
+                        } else if (px1 > cX1 + 2) {
+                            ctx.lineTo(cX1, centerH - rt)
+                            ctx.arcTo(cX1, centerH, cX1 + rt, centerH, rt)
+                            ctx.lineTo(px1 - pCC.fa, centerH)
+                            ctx.quadraticCurveTo(px1, centerH, px1, centerH + pCC.fv)
+                        }
+                        ctx.lineTo(px1, py - pCC.rt)
+                        ctx.arcTo(px1, py, px1 + pCC.rt, py, pCC.rt)
+                        ctx.lineTo(px2 - pCC.rt, py)
+                        ctx.arcTo(px2, py, px2, py - pCC.rt, pCC.rt)
+                        if (px2 > cX2 + 2) {
+                            ctx.lineTo(px2, centerH + pCC.rt)
+                            ctx.arcTo(px2, centerH, px2 - pCC.rt, centerH, pCC.rt)
+                            ctx.lineTo(cX2 + pCC.fa, centerH)
+                            ctx.quadraticCurveTo(cX2, centerH, cX2, centerH - pCC.fv)
+                        } else if (px2 < cX2 - 2) {
+                            ctx.lineTo(px2, centerH + pCC.fv)
+                            ctx.quadraticCurveTo(px2, centerH, px2 + pCC.fa, centerH)
+                            ctx.lineTo(cX2 - rt, centerH)
+                            ctx.arcTo(cX2, centerH, cX2, centerH - rt, rt)
+                        }
+                    } else {
+                        ctx.lineTo(cX1, centerH - rt)
+                        ctx.arcTo(cX1, centerH, cX1 + rt, centerH, rt)
+                        ctx.lineTo(cX2 - rt, centerH)
+                        ctx.arcTo(cX2, centerH, cX2, centerH - rt, rt)
+                    }
                     ctx.lineTo(cX2, armT + fv)
                     ctx.quadraticCurveTo(cX2, armT, cX2 + fa, armT)
                 }
                 if (isTop && rightActive) {
                     ctx.lineTo(rX1 - faR, armT)
                     ctx.quadraticCurveTo(rX1, armT, rX1, armT + fvR)
-                    ctx.lineTo(rX1, rightH - rtR)
-                    ctx.arcTo(rX1, rightH, rX1 + rtR, rightH, rtR)
-                    ctx.lineTo(W - armT - faR, rightH)
-                    ctx.quadraticCurveTo(W - armT, rightH, W - armT, rightH + fvR)
+                    if (hasPR) {
+                        const px1 = pR.x, px2 = pR.x + pR.w, py = rightH + pR.h
+                        const touchesArm = px2 >= W - armT - 2
+                        const sL = stepRadii(px1 - rX1, pR.h, r)
+                        const effX1 = sL.flush ? rX1 : px1
+                        if (!sL.flush && px1 < rX1) {
+                            ctx.lineTo(rX1, rightH - sL.fv)
+                            ctx.quadraticCurveTo(rX1, rightH, rX1 - sL.fa, rightH)
+                            ctx.lineTo(effX1 + sL.rt, rightH)
+                            ctx.arcTo(effX1, rightH, effX1, rightH + sL.rt, sL.rt)
+                        } else if (!sL.flush && px1 > rX1) {
+                            ctx.lineTo(rX1, rightH - sL.rt)
+                            ctx.arcTo(rX1, rightH, rX1 + sL.rt, rightH, sL.rt)
+                            ctx.lineTo(effX1 - sL.fa, rightH)
+                            ctx.quadraticCurveTo(effX1, rightH, effX1, rightH + sL.fv)
+                        }
+                        ctx.lineTo(effX1, py - pRC.rt)
+                        ctx.arcTo(effX1, py, effX1 + pRC.rt, py, pRC.rt)
+                        if (touchesArm) {
+                            ctx.lineTo(W - armT - pRC.fa, py)
+                            ctx.quadraticCurveTo(W - armT, py, W - armT, py + pRC.fv)
+                        } else {
+                            ctx.lineTo(px2 - pRC.rt, py)
+                            ctx.arcTo(px2, py, px2, py - pRC.rt, pRC.rt)
+                            ctx.lineTo(px2, rightH + pRC.fv)
+                            ctx.quadraticCurveTo(px2, rightH, px2 + pRC.fa, rightH)
+                            ctx.lineTo(W - armT - faR, rightH)
+                            ctx.quadraticCurveTo(W - armT, rightH, W - armT, rightH + fvR)
+                        }
+                    } else {
+                        ctx.lineTo(rX1, rightH - rtR)
+                        ctx.arcTo(rX1, rightH, rX1 + rtR, rightH, rtR)
+                        ctx.lineTo(W - armT - faR, rightH)
+                        ctx.quadraticCurveTo(W - armT, rightH, W - armT, rightH + fvR)
+                    }
                 } else {
                     ctx.lineTo(W - armT - r, armT)
                     ctx.arcTo(W - armT, armT, W - armT, armT + r, r)
@@ -1364,10 +1455,41 @@ PanelWindow {
                 if (isBot && rightActive) {
                     const botRightY = H - rightH
                     const botArmY = H - armT
-                    ctx.lineTo(W - armT, botRightY - fvR)
-                    ctx.quadraticCurveTo(W - armT, botRightY, W - armT - faR, botRightY)
-                    ctx.lineTo(rX1 + rtR, botRightY)
-                    ctx.arcTo(rX1, botRightY, rX1, botRightY + rtR, rtR)
+                    if (hasPR) {
+                        const px1 = pR.x, px2 = pR.x + pR.w, py = H - (rightH + pR.h)
+                        const touchesArm = px2 >= W - armT - 2
+                        const sL = stepRadii(px1 - rX1, pR.h, r)
+                        const effX1 = sL.flush ? rX1 : px1
+                        if (touchesArm) {
+                            ctx.lineTo(W - armT, py - pRC.fv)
+                            ctx.quadraticCurveTo(W - armT, py, W - armT - pRC.fa, py)
+                        } else {
+                            ctx.lineTo(W - armT, botRightY - fvR)
+                            ctx.quadraticCurveTo(W - armT, botRightY, W - armT - faR, botRightY)
+                            ctx.lineTo(px2 + pRC.fa, botRightY)
+                            ctx.quadraticCurveTo(px2, botRightY, px2, botRightY - pRC.fv)
+                            ctx.lineTo(px2, py + pRC.rt)
+                            ctx.arcTo(px2, py, px2 - pRC.rt, py, pRC.rt)
+                        }
+                        ctx.lineTo(effX1 + pRC.rt, py)
+                        ctx.arcTo(effX1, py, effX1, py + pRC.rt, pRC.rt)
+                        if (!sL.flush && px1 < rX1) {
+                            ctx.lineTo(effX1, botRightY - sL.rt)
+                            ctx.arcTo(effX1, botRightY, effX1 + sL.rt, botRightY, sL.rt)
+                            ctx.lineTo(rX1 - sL.fa, botRightY)
+                            ctx.quadraticCurveTo(rX1, botRightY, rX1, botRightY + sL.fv)
+                        } else if (!sL.flush && px1 > rX1) {
+                            ctx.lineTo(effX1, botRightY - sL.fv)
+                            ctx.quadraticCurveTo(effX1, botRightY, effX1 - sL.fa, botRightY)
+                            ctx.lineTo(rX1 + sL.rt, botRightY)
+                            ctx.arcTo(rX1, botRightY, rX1, botRightY + sL.rt, sL.rt)
+                        }
+                    } else {
+                        ctx.lineTo(W - armT, botRightY - fvR)
+                        ctx.quadraticCurveTo(W - armT, botRightY, W - armT - faR, botRightY)
+                        ctx.lineTo(rX1 + rtR, botRightY)
+                        ctx.arcTo(rX1, botRightY, rX1, botRightY + rtR, rtR)
+                    }
                     ctx.lineTo(rX1, botArmY - fvR)
                     ctx.quadraticCurveTo(rX1, botArmY, rX1 - faR, botArmY)
                 } else {
@@ -1380,10 +1502,40 @@ PanelWindow {
                     const botArmY = H - armT
                     ctx.lineTo(cX2 + fa, botArmY)
                     ctx.quadraticCurveTo(cX2, botArmY, cX2, botArmY - fv)
-                    ctx.lineTo(cX2, botTabY + rt)
-                    ctx.arcTo(cX2, botTabY, cX2 - rt, botTabY, rt)
-                    ctx.lineTo(cX1 + rt, botTabY)
-                    ctx.arcTo(cX1, botTabY, cX1, botTabY + rt, rt)
+                    if (hasPC) {
+                        const px1 = pC.x, px2 = pC.x + pC.w, py = H - (centerH + pC.h)
+                        if (px2 > cX2 + 2) {
+                            ctx.lineTo(cX2, botTabY + pCC.fv)
+                            ctx.quadraticCurveTo(cX2, botTabY, cX2 + pCC.fa, botTabY)
+                            ctx.lineTo(px2 - pCC.rt, botTabY)
+                            ctx.arcTo(px2, botTabY, px2, botTabY - pCC.rt, pCC.rt)
+                        } else if (px2 < cX2 - 2) {
+                            ctx.lineTo(cX2, botTabY + rt)
+                            ctx.arcTo(cX2, botTabY, cX2 - rt, botTabY, rt)
+                            ctx.lineTo(px2 + pCC.fa, botTabY)
+                            ctx.quadraticCurveTo(px2, botTabY, px2, botTabY - pCC.fv)
+                        }
+                        ctx.lineTo(px2, py + pCC.rt)
+                        ctx.arcTo(px2, py, px2 - pCC.rt, py, pCC.rt)
+                        ctx.lineTo(px1 + pCC.rt, py)
+                        ctx.arcTo(px1, py, px1, py + pCC.rt, pCC.rt)
+                        if (px1 < cX1 - 2) {
+                            ctx.lineTo(px1, botTabY - pCC.rt)
+                            ctx.arcTo(px1, botTabY, px1 + pCC.rt, botTabY, pCC.rt)
+                            ctx.lineTo(cX1 - pCC.fa, botTabY)
+                            ctx.quadraticCurveTo(cX1, botTabY, cX1, botTabY + pCC.fv)
+                        } else if (px1 > cX1 + 2) {
+                            ctx.lineTo(px1, botTabY - pCC.fv)
+                            ctx.quadraticCurveTo(px1, botTabY, px1 - pCC.fa, botTabY)
+                            ctx.lineTo(cX1 + rt, botTabY)
+                            ctx.arcTo(cX1, botTabY, cX1, botTabY + rt, rt)
+                        }
+                    } else {
+                        ctx.lineTo(cX2, botTabY + rt)
+                        ctx.arcTo(cX2, botTabY, cX2 - rt, botTabY, rt)
+                        ctx.lineTo(cX1 + rt, botTabY)
+                        ctx.arcTo(cX1, botTabY, cX1, botTabY + rt, rt)
+                    }
                     ctx.lineTo(cX1, botArmY - fv)
                     ctx.quadraticCurveTo(cX1, botArmY, cX1 - fa, botArmY)
                 }
@@ -1392,20 +1544,58 @@ PanelWindow {
                     const botArmY = H - armT
                     ctx.lineTo(lX2 + faL, botArmY)
                     ctx.quadraticCurveTo(lX2, botArmY, lX2, botArmY - fvL)
-                    ctx.lineTo(lX2, botLeftY + rtL)
-                    ctx.arcTo(lX2, botLeftY, lX2 - rtL, botLeftY, rtL)
-                    ctx.lineTo(armT + faL, botLeftY)
-                    ctx.quadraticCurveTo(armT, botLeftY, armT, botLeftY - fvL)
+                    if (hasPL) {
+                        const px2 = armT + pL.w, py = H - (leftH + pL.h)
+                        if (px2 > lX2 + 2) {
+                            ctx.lineTo(lX2, botLeftY + pLC.fv)
+                            ctx.quadraticCurveTo(lX2, botLeftY, lX2 + pLC.fa, botLeftY)
+                            ctx.lineTo(px2 - pLC.rt, botLeftY)
+                            ctx.arcTo(px2, botLeftY, px2, botLeftY - pLC.rt, pLC.rt)
+                        } else if (px2 < lX2 - 2) {
+                            ctx.lineTo(lX2, botLeftY + rtL)
+                            ctx.arcTo(lX2, botLeftY, lX2 - rtL, botLeftY, rtL)
+                            ctx.lineTo(px2 + pLC.fa, botLeftY)
+                            ctx.quadraticCurveTo(px2, botLeftY, px2, botLeftY - pLC.fv)
+                        }
+                        ctx.lineTo(px2, py + pLC.rt)
+                        ctx.arcTo(px2, py, px2 - pLC.rt, py, pLC.rt)
+                        ctx.lineTo(armT + pLC.fa, py)
+                        ctx.quadraticCurveTo(armT, py, armT, py - pLC.fv)
+                    } else {
+                        ctx.lineTo(lX2, botLeftY + rtL)
+                        ctx.arcTo(lX2, botLeftY, lX2 - rtL, botLeftY, rtL)
+                        ctx.lineTo(armT + faL, botLeftY)
+                        ctx.quadraticCurveTo(armT, botLeftY, armT, botLeftY - fvL)
+                    }
                 } else {
                     ctx.lineTo(armT + r, H - armT)
                     ctx.arcTo(armT, H - armT, armT, H - armT - r, r)
                 }
 
                 if (isTop && leftActive) {
-                    ctx.lineTo(armT, leftH + fvL)
-                    ctx.quadraticCurveTo(armT, leftH, armT + faL, leftH)
-                    ctx.lineTo(lX2 - rtL, leftH)
-                    ctx.arcTo(lX2, leftH, lX2, leftH - rtL, rtL)
+                    if (hasPL) {
+                        const px2 = armT + pL.w, py = leftH + pL.h
+                        ctx.lineTo(armT, py + pLC.fv)
+                        ctx.quadraticCurveTo(armT, py, armT + pLC.fa, py)
+                        ctx.lineTo(px2 - pLC.rt, py)
+                        ctx.arcTo(px2, py, px2, py - pLC.rt, pLC.rt)
+                        if (px2 > lX2 + 2) {
+                            ctx.lineTo(px2, leftH + pLC.rt)
+                            ctx.arcTo(px2, leftH, px2 - pLC.rt, leftH, pLC.rt)
+                            ctx.lineTo(lX2 + pLC.fa, leftH)
+                            ctx.quadraticCurveTo(lX2, leftH, lX2, leftH - pLC.fv)
+                        } else if (px2 < lX2 - 2) {
+                            ctx.lineTo(px2, leftH + pLC.fv)
+                            ctx.quadraticCurveTo(px2, leftH, px2 + pLC.fa, leftH)
+                            ctx.lineTo(lX2 - rtL, leftH)
+                            ctx.arcTo(lX2, leftH, lX2, leftH - rtL, rtL)
+                        }
+                    } else {
+                        ctx.lineTo(armT, leftH + fvL)
+                        ctx.quadraticCurveTo(armT, leftH, armT + faL, leftH)
+                        ctx.lineTo(lX2 - rtL, leftH)
+                        ctx.arcTo(lX2, leftH, lX2, leftH - rtL, rtL)
+                    }
                     ctx.lineTo(lX2, armT + fvL)
                     ctx.quadraticCurveTo(lX2, armT, lX2 + faL, armT)
                 } else {
@@ -1416,10 +1606,29 @@ PanelWindow {
                 if (isTop && leftActive) {
                     ctx.moveTo(lX2 + faL, armT)
                     ctx.quadraticCurveTo(lX2, armT, lX2, armT + fvL)
-                    ctx.lineTo(lX2, leftH - rtL)
-                    ctx.arcTo(lX2, leftH, lX2 - rtL, leftH, rtL)
-                    ctx.lineTo(armT + faL, leftH)
-                    ctx.quadraticCurveTo(armT, leftH, armT, leftH + fvL)
+                    if (hasPL) {
+                        const px2 = armT + pL.w, py = leftH + pL.h
+                        if (px2 > lX2 + 2) {
+                            ctx.lineTo(lX2, leftH - pLC.fv)
+                            ctx.quadraticCurveTo(lX2, leftH, lX2 + pLC.fa, leftH)
+                            ctx.lineTo(px2 - pLC.rt, leftH)
+                            ctx.arcTo(px2, leftH, px2, leftH + pLC.rt, pLC.rt)
+                        } else if (px2 < lX2 - 2) {
+                            ctx.lineTo(lX2, leftH - rtL)
+                            ctx.arcTo(lX2, leftH, lX2 - rtL, leftH, rtL)
+                            ctx.lineTo(px2 + pLC.fa, leftH)
+                            ctx.quadraticCurveTo(px2, leftH, px2, leftH + pLC.fv)
+                        }
+                        ctx.lineTo(px2, py - pLC.rt)
+                        ctx.arcTo(px2, py, px2 - pLC.rt, py, pLC.rt)
+                        ctx.lineTo(armT + pLC.fa, py)
+                        ctx.quadraticCurveTo(armT, py, armT, py + pLC.fv)
+                    } else {
+                        ctx.lineTo(lX2, leftH - rtL)
+                        ctx.arcTo(lX2, leftH, lX2 - rtL, leftH, rtL)
+                        ctx.lineTo(armT + faL, leftH)
+                        ctx.quadraticCurveTo(armT, leftH, armT, leftH + fvL)
+                    }
                 } else {
                     ctx.moveTo(armT + r, armT)
                     ctx.arcTo(armT, armT, armT, armT + r, r)
@@ -1428,10 +1637,29 @@ PanelWindow {
                 if (isBot && leftActive) {
                     const botLeftY = H - leftH
                     const botArmY = H - armT
-                    ctx.lineTo(armT, botLeftY - fvL)
-                    ctx.quadraticCurveTo(armT, botLeftY, armT + faL, botLeftY)
-                    ctx.lineTo(lX2 - rtL, botLeftY)
-                    ctx.arcTo(lX2, botLeftY, lX2, botLeftY + rtL, rtL)
+                    if (hasPL) {
+                        const px2 = armT + pL.w, py = H - (leftH + pL.h)
+                        ctx.lineTo(armT, py - pLC.fv)
+                        ctx.quadraticCurveTo(armT, py, armT + pLC.fa, py)
+                        ctx.lineTo(px2 - pLC.rt, py)
+                        ctx.arcTo(px2, py, px2, py + pLC.rt, pLC.rt)
+                        if (px2 > lX2 + 2) {
+                            ctx.lineTo(px2, botLeftY - pLC.rt)
+                            ctx.arcTo(px2, botLeftY, px2 - pLC.rt, botLeftY, pLC.rt)
+                            ctx.lineTo(lX2 + pLC.fa, botLeftY)
+                            ctx.quadraticCurveTo(lX2, botLeftY, lX2, botLeftY + pLC.fv)
+                        } else if (px2 < lX2 - 2) {
+                            ctx.lineTo(px2, botLeftY - pLC.fv)
+                            ctx.quadraticCurveTo(px2, botLeftY, px2 + pLC.fa, botLeftY)
+                            ctx.lineTo(lX2 - rtL, botLeftY)
+                            ctx.arcTo(lX2, botLeftY, lX2, botLeftY + rtL, rtL)
+                        }
+                    } else {
+                        ctx.lineTo(armT, botLeftY - fvL)
+                        ctx.quadraticCurveTo(armT, botLeftY, armT + faL, botLeftY)
+                        ctx.lineTo(lX2 - rtL, botLeftY)
+                        ctx.arcTo(lX2, botLeftY, lX2, botLeftY + rtL, rtL)
+                    }
                     ctx.lineTo(lX2, botArmY - fvL)
                     ctx.quadraticCurveTo(lX2, botArmY, lX2 + faL, botArmY)
                 } else {
@@ -1444,10 +1672,40 @@ PanelWindow {
                     const botArmY = H - armT
                     ctx.lineTo(cX1 - fa, botArmY)
                     ctx.quadraticCurveTo(cX1, botArmY, cX1, botArmY - fv)
-                    ctx.lineTo(cX1, botTabY + rt)
-                    ctx.arcTo(cX1, botTabY, cX1 + rt, botTabY, rt)
-                    ctx.lineTo(cX2 - rt, botTabY)
-                    ctx.arcTo(cX2, botTabY, cX2, botTabY + rt, rt)
+                    if (hasPC) {
+                        const px1 = pC.x, px2 = pC.x + pC.w, py = H - (centerH + pC.h)
+                        if (px1 < cX1 - 2) {
+                            ctx.lineTo(cX1, botTabY + pCC.fv)
+                            ctx.quadraticCurveTo(cX1, botTabY, cX1 - pCC.fa, botTabY)
+                            ctx.lineTo(px1 + pCC.rt, botTabY)
+                            ctx.arcTo(px1, botTabY, px1, botTabY - pCC.rt, pCC.rt)
+                        } else if (px1 > cX1 + 2) {
+                            ctx.lineTo(cX1, botTabY + rt)
+                            ctx.arcTo(cX1, botTabY, cX1 + rt, botTabY, rt)
+                            ctx.lineTo(px1 - pCC.fa, botTabY)
+                            ctx.quadraticCurveTo(px1, botTabY, px1, botTabY - pCC.fv)
+                        }
+                        ctx.lineTo(px1, py + pCC.rt)
+                        ctx.arcTo(px1, py, px1 + pCC.rt, py, pCC.rt)
+                        ctx.lineTo(px2 - pCC.rt, py)
+                        ctx.arcTo(px2, py, px2, py + pCC.rt, pCC.rt)
+                        if (px2 > cX2 + 2) {
+                            ctx.lineTo(px2, botTabY - pCC.rt)
+                            ctx.arcTo(px2, botTabY, px2 - pCC.rt, botTabY, pCC.rt)
+                            ctx.lineTo(cX2 + pCC.fa, botTabY)
+                            ctx.quadraticCurveTo(cX2, botTabY, cX2, botTabY + pCC.fv)
+                        } else if (px2 < cX2 - 2) {
+                            ctx.lineTo(px2, botTabY - pCC.fv)
+                            ctx.quadraticCurveTo(px2, botTabY, px2 + pCC.fa, botTabY)
+                            ctx.lineTo(cX2 - rt, botTabY)
+                            ctx.arcTo(cX2, botTabY, cX2, botTabY + rt, rt)
+                        }
+                    } else {
+                        ctx.lineTo(cX1, botTabY + rt)
+                        ctx.arcTo(cX1, botTabY, cX1 + rt, botTabY, rt)
+                        ctx.lineTo(cX2 - rt, botTabY)
+                        ctx.arcTo(cX2, botTabY, cX2, botTabY + rt, rt)
+                    }
                     ctx.lineTo(cX2, botArmY - fv)
                     ctx.quadraticCurveTo(cX2, botArmY, cX2 + fa, botArmY)
                 }
@@ -1456,20 +1714,82 @@ PanelWindow {
                     const botArmY = H - armT
                     ctx.lineTo(rX1 - faR, botArmY)
                     ctx.quadraticCurveTo(rX1, botArmY, rX1, botArmY - fvR)
-                    ctx.lineTo(rX1, botRightY + rtR)
-                    ctx.arcTo(rX1, botRightY, rX1 + rtR, botRightY, rtR)
-                    ctx.lineTo(W - armT - faR, botRightY)
-                    ctx.quadraticCurveTo(W - armT, botRightY, W - armT, botRightY - fvR)
+                    if (hasPR) {
+                        const px1 = pR.x, px2 = pR.x + pR.w, py = H - (rightH + pR.h)
+                        const touchesArm = px2 >= W - armT - 2
+                        const sL = stepRadii(px1 - rX1, pR.h, r)
+                        const effX1 = sL.flush ? rX1 : px1
+                        if (!sL.flush && px1 < rX1) {
+                            ctx.lineTo(rX1, botRightY + sL.fv)
+                            ctx.quadraticCurveTo(rX1, botRightY, rX1 - sL.fa, botRightY)
+                            ctx.lineTo(effX1 + sL.rt, botRightY)
+                            ctx.arcTo(effX1, botRightY, effX1, botRightY - sL.rt, sL.rt)
+                        } else if (!sL.flush && px1 > rX1) {
+                            ctx.lineTo(rX1, botRightY + sL.rt)
+                            ctx.arcTo(rX1, botRightY, rX1 + sL.rt, botRightY, sL.rt)
+                            ctx.lineTo(effX1 - sL.fa, botRightY)
+                            ctx.quadraticCurveTo(effX1, botRightY, effX1, botRightY - sL.fv)
+                        }
+                        ctx.lineTo(effX1, py + pRC.rt)
+                        ctx.arcTo(effX1, py, effX1 + pRC.rt, py, pRC.rt)
+                        if (touchesArm) {
+                            ctx.lineTo(W - armT - pRC.fa, py)
+                            ctx.quadraticCurveTo(W - armT, py, W - armT, py - pRC.fv)
+                        } else {
+                            ctx.lineTo(px2 - pRC.rt, py)
+                            ctx.arcTo(px2, py, px2, py + pRC.rt, pRC.rt)
+                            ctx.lineTo(px2, botRightY - pRC.fv)
+                            ctx.quadraticCurveTo(px2, botRightY, px2 + pRC.fa, botRightY)
+                            ctx.lineTo(W - armT - faR, botRightY)
+                            ctx.quadraticCurveTo(W - armT, botRightY, W - armT, botRightY - fvR)
+                        }
+                    } else {
+                        ctx.lineTo(rX1, botRightY + rtR)
+                        ctx.arcTo(rX1, botRightY, rX1 + rtR, botRightY, rtR)
+                        ctx.lineTo(W - armT - faR, botRightY)
+                        ctx.quadraticCurveTo(W - armT, botRightY, W - armT, botRightY - fvR)
+                    }
                 } else {
                     ctx.lineTo(W - armT - r, H - armT)
                     ctx.arcTo(W - armT, H - armT, W - armT, H - armT - r, r)
                 }
 
                 if (isTop && rightActive) {
-                    ctx.lineTo(W - armT, rightH + fvR)
-                    ctx.quadraticCurveTo(W - armT, rightH, W - armT - faR, rightH)
-                    ctx.lineTo(rX1 + rtR, rightH)
-                    ctx.arcTo(rX1, rightH, rX1, rightH - rtR, rtR)
+                    if (hasPR) {
+                        const px1 = pR.x, px2 = pR.x + pR.w, py = rightH + pR.h
+                        const touchesArm = px2 >= W - armT - 2
+                        const sL = stepRadii(px1 - rX1, pR.h, r)
+                        const effX1 = sL.flush ? rX1 : px1
+                        if (touchesArm) {
+                            ctx.lineTo(W - armT, py + pRC.fv)
+                            ctx.quadraticCurveTo(W - armT, py, W - armT - pRC.fa, py)
+                        } else {
+                            ctx.lineTo(W - armT, rightH + fvR)
+                            ctx.quadraticCurveTo(W - armT, rightH, W - armT - faR, rightH)
+                            ctx.lineTo(px2 + pRC.fa, rightH)
+                            ctx.quadraticCurveTo(px2, rightH, px2, rightH + pRC.fv)
+                            ctx.lineTo(px2, py - pRC.rt)
+                            ctx.arcTo(px2, py, px2 - pRC.rt, py, pRC.rt)
+                        }
+                        ctx.lineTo(effX1 + pRC.rt, py)
+                        ctx.arcTo(effX1, py, effX1, py - pRC.rt, pRC.rt)
+                        if (!sL.flush && px1 < rX1) {
+                            ctx.lineTo(effX1, rightH + sL.rt)
+                            ctx.arcTo(effX1, rightH, effX1 + sL.rt, rightH, sL.rt)
+                            ctx.lineTo(rX1 - sL.fa, rightH)
+                            ctx.quadraticCurveTo(rX1, rightH, rX1, rightH - sL.fv)
+                        } else if (!sL.flush && px1 > rX1) {
+                            ctx.lineTo(effX1, rightH + sL.fv)
+                            ctx.quadraticCurveTo(effX1, rightH, effX1 - sL.fa, rightH)
+                            ctx.lineTo(rX1 + sL.rt, rightH)
+                            ctx.arcTo(rX1, rightH, rX1, rightH - sL.rt, sL.rt)
+                        }
+                    } else {
+                        ctx.lineTo(W - armT, rightH + fvR)
+                        ctx.quadraticCurveTo(W - armT, rightH, W - armT - faR, rightH)
+                        ctx.lineTo(rX1 + rtR, rightH)
+                        ctx.arcTo(rX1, rightH, rX1, rightH - rtR, rtR)
+                    }
                     ctx.lineTo(rX1, armT + fvR)
                     ctx.quadraticCurveTo(rX1, armT, rX1 - faR, armT)
                 } else {
@@ -1480,10 +1800,40 @@ PanelWindow {
                 if (isTop && centerH > armT && cWidth > 0) {
                     ctx.lineTo(cX2 + fa, armT)
                     ctx.quadraticCurveTo(cX2, armT, cX2, armT + fv)
-                    ctx.lineTo(cX2, centerH - rt)
-                    ctx.arcTo(cX2, centerH, cX2 - rt, centerH, rt)
-                    ctx.lineTo(cX1 + rt, centerH)
-                    ctx.arcTo(cX1, centerH, cX1, centerH - rt, rt)
+                    if (hasPC) {
+                        const px1 = pC.x, px2 = pC.x + pC.w, py = centerH + pC.h
+                        if (px2 > cX2 + 2) {
+                            ctx.lineTo(cX2, centerH - pCC.fv)
+                            ctx.quadraticCurveTo(cX2, centerH, cX2 + pCC.fa, centerH)
+                            ctx.lineTo(px2 - pCC.rt, centerH)
+                            ctx.arcTo(px2, centerH, px2, centerH + pCC.rt, pCC.rt)
+                        } else if (px2 < cX2 - 2) {
+                            ctx.lineTo(cX2, centerH - rt)
+                            ctx.arcTo(cX2, centerH, cX2 - rt, centerH, rt)
+                            ctx.lineTo(px2 + pCC.fa, centerH)
+                            ctx.quadraticCurveTo(px2, centerH, px2, centerH + pCC.fv)
+                        }
+                        ctx.lineTo(px2, py - pCC.rt)
+                        ctx.arcTo(px2, py, px2 - pCC.rt, py, pCC.rt)
+                        ctx.lineTo(px1 + pCC.rt, py)
+                        ctx.arcTo(px1, py, px1, py - pCC.rt, pCC.rt)
+                        if (px1 < cX1 - 2) {
+                            ctx.lineTo(px1, centerH + pCC.rt)
+                            ctx.arcTo(px1, centerH, px1 + pCC.rt, centerH, pCC.rt)
+                            ctx.lineTo(cX1 - pCC.fa, centerH)
+                            ctx.quadraticCurveTo(cX1, centerH, cX1, centerH - pCC.fv)
+                        } else if (px1 > cX1 + 2) {
+                            ctx.lineTo(px1, centerH + pCC.fv)
+                            ctx.quadraticCurveTo(px1, centerH, px1 - pCC.fa, centerH)
+                            ctx.lineTo(cX1 + rt, centerH)
+                            ctx.arcTo(cX1, centerH, cX1, centerH - rt, rt)
+                        }
+                    } else {
+                        ctx.lineTo(cX2, centerH - rt)
+                        ctx.arcTo(cX2, centerH, cX2 - rt, centerH, rt)
+                        ctx.lineTo(cX1 + rt, centerH)
+                        ctx.arcTo(cX1, centerH, cX1, centerH - rt, rt)
+                    }
                     ctx.lineTo(cX1, armT + fv)
                     ctx.quadraticCurveTo(cX1, armT, cX1 - fa, armT)
                 }

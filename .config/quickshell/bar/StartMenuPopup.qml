@@ -26,14 +26,19 @@ PanelWindow {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
 
     readonly property bool  _barAtBottom: Config.barPosition === "bottom"
-    readonly property real  _panelMargin: Config.barMode === "fixed" ? (Config.shellArmThickness + 4) : Config.barMode === "shell" ? Config.popupSideMargin : Config.popupSideMargin * 2
+    readonly property bool  _fused: Config.barMode === "fixed" && Config.fixedFusedPanels
+    readonly property real  _panelMargin: _fused ? Config.shellArmThickness : Config.barMode === "fixed" ? (Config.shellArmThickness + 4) : Config.barMode === "shell" ? Config.popupSideMargin : Config.popupSideMargin * 2
     readonly property real  _panelRadius: Config.barMode === "island" ? Config.islandRadius : Config.barRadius
-    property real _barGap: Config.barMode === "fixed"
-        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
-        : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4)
-    property real _barGapBot: Config.barMode === "fixed"
-        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
-        : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)
+    property real _barGap: _fused
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+        : Config.barMode === "fixed"
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4)
+    property real _barGapBot: _fused
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+        : Config.barMode === "fixed"
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)
 
     anchors {
         top:    !_barAtBottom
@@ -74,20 +79,82 @@ PanelWindow {
         y: _barAtBottom ? (parent.height - height) : 0
         width: 340
         height: Math.min(mainCol.implicitHeight + 18, 690)
-        color: Theme.blurBackground
+        // Fused mode: Bar.qml paints this panel's backdrop from the
+        // FusedPopups slot published in _syncFused() below, which only runs on
+        // heightChanged. So the shape can only animate as fast as panelRect
+        // itself animates. The expandable sections are therefore toggled
+        // instantly while fused (their Behaviors are gated off) and revealed by
+        // this animation + clip — the same contract CalendarPopup and the
+        // notifications history panel use. Leaving the animation on the
+        // sections instead makes the fused shape trail them by the
+        // layout-polish stages between _animH and mainCol.implicitHeight and
+        // settle only after they finish.
+        Behavior on height { enabled: startMenuPanel._fused; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        clip: true
+        color: startMenuPanel._fused ? "transparent" : (Config.barRectBgStyle === "gradient" ? "transparent" : Theme.blurBackground)
         //radius: startMenuPanel._panelRadius
-        topLeftRadius: 20
-        topRightRadius: 20
-        bottomLeftRadius: 20
-        bottomRightRadius: 20
+        topLeftRadius:     (startMenuPanel._fused && !startMenuPanel._barAtBottom) ? Config.shellInnerRadius : 20
+        topRightRadius:    startMenuPanel._fused ? 0 : 20
+        bottomLeftRadius:  (startMenuPanel._fused && startMenuPanel._barAtBottom)  ? Config.shellInnerRadius : 20
+        bottomRightRadius: startMenuPanel._fused ? 0 : 20
         focus: true
-        border.width: Config.barBorderWidth
+        border.width: startMenuPanel._fused ? 0 : Config.barBorderWidth
         border.color: Qt.rgba(Config.barBorderColor.r, Config.barBorderColor.g,
                       Config.barBorderColor.b, Config.barBorderAlpha)
-        opacity: startMenuPanel._stateVisible ? 1.0 : 0.0
-        scale: startMenuPanel._stateVisible ? 1.0 : 0.92
+
+        Rectangle {
+            anchors { fill: parent; margins: parent.border.width }
+            radius: 20
+            visible: !startMenuPanel._fused && Config.barRectBgStyle === "gradient"
+            z: -1
+            gradient: Gradient {
+                orientation: Gradient.Vertical
+                GradientStop { position: 0.0; color: Theme.cScrim }
+                GradientStop { position: 0.5; color: Theme.cInversePrimary }
+                GradientStop { position: 1.0; color: Theme.cScrim }
+            }
+        }
+
+        // Publish off the *state*, not the window: the window stays mapped for
+        // the 220 ms exit animation, so following its visibility left the
+        // painted backdrop up long after the content had started fading out.
+        function _syncFused() {
+            const on = startMenuPanel._fused && startMenuPanel._stateVisible
+            const sw = startMenuPanel.screen ? startMenuPanel.screen.width : 0
+            if (on && sw <= 0) return   // unmapped: wait for onScreenChanged
+            const sx = Math.round(sw - startMenuPanel._panelMargin - width)
+            FusedPopups.set("start", "right", on, sx, width, height)
+        }
+        onWidthChanged: _syncFused()
+        onHeightChanged: _syncFused()
+        Connections {
+            target: startMenuPanel
+            function onVisibleChanged() { panelRect._syncFused() }
+            function on_StateVisibleChanged() { panelRect._syncFused() }
+            function onScreenChanged() { panelRect._syncFused() }
+            function on_FusedChanged() { panelRect._syncFused() }
+        }
+        Connections {
+            target: FusedPopups
+            function onClosedByFusion(id) { if (id === "start") StartMenuState.menuVisible = false }
+        }
+        Component.onCompleted: _syncFused()
+        Component.onDestruction: FusedPopups.set("start", "right", false, 0, 0, 0)
+        // Fused: the card is driven by the backdrop's own progress instead of a
+        // private fade, so the two can't be a frame apart at either end — no
+        // opacity Behavior here, and the slide shares the same number.
+        readonly property real _fuseProg: startMenuPanel._fused
+            ? FusedPopups.shapeProgress("start") : 1.0
+        opacity: startMenuPanel._fused ? panelRect._fuseProg
+                                       : (startMenuPanel._stateVisible ? 1.0 : 0.0)
+        scale: startMenuPanel._fused ? 1.0 : (startMenuPanel._stateVisible ? 1.0 : 0.92)
         transformOrigin: startMenuPanel._barAtBottom ? Item.BottomRight : Item.TopRight
-        Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        transform: Translate {
+            y: startMenuPanel._fused
+                ? (1.0 - panelRect._fuseProg) * (startMenuPanel._barAtBottom ? 12 : -12)
+                : 0
+        }
+        Behavior on opacity { enabled: !startMenuPanel._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         Behavior on scale   { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         Keys.onEscapePressed: StartMenuState.menuVisible = false
         Connections { target: StartMenuState; function onMenuVisibleChanged() { if (StartMenuState.menuVisible) panelRect.forceActiveFocus() } }
@@ -291,7 +358,7 @@ PanelWindow {
                             height: _shouldShow && StartMenuState.micInputs && StartMenuState.micInputs.length > 0 ? 28 : 0
                             visible: height > 0
                             clip: true
-                            Behavior on height { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                            Behavior on height { enabled: !startMenuPanel._fused; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
                             Flickable {
                                 id: micInputsFlick
@@ -578,7 +645,7 @@ PanelWindow {
                     readonly property real _targetH: StartMenuState.networkExpanded ? Math.min(netListCol.implicitHeight, _maxHeight) : 0
                     property real _animH: 0
                     Binding on _animH { value: netListWrap._targetH }
-                    Behavior on _animH { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                    Behavior on _animH { enabled: !startMenuPanel._fused; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                     implicitHeight: _animH
                     Layout.preferredHeight: _animH
                     height: _animH
@@ -952,7 +1019,7 @@ PanelWindow {
                     readonly property real _targetH: StartMenuState.btExpanded ? (btToolbar.implicitHeight + 4 + _btListH) : 0
                     property real _animH: 0
                     Binding on _animH { value: btSectionWrap._targetH }
-                    Behavior on _animH { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                    Behavior on _animH { enabled: !startMenuPanel._fused; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                     implicitHeight: _animH
                     Layout.preferredHeight: _animH
                     height: _animH

@@ -203,7 +203,7 @@ Item {
     property var    txParts: []
     property bool   txNeedsSudo: false
     property string txAuthError: ""
-    property var    txLogLines: []
+    ListModel { id: txLogModel }
     property int    txExitCode: -1
 
     // The stream is a log, not a terminal, so escape sequences must never survive as
@@ -240,16 +240,18 @@ Item {
         const seg = (isCr ? s.slice(1) : s).replace(/\r$/, "").split("\r")
         const clean = _stripAnsi(seg[seg.length - 1]).replace(/\s+$/, "")
         if (clean === "") return
-        if (isCr && _txLogLastCr && txLogLines.length > 0) {
-            txLogLines = txLogLines.slice(0, txLogLines.length - 1).concat([clean])
+        if (isCr && _txLogLastCr && txLogModel.count > 0) {
+            txLogModel.setProperty(txLogModel.count - 1, "lineText", clean)
         } else {
-            const next = txLogLines.concat([clean])
-            txLogLines = next.length > 350 ? next.slice(next.length - 350) : next
+            txLogModel.append({ lineText: clean })
+            if (txLogModel.count > 350) txLogModel.remove(0)
         }
         _txLogLastCr = isCr
-        Qt.callLater(function() {
-            if (txLogList.count > 0) txLogList.positionViewAtEnd()
-        })
+        if (!isCr) {
+            Qt.callLater(function() {
+                if (txLogList.count > 0) txLogList.positionViewAtEnd()
+            })
+        }
     }
 
     // One spawn, one authentication. pkg-priv-run.sh allocates the PTY, opens the
@@ -261,7 +263,7 @@ Item {
         txAuthOpen = false
         txAuthError = ""
         txLogOpen = true
-        txLogLines = []
+        txLogModel.clear()
         _txLogLastCr = false
         txExitCode = -1
         busy = true
@@ -930,13 +932,13 @@ Item {
                     ListView {
                         id: txLogList
                         anchors { fill: parent; margins: 8 }
-                        model: tabRoot.txLogLines
+                        model: txLogModel
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
                         delegate: Text {
-                            required property string modelData
+                            required property string lineText
                             width: txLogList.width
-                            text: modelData
+                            text: lineText
                             font.family: Config.labelFont
                             font.pixelSize: 11
                             color: Theme.cOnSurf

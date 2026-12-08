@@ -858,22 +858,40 @@ Item {
         width: gaugesCard.implicitWidth + 24
         implicitHeight: gaugesCard.implicitHeight + 24
 
-        topLeftRadius: 20
-        topRightRadius: 20
-        bottomLeftRadius: 20
-        bottomRightRadius: 20
-        color: Theme.blurBackground
-        border.width: Config.barBorderWidth
+        readonly property bool _fused: popupMode && Config.barMode === "fixed" && Config.fixedFusedPanels
+        topLeftRadius:     (_fused && Config.barPosition !== "bottom") ? Config.shellInnerRadius : 20
+        topRightRadius:    _fused ? 0 : 20
+        bottomLeftRadius:  (_fused && Config.barPosition === "bottom") ? Config.shellInnerRadius : 20
+        bottomRightRadius: _fused ? 0 : 20
+        color: _fused ? "transparent" : (Config.barRectBgStyle === "gradient" ? "transparent" : Theme.blurBackground)
+        border.width: _fused ? 0 : Config.barBorderWidth
+
+        Rectangle {
+            anchors { fill: parent; margins: parent.border.width }
+            radius: 20
+            visible: !smPanel._fused && Config.barRectBgStyle === "gradient"
+            z: -1
+            gradient: Gradient {
+                orientation: Gradient.Vertical
+                GradientStop { position: 0.0; color: Theme.cScrim }
+                GradientStop { position: 0.5; color: Theme.cInversePrimary }
+                GradientStop { position: 1.0; color: Theme.cScrim }
+            }
+        }
         border.color: Qt.rgba(Config.barBorderColor.r, Config.barBorderColor.g,
                       Config.barBorderColor.b, Config.barBorderAlpha)
 
         // Gate on _hasData: popup stays invisible until the first poll completes,
         // preventing empty-dial flash on first open.
-        scale: popupMode ? (SystemMonitorPopupState.visible && smPanel.root._hasData ? 1.0 : 0.92) : 1.0
+        scale: (popupMode && !smPanel._fused) ? (SystemMonitorPopupState.visible && smPanel.root._hasData ? 1.0 : 0.92) : 1.0
         opacity: popupMode ? (SystemMonitorPopupState.visible && smPanel.root._hasData ? 1.0 : 0.0) : 1.0
         transformOrigin: popupMode && Config.barPosition === "bottom" ? Item.BottomRight : Item.TopRight
-        Behavior on scale   { enabled: popupMode; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-        Behavior on opacity { enabled: popupMode; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on scale   { enabled: popupMode && !smPanel._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        transform: Translate {
+            y: (smPanel.popupMode && smPanel._fused) ? (SystemMonitorPopupState.visible && smPanel.root._hasData ? 0 : (Config.barPosition === "bottom" ? 12 : -12)) : 0
+            Behavior on y { enabled: smPanel.popupMode && smPanel._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        }
+        Behavior on opacity { enabled: popupMode; NumberAnimation { duration: smPanel._fused ? FusedPopups.easeMs : 200; easing.type: Easing.OutCubic } }
 
         GaugesCard {
             id: gaugesCard
@@ -892,13 +910,18 @@ Item {
     PanelWindow {
         id: smPopup
         readonly property bool _barAtBottom: Config.barPosition === "bottom"
-        readonly property real _barGap: Config.barMode === "fixed"
-            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
-            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4)
-        readonly property real _barGapBot: Config.barMode === "fixed"
-            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
-            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)
-        readonly property real _panelMargin: Config.barMode === "fixed" ? (Config.shellArmThickness + 4) : Config.barMode === "shell" ? Config.popupSideMargin : Config.popupSideMargin * 2
+        readonly property bool _fused: Config.barMode === "fixed" && Config.fixedFusedPanels
+        readonly property real _barGap: _fused
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+            : Config.barMode === "fixed"
+                ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+                : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4)
+        readonly property real _barGapBot: _fused
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+            : Config.barMode === "fixed"
+                ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+                : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)
+        readonly property real _panelMargin: _fused ? Config.shellArmThickness : Config.barMode === "fixed" ? (Config.shellArmThickness + 4) : Config.barMode === "shell" ? Config.popupSideMargin : Config.popupSideMargin * 2
 
         // ── Deferred-destroy animation pattern ──────────────────────────────
         property bool _stateVisible: SystemMonitorPopupState.visible
@@ -944,6 +967,42 @@ Item {
                 rightMargin: smPopup._panelMargin
             }
             y: smPopup._barAtBottom ? (parent.height - height) : 0
+
+            // Publish off the *state*, not the window: the window stays mapped
+            // for the 220 ms exit animation, so following its visibility left
+            // the painted backdrop up after the content had started fading out.
+            // Also off _hasData, exactly like the panel's own opacity above: the
+            // gauges are empty until the first poll lands, so publishing then put
+            // the shell extension up at the placeholder size ahead of content
+            // that hadn't been drawn yet. Once data lands the size is the real
+            // one and every later change tracks it frame for frame.
+            function _syncFused() {
+                const on = smPopup._fused && smPopup._stateVisible && smPanelPopup.root._hasData
+                const sw = smPopup.screen ? smPopup.screen.width : 0
+                if (on && sw <= 0) return   // unmapped: wait for onScreenChanged
+                const sx = Math.round(sw - smPopup._panelMargin - width)
+                FusedPopups.set("sysmon", "right", on, sx, width, height)
+            }
+            onWidthChanged: _syncFused()
+            onHeightChanged: _syncFused()
+            Connections {
+                target: smPopup
+                function onVisibleChanged() { smPanelPopup._syncFused() }
+                function on_StateVisibleChanged() { smPanelPopup._syncFused() }
+                function onScreenChanged() { smPanelPopup._syncFused() }
+                function on_FusedChanged() { smPanelPopup._syncFused() }
+            }
+            Connections {
+                target: smPanelPopup.root
+                ignoreUnknownSignals: true
+                function on_HasDataChanged() { smPanelPopup._syncFused() }
+            }
+            Connections {
+                target: FusedPopups
+                function onClosedByFusion(id) { if (id === "sysmon") SystemMonitorPopupState.close() }
+            }
+            Component.onCompleted: _syncFused()
+            Component.onDestruction: FusedPopups.set("sysmon", "right", false, 0, 0, 0)
         }
     }
 

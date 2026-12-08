@@ -12,6 +12,15 @@ Singleton {
     property int hoveredWorkspaceId: -1
     property var windowList: []
 
+    // Fused-mode parity: this popup is hover-driven, so it deliberately does NOT
+    // claim exclusivity on open — brushing past the workspace strip shouldn't
+    // dismiss the control centre. It does step aside when a panel claims, so a
+    // stray hover can't leave two shapes stacked over the shell.
+    readonly property var _fuseListener: Connections {
+        target: FusedPopups
+        function onClosedByFusion(id) { if (id === "workspaces") root.close() }
+    }
+
     readonly property var _getClientsProc: Process {
         id: proc
         command: ["hyprctl", "clients", "-j"]

@@ -65,6 +65,7 @@ LockTransitionOverlay 1.0 LockTransitionOverlay.qml
 # ── qs dock + launcher migration (GJS port) ──
 singleton PinnedAppsState 1.0 PinnedAppsState.qml
 singleton DockState 1.0 DockState.qml
+singleton FusedPopups 1.0 FusedPopups.qml
 singleton HCCLauncherState 1.0 HCCLauncherState.qml
 singleton ClipboardState 1.0 ClipboardState.qml
 singleton GroupsState 1.0 GroupsState.qml

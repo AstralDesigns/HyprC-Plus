@@ -46,10 +46,10 @@ PanelWindow {
     // ── Bar state (read from qs_bar_state.json, same as startmenu) ───────
     property bool   _barAtBottom: Config.barPosition === "bottom"
     property real _barGap: Config.barMode === "fixed"
-        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 6)
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + (Config.fixedFusedPanels ? 0 : 6))
         : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop - 8) : Config.outerMarginTop + 4) + Config.barHeight)
     property real _barGapBot: Config.barMode === "fixed"
-        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 6)
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + (Config.fixedFusedPanels ? 0 : 6))
         : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom - 8) : Config.outerMarginBottom + 4) + Config.barHeight)
     property real   _sideMargin:  Config.outerMarginSide
 
@@ -1034,25 +1034,75 @@ PanelWindow {
         height: ccWin._panelH
         width: 825//ccWin._panelW
 
-        radius: 20
-        color:  Theme.blurBackground
-        border.width: Config.barBorderWidth
+        readonly property bool _fused: Config.barMode === "fixed" && Config.fixedFusedPanels
+        topLeftRadius:     (_fused && !ccWin._barAtBottom) ? Config.shellInnerRadius : 20
+        topRightRadius:    (_fused && !ccWin._barAtBottom) ? Config.shellInnerRadius : 20
+        bottomLeftRadius:  (_fused && ccWin._barAtBottom)  ? Config.shellInnerRadius : 20
+        bottomRightRadius: (_fused && ccWin._barAtBottom)  ? Config.shellInnerRadius : 20
+        color:  _fused ? "transparent" : (Config.barRectBgStyle === "gradient" ? "transparent" : Theme.blurBackground)
+        border.width: _fused ? 0 : Config.barBorderWidth
         border.color: Qt.rgba(Config.barBorderColor.r, Config.barBorderColor.g,
                       Config.barBorderColor.b, Config.barBorderAlpha)
+
+        Rectangle {
+            anchors { fill: parent; margins: parent.border.width }
+            radius: 20
+            visible: !panel._fused && Config.barRectBgStyle === "gradient"
+            z: -1
+            gradient: Gradient {
+                orientation: Gradient.Vertical
+                GradientStop { position: 0.0; color: Theme.cScrim }
+                GradientStop { position: 0.5; color: Theme.cInversePrimary }
+                GradientStop { position: 1.0; color: Theme.cScrim }
+            }
+        }
+
+        function _syncFused() {
+            const on = _fused && ControlCenterState.visible
+            const sw = ccWin.screen ? ccWin.screen.width : 0
+            // The loader creates this panel and its surface together, so on the
+            // first frame the window may not be on a screen yet. A guessed x
+            // would centre the shell extension on the wrong monitor — the
+            // onScreenChanged publish below is the one that lands.
+            if (on && sw <= 0) return
+            const sx = Math.round((sw - width) / 2)
+            FusedPopups.set("cc", "center", on, sx, width, height)
+        }
+        onWidthChanged: _syncFused()
+        onHeightChanged: _syncFused()
+        on_FusedChanged: _syncFused()
+        Connections {
+            target: ControlCenterState
+            function onVisibleChanged() { panel._syncFused() }
+        }
+        Connections {
+            target: ccWin
+            function onScreenChanged() { panel._syncFused() }
+        }
+        Connections {
+            target: FusedPopups
+            function onClosedByFusion(id) { if (id === "cc") ControlCenterState.close() }
+        }
+        Component.onDestruction: FusedPopups.set("cc", "center", false, 0, 0, 0)
         clip: false
 
-        // Scale-in animation from bar direction
-        scale: ControlCenterState.visible ? 1.0 : 0.94
+        // Scale-in (non-fused) or slide-in from bar edge (fused)
+        scale: _fused ? 1.0 : (ControlCenterState.visible ? 1.0 : 0.94)
         transformOrigin: _barAtBottom ? Item.Bottom : Item.Top
         Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        transform: Translate {
+            y: panel._fused ? (ControlCenterState.visible ? 0 : (ccWin._barAtBottom ? 12 : -12)) : 0
+            Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        }
 
         opacity: ControlCenterState.visible ? 1.0 : 0.0
-        Behavior on opacity { NumberAnimation { duration: 140 } }
+        Behavior on opacity { NumberAnimation { duration: panel._fused ? FusedPopups.easeMs : 140 } }
 
         Keys.onEscapePressed: ControlCenterState.close()
         focus: true
 
         Component.onCompleted: {
+            _syncFused()
             // Initialize weather pinned location from settings
             if (ccLocSettings.pinnedName) {
                 ccWin._weatherPinned = true
@@ -1699,6 +1749,12 @@ PanelWindow {
                                             options: ["top","bottom"] //,"left","right" (commented currently broken left&right position)
                                             current: Config.barPosition
                                             onPicked: function(v) { Config.barPosition = v }
+                                        }
+                                        CCToggle {
+                                            visible: Config.barMode === "fixed"
+                                            label: "Fused Panels"
+                                            value: Config.fixedFusedPanels
+                                            onToggled: function(v) { Config.fixedFusedPanels = v }
                                         }
 
                                         CCSection { text: "Corner Radius" }

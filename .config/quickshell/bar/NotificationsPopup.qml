@@ -456,14 +456,19 @@ Item {
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
 
         readonly property bool  _barAtBottom: Config.barPosition === "bottom"
-        readonly property real  _panelMargin: Config.barMode === "fixed" ? (Config.shellArmThickness + 4) : Config.barMode === "shell" ? Config.popupSideMargin : Config.popupSideMargin * 2
+        readonly property bool  _fused: Config.barMode === "fixed" && Config.fixedFusedPanels
+        readonly property real  _panelMargin: _fused ? Config.shellArmThickness : Config.barMode === "fixed" ? (Config.shellArmThickness + 4) : Config.barMode === "shell" ? Config.popupSideMargin : Config.popupSideMargin * 2
         readonly property real  _panelRadius: Config.barMode === "island" ? Config.islandRadius : Config.barRadius
-        readonly property real _barGap: Config.barMode === "fixed"
-            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
-            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4)
-        readonly property real _barGapBot: Config.barMode === "fixed"
-            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
-            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)
+        readonly property real _barGap: _fused
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+            : Config.barMode === "fixed"
+                ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+                : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4)
+        readonly property real _barGapBot: _fused
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+            : Config.barMode === "fixed"
+                ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+                : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)
 
     	// StartMenu-style backdrop: full width, single bar-edge anchor, tall
     	// enough to reach the far screen edge so the z:-1 backdrop catches a click
@@ -503,21 +508,60 @@ Item {
             y: historyWindow._barAtBottom ? (parent.height - height) : 0
             width: 380
             height: Math.min(histScrollContent.implicitHeight + 76, 540)
+            clip: true
             Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-            color: Theme.blurBackground
+            color: historyWindow._fused ? "transparent" : (Config.barRectBgStyle === "gradient" ? "transparent" : Theme.blurBackground)
             //radius: historyWindow._panelRadius
-            topLeftRadius: 20
-            topRightRadius: 20
-            bottomLeftRadius: 20
-            bottomRightRadius: 20
-            border.width: Config.barBorderWidth
+            topLeftRadius:     historyWindow._fused ? 0 : 20
+            topRightRadius:    (historyWindow._fused && !historyWindow._barAtBottom) ? Config.shellInnerRadius : 20
+            bottomLeftRadius:  historyWindow._fused ? 0 : 20
+            bottomRightRadius: (historyWindow._fused && historyWindow._barAtBottom)  ? Config.shellInnerRadius : 20
+            border.width: historyWindow._fused ? 0 : Config.barBorderWidth
             border.color: Qt.rgba(Config.barBorderColor.r, Config.barBorderColor.g,
                           Config.barBorderColor.b, Config.barBorderAlpha)
+
+            Rectangle {
+                anchors { fill: parent; margins: parent.border.width }
+                radius: 20
+                visible: !historyWindow._fused && Config.barRectBgStyle === "gradient"
+                z: -1
+                gradient: Gradient {
+                    orientation: Gradient.Vertical
+                    GradientStop { position: 0.0; color: Theme.cScrim }
+                    GradientStop { position: 0.5; color: Theme.cInversePrimary }
+                    GradientStop { position: 1.0; color: Theme.cScrim }
+                }
+            }
+
+            function _syncFused() {
+                const on = historyWindow._fused && NotificationsState.historyVisible
+                FusedPopups.set("notif", "left", on, historyWindow._panelMargin, width, height)
+            }
+            onWidthChanged: _syncFused()
+            onHeightChanged: _syncFused()
+            Connections {
+                target: historyWindow
+                function on_FusedChanged() { histPanel._syncFused() }
+            }
+            Connections {
+                target: NotificationsState
+                function onHistoryVisibleChanged() { histPanel._syncFused() }
+            }
+            Connections {
+                target: FusedPopups
+                function onClosedByFusion(id) { if (id === "notif") NotificationsState.historyVisible = false }
+            }
+            transform: Translate {
+                y: historyWindow._fused ? (NotificationsState.historyVisible ? 0 : (historyWindow._barAtBottom ? 12 : -12)) : 0
+                Behavior on y { enabled: historyWindow._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            }
+            Component.onCompleted: _syncFused()
+            Component.onDestruction: FusedPopups.set("notif", "left", false, 0, 0, 0)
             // Animate in/out with opacity + scale
             opacity: historyWindow._stateVisible ? 1.0 : 0.0
             scale: historyWindow._stateVisible ? 1.0 : 0.92
             transformOrigin: historyWindow._barAtBottom ? Item.BottomLeft : Item.TopLeft
-            Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: historyWindow._fused ? FusedPopups.easeMs : 200; easing.type: Easing.OutCubic } }
             Behavior on scale   { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
             Keys.onEscapePressed: NotificationsState.historyVisible = false
             focus: true

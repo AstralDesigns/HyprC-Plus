@@ -648,6 +648,16 @@ Item {
                                  popupMode ? 198 : 0)
         width:  implicitWidth
         height: implicitHeight
+        // Fused mode: mpPanel's onHeightChanged below is what publishes this
+        // card's geometry to Bar.qml, which paints the visible backdrop from it.
+        // The equalizer therefore toggles its height instantly while fused (see
+        // eqBody) and is revealed by this animation + clip, so the backdrop
+        // moves on every frame of the expansion — the CalendarPopup contract.
+        // With the animation left on eqBody, the card only follows it through
+        // eqColumn.height -> implicitHeight, which costs layout-polish stages
+        // and leaves the fused shape trailing, then settling after eqBody ends.
+        Behavior on height { enabled: mediaCardMask._fused; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+        clip: true
 
         layer.enabled: true
         layer.effect: MultiEffect {
@@ -660,7 +670,11 @@ Item {
         Rectangle {
             id: mediaCardMask
             anchors.fill: parent
-            radius: 20
+            readonly property bool _fused: popupMode && Config.barMode === "fixed" && Config.fixedFusedPanels
+            topLeftRadius:     _fused ? 0 : 20
+            topRightRadius:    (_fused && Config.barPosition !== "bottom") ? Config.shellInnerRadius : 20
+            bottomLeftRadius:  _fused ? 0 : 20
+            bottomRightRadius: (_fused && Config.barPosition === "bottom") ? Config.shellInnerRadius : 20
             color: "white"
             opacity: 0
             layer.enabled: true
@@ -669,8 +683,22 @@ Item {
         // Base card background
         Rectangle {
             anchors.fill: parent
-            radius: 20
-            color: Theme.blurBackground
+            topLeftRadius:     mediaCardMask.topLeftRadius
+            topRightRadius:    mediaCardMask.topRightRadius
+            bottomLeftRadius:  mediaCardMask.bottomLeftRadius
+            bottomRightRadius: mediaCardMask.bottomRightRadius
+            color: mediaCardMask._fused ? "transparent" : (Config.barRectBgStyle === "gradient" ? "transparent" : Theme.blurBackground)
+            Rectangle {
+                anchors.fill: parent
+                radius: 20
+                visible: !mediaCardMask._fused && Config.barRectBgStyle === "gradient"
+                gradient: Gradient {
+                    orientation: Gradient.Vertical
+                    GradientStop { position: 0.0; color: Theme.cScrim }
+                    GradientStop { position: 0.5; color: Theme.cInversePrimary }
+                    GradientStop { position: 1.0; color: Theme.cScrim }
+                }
+            }
         }
 
         // Blurred album art background + 0.15 InversePrimary tint (margins 12, radius 16)
@@ -726,6 +754,7 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 radius: 16
+                visible: !mediaCardMask._fused
                 color: Qt.rgba(Theme.cInversePrimary.r, Theme.cInversePrimary.g, Theme.cInversePrimary.b, 0.3)
             }
         }
@@ -733,9 +762,12 @@ Item {
         // Card Border
         Rectangle {
             anchors.fill: parent
-            radius: 20
+            topLeftRadius:     mediaCardMask.topLeftRadius
+            topRightRadius:    mediaCardMask.topRightRadius
+            bottomLeftRadius:  mediaCardMask.bottomLeftRadius
+            bottomRightRadius: mediaCardMask.bottomRightRadius
             color: "transparent"
-            border.width: Config.barBorderWidth
+            border.width: mediaCardMask._fused ? 0 : Config.barBorderWidth
             border.color: Qt.rgba(Config.barBorderColor.r, Config.barBorderColor.g,
                                   Config.barBorderColor.b, Config.barBorderAlpha)
         }
@@ -744,6 +776,7 @@ Item {
         Rectangle {
             anchors { top: parent.top; left: parent.left; right: parent.right }
             height: 40; radius: 40; color: "transparent"
+            visible: !mediaCardMask._fused
             gradient: Gradient {
                 GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.06) }
                 GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.00) }
@@ -1220,7 +1253,7 @@ Item {
                 // Smooth reveal: animate height + opacity (clipped) instead of
                 // toggling visibility, mirroring the history panel expansion.
                 height: Config.eqExpanded ? implicitHeight : 0
-                Behavior on height  { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                Behavior on height  { enabled: !mediaCardMask._fused; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
                 Behavior on opacity { NumberAnimation { duration: 200 } }
                 opacity: Config.eqExpanded ? 1.0 : 0.0
                 clip: true
@@ -1319,13 +1352,22 @@ Item {
     PanelWindow {
         id: mpPopup
         readonly property bool _barAtBottom: Config.barPosition === "bottom"
-        readonly property real _barGap: Config.barMode === "fixed"
-            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
-            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4)
-        readonly property real _barGapBot: Config.barMode === "fixed"
-            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
-            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)
-        readonly property real _leftMargin: Config.popupSideMargin
+        readonly property bool _fused: Config.barMode === "fixed" && Config.fixedFusedPanels
+        readonly property real _barGap: _fused
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+            : Config.barMode === "fixed"
+                ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+                : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4)
+        readonly property real _barGapBot: _fused
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+            : Config.barMode === "fixed"
+                ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+                : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)
+        // Same ladder as the other island popups (Notifications/StartMenu/
+        // Weather/SystemMonitor): flush to the shell arm when fused, 4px off it
+        // in plain fixed. Config.popupSideMargin is exactly shellArmThickness
+        // in fixed mode, so falling back to it here left the card flush.
+        readonly property real _leftMargin: _fused ? Config.shellArmThickness : Config.barMode === "fixed" ? (Config.shellArmThickness + 4) : Config.popupSideMargin
 
         anchors { top: !_barAtBottom; bottom: _barAtBottom; left: true; right: true }
         margins {
@@ -1368,9 +1410,43 @@ Item {
             }
             // Cascade open: the Loader recreates this window on every open, so
             // animate opacity/scale on creation (same pattern as notif toasts).
+            // Fused mode takes the other route (StartMenuPopup parity) and reads
+            // the backdrop's own progress: these three animations each start on a
+            // different frame — layout settle, surface map, teardown — and that
+            // one- or two-frame spread is precisely the drift being reported.
+            readonly property real _fuseProg: mpPopup._fused
+                ? FusedPopups.shapeProgress("media") : 1.0
             transformOrigin: mpPopup._barAtBottom ? Item.BottomLeft : Item.TopLeft
-            NumberAnimation on opacity { from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic; running: true }
-            NumberAnimation on scale   { from: 0.92; to: 1; duration: 220; easing.type: Easing.OutCubic; running: true }
+            opacity: mpPopup._fused ? mpPanel._fuseProg : 1.0
+            NumberAnimation on opacity { from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic; running: !mpPopup._fused }
+            NumberAnimation on scale   { from: 0.92; to: 1; duration: 220; easing.type: Easing.OutCubic; running: !mpPopup._fused }
+            transform: Translate {
+                id: mpSlide
+                y: mpPopup._fused
+                    ? (1.0 - mpPanel._fuseProg) * (mpPopup._barAtBottom ? 12 : -12)
+                    : 0
+            }
+
+            function _syncFused() {
+                const on = mpPopup._fused && MediaPlayerPopupState.visible
+                FusedPopups.set("media", "left", on, mpPopup._leftMargin, width, height)
+            }
+            onWidthChanged: _syncFused()
+            onHeightChanged: _syncFused()
+            Connections {
+                target: mpPopup
+                function on_FusedChanged() { mpPanel._syncFused() }
+            }
+            Connections {
+                target: MediaPlayerPopupState
+                function onVisibleChanged() { mpPanel._syncFused() }
+            }
+            Connections {
+                target: FusedPopups
+                function onClosedByFusion(id) { if (id === "media") MediaPlayerPopupState.close() }
+            }
+            Component.onCompleted: _syncFused()
+            Component.onDestruction: FusedPopups.set("media", "left", false, 0, 0, 0)
         }
     }
 

@@ -38,19 +38,38 @@ Item {
 
     component ClockPanel: Rectangle {
         required property var root
+        property bool popupMode: false
+        readonly property bool _fused: popupMode && Config.barMode === "fixed" && Config.fixedFusedPanels
         implicitWidth: 380
         implicitHeight: 150
-        radius: 20
+        topLeftRadius:     (_fused && Config.barPosition !== "bottom") ? Config.shellInnerRadius : 20
+        topRightRadius:    (_fused && Config.barPosition !== "bottom") ? Config.shellInnerRadius : 20
+        bottomLeftRadius:  (_fused && Config.barPosition === "bottom") ? Config.shellInnerRadius : 20
+        bottomRightRadius: (_fused && Config.barPosition === "bottom") ? Config.shellInnerRadius : 20
         clip: true
-        color: Theme.blurBackground
-        border.width: Config.barBorderWidth
+        color: _fused ? "transparent" : (Config.barRectBgStyle === "gradient" ? "transparent" : Theme.blurBackground)
+        border.width: _fused ? 0 : Config.barBorderWidth
         border.color: Qt.rgba(Config.barBorderColor.r, Config.barBorderColor.g,
                       Config.barBorderColor.b, Config.barBorderAlpha)
+
+        Rectangle {
+            anchors { fill: parent; margins: parent.border.width }
+            radius: 20
+            visible: !parent._fused && Config.barRectBgStyle === "gradient"
+            z: -1
+            gradient: Gradient {
+                orientation: Gradient.Vertical
+                GradientStop { position: 0.0; color: Theme.cScrim }
+                GradientStop { position: 0.5; color: Theme.cInversePrimary }
+                GradientStop { position: 1.0; color: Theme.cScrim }
+            }
+        }
 
         Rectangle {
             anchors { top: parent.top; left: parent.left; right: parent.right }
             height: 35
             radius: 35
+            visible: !parent._fused
             color: "transparent"
             gradient: Gradient {
                 GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.06) }
@@ -448,12 +467,17 @@ Item {
     PanelWindow {
         id: clkPopup
         readonly property bool _barAtBottom: Config.barPosition === "bottom"
-        readonly property real _barGap: Config.barMode === "fixed"
-            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
-            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop - 8) : Config.outerMarginTop + 4) + Config.barHeight)
-        readonly property real _barGapBot: Config.barMode === "fixed"
-            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
-            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom - 8) : Config.outerMarginBottom + 4) + Config.barHeight)
+        readonly property bool _fused: Config.barMode === "fixed" && Config.fixedFusedPanels
+        readonly property real _barGap: _fused
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+            : Config.barMode === "fixed"
+                ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+                : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop - 8) : Config.outerMarginTop + 4) + Config.barHeight)
+        readonly property real _barGapBot: _fused
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+            : Config.barMode === "fixed"
+                ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+                : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom - 8) : Config.outerMarginBottom + 4) + Config.barHeight)
 
         // ── Deferred-destroy animation pattern ──────────────────────────────
         // Surface stays alive during exit animation so the panel can animate
@@ -496,16 +520,47 @@ Item {
         ClockPanel {
             id: clkPanel
             root: scope
+            popupMode: true
             anchors {
                 horizontalCenter: parent.horizontalCenter
             }
             y: clkPopup._barAtBottom ? (parent.height - height) : 0
             // Animate in/out with opacity + scale
             opacity: clkPopup._stateVisible ? 1.0 : 0.0
-            scale:   clkPopup._stateVisible ? 1.0 : 0.92
+            scale:   clkPanel._fused ? 1.0 : (clkPopup._stateVisible ? 1.0 : 0.92)
             transformOrigin: clkPopup._barAtBottom ? Item.Bottom : Item.Top
-            Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-            Behavior on scale   { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation { duration: clkPanel._fused ? FusedPopups.easeMs : 200; easing.type: Easing.OutCubic } }
+            Behavior on scale   { enabled: !clkPanel._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            transform: Translate {
+                y: clkPanel._fused ? (clkPopup._stateVisible ? 0 : (clkPopup._barAtBottom ? 12 : -12)) : 0
+                Behavior on y { enabled: clkPanel._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            }
+
+            // Publish off the *state*, not the window: the window stays mapped
+            // for the 220 ms exit animation, so following its visibility left
+            // the painted backdrop up after the content had started fading out.
+            function _syncFused() {
+                const on = clkPopup._fused && clkPopup._stateVisible
+                const sw = clkPopup.screen ? clkPopup.screen.width : 0
+                if (on && sw <= 0) return   // unmapped: wait for onScreenChanged
+                const sx = Math.round((sw - width) / 2)
+                FusedPopups.set("clock", "center", on, sx, width, height)
+            }
+            onWidthChanged: _syncFused()
+            onHeightChanged: _syncFused()
+            Connections {
+                target: clkPopup
+                function onVisibleChanged() { clkPanel._syncFused() }
+                function on_StateVisibleChanged() { clkPanel._syncFused() }
+                function onScreenChanged() { clkPanel._syncFused() }
+                function on_FusedChanged() { clkPanel._syncFused() }
+            }
+            Connections {
+                target: FusedPopups
+                function onClosedByFusion(id) { if (id === "clock") ClockPopupState.close() }
+            }
+            Component.onCompleted: _syncFused()
+            Component.onDestruction: FusedPopups.set("clock", "center", false, 0, 0, 0)
         }
     }
 

@@ -55,10 +55,23 @@ PanelWindow {
         implicitWidth:  Math.max(24, wsAppRow.implicitWidth + 14)
 
         radius: Math.min(22, implicitHeight / 2)
-        color: Theme.blurBackground
+        color: Config.barRectBgStyle === "gradient" ? "transparent" : Theme.blurBackground
         border.width: Config.barBorderWidth
         border.color: Qt.rgba(Config.barBorderColor.r, Config.barBorderColor.g,
                       Config.barBorderColor.b, Config.barBorderAlpha)
+
+        Rectangle {
+            anchors { fill: parent; margins: parent.border.width }
+            radius: parent.radius
+            visible: Config.barRectBgStyle === "gradient"
+            z: -1
+            gradient: Gradient {
+                orientation: Gradient.Vertical
+                GradientStop { position: 0.0; color: Theme.cScrim }
+                GradientStop { position: 0.5; color: Theme.cInversePrimary }
+                GradientStop { position: 1.0; color: Theme.cScrim }
+            }
+        }
 
         HoverHandler {
             onHoveredChanged: {
