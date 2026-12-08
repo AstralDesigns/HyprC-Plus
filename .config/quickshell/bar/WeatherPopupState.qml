@@ -162,6 +162,34 @@ QtObject {
         if (!_unitReadProc.running) _unitReadProc.running = true
     }
 
+    // ── Public: the Control Center just pinned a different location ───────
+    // Without this the new place only shows up on the next Config.weatherInterval
+    // tick, because nothing tells the singleton that weather-location.conf changed.
+    // The coordinates are passed in instead of re-read from the file: refresh()
+    // would route through _unitReadProc → _locReadProc (two extra bash passes to
+    // rediscover values the caller already holds) and, worse, a poll pass already
+    // in flight would parse the OLD file. _fetchProc._doFetch() is the same fetch
+    // the pipeline uses, so the cache write, unit rendering and popup bindings all
+    // stay exactly where they were.
+    function applyLocation(lat, lon, name) {
+        root._lat = lat
+        root._lon = lon
+        root.city = (name && name.length) ? name : "Unknown"
+        root._locReady = true
+        _fetchProc._doFetch()
+    }
+
+    // ── Public: the Control Center cleared the pin ──────────────────────
+    // Re-enters at the location read instead of the fetch, because that is the
+    // step which knows the pinned file is gone and whose fall-through order
+    // (waybar-weather-ipinfo.json cache, then ipinfo) is what an unpinned machine
+    // should use. _locReady drops first so nothing can fetch for the old pin.
+    function clearLocation() {
+        root._locReady = false
+        if (_locReadProc.running) { _locReadProc._pending = true; return }
+        _locReadProc.running = true
+    }
+
     // ── Public unit toggle (called by popup button and bar scroll wheel) ──
     // Flips _metric immediately, then re-renders from the in-memory raw
     // response if available — no network round-trip, no disk read.
@@ -224,6 +252,9 @@ QtObject {
 
     property var _locReadProc: Process {
         id: _locReadProc
+        // Same replay guard as _fetchProc: clearLocation() can land while a poll
+        // pass is mid-flight, and that pass is parsing the file that just died.
+        property bool _pending: false
         command: ["bash", "-c",
             "P=\"$1\"; C=\"$2\"; " +
             "if [ -f \"$P\" ]; then source \"$P\" 2>/dev/null && printf '%s,%s,%s' \"$LAT\" \"$LON\" \"$NAME\" && echo; " +
@@ -254,6 +285,7 @@ QtObject {
                 }
             }
         }
+        onExited: { if (_pending) { _pending = false; running = true } }
     }
 
     property var _ipinfoProc: Process {
@@ -284,6 +316,10 @@ QtObject {
     property var _fetchProc: Process {
         id: _fetchProc
         property string _url: ""
+        // A location change can land while a poll fetch is in flight, and `running`
+        // cannot restart a live process. Remember the request and replay it from
+        // onExited, which rebuilds the URL from whatever coordinates root holds then.
+        property bool _pending: false
         command: ["bash", "-c",
             "curl -sf --max-time 12 \"$1\" | tee \"$2\"",
             "--", _fetchProc._url, root._weatherCache]
@@ -293,6 +329,7 @@ QtObject {
             // Offline: skip the 12s timeout and serve the cache. The reconnect
             // trigger above refetches once the link returns.
             if (!root._online) { _cacheReadProc.running = true; return }
+            if (running) { _pending = true; return }
             _url = "https://api.open-meteo.com/v1/forecast" +
                 "?latitude="  + root._lat + "&longitude=" + root._lon +
                 "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,precipitation" +
@@ -300,7 +337,7 @@ QtObject {
                 "&daily=weather_code,temperature_2m_max,temperature_2m_min" +
                 "&minutely_15=temperature_2m,weather_code,is_day" +
                 "&forecast_days=7&timezone=auto&models=best_match"
-            if (!running) running = true
+            running = true
         }
         stdout: StdioCollector {
             onStreamFinished: {
@@ -312,6 +349,7 @@ QtObject {
                 _cacheReadProc.running = true
             }
         }
+        onExited: { if (_pending) { _pending = false; _doFetch() } }
     }
 
     property var _cacheReadProc: Process {

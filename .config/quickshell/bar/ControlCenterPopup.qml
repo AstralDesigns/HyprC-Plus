@@ -763,10 +763,29 @@ PanelWindow {
     Process {
         id: _weatherLocSave
         running: false
+        // What the user just chose, carried here so onExited can hand it to the
+        // weather singleton once the write has actually landed. Both the pin and
+        // the Clear button reuse this one process, so the mode is recorded too -
+        // without it a Clear would re-apply the coordinates of the previous pin.
+        property double _lat: 0.0
+        property double _lon: 0.0
+        property string _name: ""
+        property bool   _clearing: false
         onExited: {
             running = false
             _weatherCacheBust.running = true
             _weatherLocReader.running = true
+            // Same fetch pipeline the bar polls, driven directly: nothing else
+            // tells WeatherPopupState the file changed, so the new location (or
+            // the return to IP geolocation) would otherwise wait out a full
+            // Config.weatherInterval tick before it showed in the bar or popup.
+            if (_weatherLocSave._clearing) {
+                _weatherLocSave._clearing = false
+                WeatherPopupState.clearLocation()
+            } else {
+                WeatherPopupState.applyLocation(_weatherLocSave._lat, _weatherLocSave._lon,
+                                                _weatherLocSave._name)
+            }
         }
     }
     Process {
@@ -1484,6 +1503,7 @@ PanelWindow {
                                                     onClicked: {
                                                         _weatherLocSave.command = ["bash", "-c",
                                                             'rm -f "$HOME/.config/hyprcandy/weather-location.conf"']
+                                                        _weatherLocSave._clearing = true
                                                         _weatherLocSave.running = true
                                                         ccWin._weatherPinned = false
                                                         ccWin._weatherPinnedName = ""
@@ -1626,6 +1646,11 @@ PanelWindow {
                                                             'mkdir -p "$HOME/.config/hyprcandy" && ' +
                                                             "printf '%s' '" + content + "' > " +
                                                             '"$HOME/.config/hyprcandy/weather-location.conf"']
+                                                        // Handed to WeatherPopupState when the write exits (see _weatherLocSave)
+                                                        _weatherLocSave._clearing = false
+                                                        _weatherLocSave._lat  = parseFloat(lat)
+                                                        _weatherLocSave._lon  = parseFloat(lon)
+                                                        _weatherLocSave._name = name
                                                         _weatherLocSave.running = true
                                                         // Save to settings for persistence across CC launches
                                                         ccLocSettings.pinnedName = name
