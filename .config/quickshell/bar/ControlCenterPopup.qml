@@ -45,8 +45,12 @@ PanelWindow {
 
     // ── Bar state (read from qs_bar_state.json, same as startmenu) ───────
     property bool   _barAtBottom: Config.barPosition === "bottom"
-    property real _barGap: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop  - 8) : Config.outerMarginTop + 4) + Config.barHeight
-    property real _barGapBot: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom - 8) : Config.outerMarginBottom + 4) + Config.barHeight
+    property real _barGap: Config.barMode === "fixed"
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 6)
+        : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop - 8) : Config.outerMarginTop + 4) + Config.barHeight)
+    property real _barGapBot: Config.barMode === "fixed"
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 6)
+        : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom - 8) : Config.outerMarginBottom + 4) + Config.barHeight)
     property real   _sideMargin:  Config.outerMarginSide
 
     // ── Scripts directory
@@ -1686,7 +1690,7 @@ PanelWindow {
                                         CCSection { text: "Mode & Position" }
                                         CCSegmented {
                                             label: "Bar Mode"
-                                            options: ["bar", "island", "tri", "shell"]
+                                            options: ["bar", "island", "tri", "shell", "fixed"]
                                             current: Config.barMode
                                             onPicked: function(v) { Config.barMode = v }
                                         }
@@ -1699,10 +1703,10 @@ PanelWindow {
 
                                         CCSection { text: "Corner Radius" }
                                         // bar / island — single rect corners
-                                        CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell"; label:"Top-Left";     from:0;to:90; value:Config.barTopLeftRadius;     onMoved:function(v){Config.barTopLeftRadius=v} }
-                                        CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell"; label:"Top-Right";    from:0;to:90; value:Config.barTopRightRadius;    onMoved:function(v){Config.barTopRightRadius=v} }
-                                        CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell"; label:"Bottom-Left";  from:0;to:90; value:Config.barBottomLeftRadius;  onMoved:function(v){Config.barBottomLeftRadius=v} }
-                                        CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell"; label:"Bottom-Right"; from:0;to:90; value:Config.barBottomRightRadius; onMoved:function(v){Config.barBottomRightRadius=v} }
+                                        CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell" && Config.barMode !== "fixed"; label:"Top-Left";     from:0;to:90; value:Config.barTopLeftRadius;     onMoved:function(v){Config.barTopLeftRadius=v} }
+                                        CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell" && Config.barMode !== "fixed"; label:"Top-Right";    from:0;to:90; value:Config.barTopRightRadius;    onMoved:function(v){Config.barTopRightRadius=v} }
+                                        CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell" && Config.barMode !== "fixed"; label:"Bottom-Left";  from:0;to:90; value:Config.barBottomLeftRadius;  onMoved:function(v){Config.barBottomLeftRadius=v} }
+                                        CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell" && Config.barMode !== "fixed"; label:"Bottom-Right"; from:0;to:90; value:Config.barBottomRightRadius; onMoved:function(v){Config.barBottomRightRadius=v} }
                                         // tri — per-segment corners (left uses bar*Radius)
                                         CCSlider { visible: Config.barMode === "tri" || Config.barMode === "shell"; label:"L.Top-Left";     from:0;to:90; value:Config.barTopLeftRadius;          onMoved:function(v){Config.barTopLeftRadius=v} }
                                         CCSlider { visible: Config.barMode === "tri" || Config.barMode === "shell"; label:"L.Top-Right";    from:0;to:90; value:Config.triLeftTopRightRadius;    onMoved:function(v){Config.triLeftTopRightRadius=v} }
@@ -1718,19 +1722,21 @@ PanelWindow {
                                         CCSlider { visible: Config.barMode === "tri" || Config.barMode === "shell"; label:"R.Bottom-Right"; from:0;to:90; value:Config.barBottomRightRadius;    onMoved:function(v){Config.barBottomRightRadius=v} }
                                         CCSlider { label:"Island"; from:0;to:90; value:Config.islandRadius; onMoved:function(v){Config.islandRadius=v} }
                                         // Shell-specific geometry
-                                         CCSlider { visible: Config.barMode === "shell"; label:"Inner Radii"; from:0;to:20;               value:Config.shellInnerRadius;           onMoved:function(v){Config.shellInnerRadius=v} }
+                                         CCSlider { visible: Config.barMode === "shell" || Config.barMode === "fixed"; label:"Inner Radii"; from:0;to:20;               value:Config.shellInnerRadius;           onMoved:function(v){Config.shellInnerRadius=v} }
                                          //CCSlider { visible: Config.barMode === "shell"; label:"C.Junction";  from:0;to:90;               value:Config.shellCenterJunctionRadius;  onMoved:function(v){Config.shellCenterJunctionRadius=v} }
 
                                          CCSection { text: "Dimensions" }
-                                         CCSlider { visible: Config.barMode === "shell"; label:"Shell Pad";   from:4;to:120; stepSize:1;  value:Config.shellArmThickness;         onMoved:function(v){Config.shellArmThickness=v} }
+                                         CCSlider { visible: Config.barMode === "shell" || Config.barMode === "fixed"; label:"Shell Pad";   from:4;to:120; stepSize:1;  value:Config.shellArmThickness;         onMoved:function(v){Config.shellArmThickness=v} }
                                          CCSlider { label:"Bar Pad";    from:0;to:24;  stepSize:1;  value:Config.barPad;    onMoved:function(v){Config.barPad=v} }
                                          CCSlider { label:"Module Height";  from:12;to:30;  stepSize:2;  value:Config.moduleHeight;  onMoved:function(v){Config.moduleHeight=v} }
 
-                                         CCSection { text: "Screen Margins" }
-                                         CCSlider { label:"Top Margin";    from:0;to:30; value:Config.outerMarginTop;    onMoved:function(v){Config.outerMarginTop=v} }
-                                         CCSlider { label:"Bottom Margin"; from:0;to:30; value:Config.outerMarginBottom; onMoved:function(v){Config.outerMarginBottom=v} }
+                                         CCSection { text: "Margins" }
+                                         CCSlider { visible: Config.barMode !== "fixed"; label:"Top Margin";    from:0;to:30; value:Config.outerMarginTop;    onMoved:function(v){Config.outerMarginTop=v} }
+                                         CCSlider { visible: Config.barMode !== "fixed"; label:"Bottom Margin"; from:0;to:30; value:Config.outerMarginBottom; onMoved:function(v){Config.outerMarginBottom=v} }
+                                         CCSlider { visible: Config.barMode === "fixed" && Config.barPosition === "top";    label:"Bottom Margin"; from:0;to:30; value:Config.fixedMarginBottom; onMoved:function(v){Config.fixedMarginBottom=v} }
+                                         CCSlider { visible: Config.barMode === "fixed" && Config.barPosition === "bottom"; label:"Top Margin";    from:0;to:30; value:Config.fixedMarginTop;    onMoved:function(v){Config.fixedMarginTop=v} }
                                          // "tri" and "shell" islands have their own side-margin, split from bar/island's outerMarginSide
-                                         CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell"; label:"Side Margin";       from:0;to:200; value:Config.outerMarginSide;      onMoved:function(v){Config.outerMarginSide=v} }
+                                         CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell" && Config.barMode !== "fixed"; label:"Side Margin";       from:0;to:200; value:Config.outerMarginSide;      onMoved:function(v){Config.outerMarginSide=v} }
                                          CCSlider { visible: Config.barMode === "tri";                              label:"Side Margin (Tri)";   from:0;to:200; value:Config.triModuleSideMargin;  onMoved:function(v){Config.triModuleSideMargin=v} }
                                          CCSlider { visible: Config.barMode === "shell";                            label:"Side Margin (Shell)"; from:0;to:200; value:Config.shellModuleSideMargin;onMoved:function(v){Config.shellModuleSideMargin=v} }
                                          // Edge Pad L/R folded into the "Bar Pad" slider (uniform padding) for bar/tri/shell.
@@ -2896,7 +2902,7 @@ PanelWindow {
                                         CCToggle {
                                             id: _barAhToggle
                                             label: "Auto-Hide Bar"
-                                            visible: Config.barMode !== "tri" && Config.barMode !== "shell"
+                                            visible: Config.barMode !== "tri" && Config.barMode !== "shell" && Config.barMode !== "fixed"
                                             value: _barAhEnabled
                                             onToggled: function(v) {
                                                 _barAhEnabled = v
@@ -2906,7 +2912,7 @@ PanelWindow {
 
                                         CCSlider {
                                             label: "Delay (s)"
-                                            visible: Config.barMode !== "tri" && Config.barMode !== "shell"
+                                            visible: Config.barMode !== "tri" && Config.barMode !== "shell" && Config.barMode !== "fixed"
                                             from: 1; to: 60; stepSize: 1
                                             value: Config.barAutoHideDelay
                                             opacity: _barAhEnabled ? 1.0 : 0.4
@@ -2920,7 +2926,7 @@ PanelWindow {
                                         CCToggle {
                                             id: _triLeftAhToggle
                                             label: "Auto-Hide Left Panel"
-                                            visible: Config.barMode === "tri" || Config.barMode === "shell"
+                                            visible: Config.barMode === "tri" || Config.barMode === "shell" || Config.barMode === "fixed"
                                             value: Config.triLeftAutoHide
                                             onToggled: function(v) {
                                                 Config.triLeftAutoHide = v
@@ -2929,7 +2935,7 @@ PanelWindow {
 
                                         CCSlider {
                                             label: "Left Delay (s)"
-                                            visible: Config.barMode === "tri" || Config.barMode === "shell"
+                                            visible: Config.barMode === "tri" || Config.barMode === "shell" || Config.barMode === "fixed"
                                             from: 1; to: 60; stepSize: 1
                                             value: Config.triLeftAutoHideDelay
                                             opacity: Config.triLeftAutoHide ? 1.0 : 0.4
@@ -2942,7 +2948,7 @@ PanelWindow {
                                         CCToggle {
                                             id: _triCenterAhToggle
                                             label: "Auto-Hide Center Panel"
-                                            visible: Config.barMode === "tri" || Config.barMode === "shell"
+                                            visible: Config.barMode === "tri" || Config.barMode === "shell" || Config.barMode === "fixed"
                                             value: Config.triCenterAutoHide
                                             onToggled: function(v) {
                                                 Config.triCenterAutoHide = v
@@ -2951,7 +2957,7 @@ PanelWindow {
 
                                         CCSlider {
                                             label: "Center Delay (s)"
-                                            visible: Config.barMode === "tri" || Config.barMode === "shell"
+                                            visible: Config.barMode === "tri" || Config.barMode === "shell" || Config.barMode === "fixed"
                                             from: 1; to: 60; stepSize: 1
                                             value: Config.triCenterAutoHideDelay
                                             opacity: Config.triCenterAutoHide ? 1.0 : 0.4
@@ -2964,7 +2970,7 @@ PanelWindow {
                                         CCToggle {
                                             id: _triRightAhToggle
                                             label: "Auto-Hide Right Panel"
-                                            visible: Config.barMode === "tri" || Config.barMode === "shell"
+                                            visible: Config.barMode === "tri" || Config.barMode === "shell" || Config.barMode === "fixed"
                                             value: Config.triRightAutoHide
                                             onToggled: function(v) {
                                                 Config.triRightAutoHide = v
@@ -2973,7 +2979,7 @@ PanelWindow {
 
                                         CCSlider {
                                             label: "Right Delay (s)"
-                                            visible: Config.barMode === "tri" || Config.barMode === "shell"
+                                            visible: Config.barMode === "tri" || Config.barMode === "shell" || Config.barMode === "fixed"
                                             from: 1; to: 60; stepSize: 1
                                             value: Config.triRightAutoHideDelay
                                             opacity: Config.triRightAutoHide ? 1.0 : 0.4
@@ -8412,6 +8418,7 @@ PanelWindow {
                                     property bool revealPass: false
                                     property string statusText: "Checking ProtonVPN status..."
                                     property string infoText: ""
+                                    property string accountName: ""
 
                                     readonly property bool _tabVisible: ccWin.visible && ccTabSettings.activeTab === 9 && ccTabSettings.activeSysSubTab === 7
                                     on_TabVisibleChanged: {
@@ -8452,11 +8459,26 @@ PanelWindow {
                                                 const infoPart = (parts[0] || "").replace("__INFO__", "").trim()
                                                 const statusPart = (parts[1] || "").trim()
                                                 vpnTab.infoText = infoPart
-                                                vpnTab.statusText = statusPart || infoPart || "Ready"
                                                 const lowInfo = infoPart.toLowerCase()
                                                 const lowStat = statusPart.toLowerCase()
-                                                vpnTab.signedIn = lowInfo.indexOf("not signed in") === -1 && lowInfo.indexOf("sign in") === -1 && infoPart !== ""
-                                                vpnTab.connected = lowStat.indexOf("connected") !== -1 && lowStat.indexOf("disconnected") === -1
+                                                const acctMatch = infoPart.match(/^\s*Account:\s*['"]?([^'"\r\n]+)['"]?\s*$/im)
+                                                const acct = acctMatch ? acctMatch[1].trim() : ""
+                                                const hasInfoError = lowInfo.indexOf("unexpected error") !== -1
+                                                    || lowInfo.indexOf("traceback") !== -1
+                                                    || lowInfo.indexOf("not signed in") !== -1
+                                                    || lowInfo.indexOf("sign in") !== -1
+                                                vpnTab.signedIn = acct !== "" && acct.toLowerCase() !== "none" && !hasInfoError
+                                                vpnTab.accountName = vpnTab.signedIn ? acct : ""
+                                                vpnTab.connected = vpnTab.signedIn && /^status:\s*connected\b/im.test(statusPart)
+                                                const hasStatError = lowStat.indexOf("unexpected error") !== -1
+                                                    || lowStat.indexOf("traceback") !== -1
+                                                if (!vpnTab.signedIn) {
+                                                    vpnTab.statusText = (!hasStatError && statusPart && lowStat.indexOf("disconnected") === -1)
+                                                        ? statusPart
+                                                        : "Sign in with your Proton account to connect."
+                                                } else {
+                                                    vpnTab.statusText = (!hasStatError && statusPart) ? statusPart : "Signed in as " + vpnTab.accountName
+                                                }
                                             }
                                         }
                                     }
@@ -8580,7 +8602,11 @@ PanelWindow {
                                                     Text {
                                                         text: !vpnTab.cliInstalled
                                                             ? "Install proton-vpn-cli to manage VPN here"
-                                                            : (vpnTab.connected ? "Connected" : (vpnTab.signedIn ? "Signed in · Disconnected" : "Not signed in"))
+                                                            : (vpnTab.connected
+                                                                ? ("Connected" + (vpnTab.accountName ? " · " + vpnTab.accountName : ""))
+                                                                : (vpnTab.signedIn
+                                                                    ? ("Signed in" + (vpnTab.accountName ? " (" + vpnTab.accountName + ")" : "") + " · Disconnected")
+                                                                    : "Not signed in"))
                                                         color: vpnTab.connected ? "#22c55e" : Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.7)
                                                         font.family: Config.labelFont
                                                         font.pixelSize: 11
@@ -8693,7 +8719,9 @@ PanelWindow {
                                                     }
                                                     CCPillBtn {
                                                         text: "Sign Out"
-                                                        onClicked: if (!vpnTab.busy) vpnActionProc.runCmd("protonvpn signout")
+                                                        enabled: vpnTab.cliInstalled && vpnTab.signedIn && !vpnTab.busy
+                                                        opacity: enabled ? 1.0 : 0.45
+                                                        onClicked: if (!vpnTab.busy && vpnTab.signedIn) vpnActionProc.runCmd("protonvpn signout")
                                                     }
                                                 }
                                             }
@@ -8745,8 +8773,10 @@ PanelWindow {
                                                     CCPillBtn {
                                                         text: "Connect"
                                                         active: !vpnTab.connected
+                                                        enabled: vpnTab.cliInstalled && vpnTab.signedIn && !vpnTab.busy
+                                                        opacity: enabled ? 1.0 : 0.45
                                                         onClicked: {
-                                                            if (vpnTab.busy) return
+                                                            if (vpnTab.busy || !vpnTab.signedIn) return
                                                             const c = vpnCountryTI.text.trim().replace(/'/g, "'\\''")
                                                             vpnActionProc.runCmd(c ? ("protonvpn connect --country '" + c + "'") : "protonvpn connect")
                                                         }
@@ -8754,7 +8784,9 @@ PanelWindow {
                                                     CCPillBtn {
                                                         text: "Disconnect"
                                                         active: vpnTab.connected
-                                                        onClicked: if (!vpnTab.busy) vpnActionProc.runCmd("protonvpn disconnect")
+                                                        enabled: vpnTab.cliInstalled && vpnTab.connected && !vpnTab.busy
+                                                        opacity: enabled ? 1.0 : 0.45
+                                                        onClicked: if (!vpnTab.busy && vpnTab.connected) vpnActionProc.runCmd("protonvpn disconnect")
                                                     }
                                                 }
 

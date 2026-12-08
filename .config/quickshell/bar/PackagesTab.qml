@@ -114,17 +114,29 @@ Item {
     // Best-effort icon: flatpak ships its app-id as a themed icon name; native /
     // AUR names often match a desktop entry. "" => caller shows the ghost glyph.
     function iconFor(r) {
-        if (r.source === "flatpak" && r.icon) {
+        if (r.icon) {
             const p = Quickshell.iconPath(String(r.icon), true)
             if (p) return p
         }
-        try {
-            const e = DesktopEntries.byId(String(r.name))
-            if (e && e.icon) {
-                const p = Quickshell.iconPath(e.icon, true)
-                if (p) return p
-            }
-        } catch (err) { /* byId throws on miss */ }
+        const raw = String(r.name || "").trim()
+        if (!raw) return ""
+        const stripped = raw.replace(/-(bin|git|appimage|nightly|beta|alpha|hg|svn|bzr)$/i, "")
+        const cands = [raw]
+        if (stripped && stripped !== raw) cands.push(stripped)
+        const baseNoIde = stripped.replace(/-ide$/i, "")
+        if (baseNoIde && baseNoIde !== stripped) cands.push(baseNoIde)
+        for (let i = 0; i < cands.length; i++) {
+            const c = cands[i]
+            try {
+                const e = DesktopEntries.byId(c)
+                if (e && e.icon) {
+                    const p = Quickshell.iconPath(e.icon, true)
+                    if (p) return p
+                }
+            } catch (err) { /* byId throws on miss */ }
+            const p = Quickshell.iconPath(c, true)
+            if (p) return p
+        }
         return ""
     }
 
@@ -220,12 +232,21 @@ Item {
     // A PTY terminates lines with \r\n and redraws progress with a bare \r. Inside one
     // \n-delimited chunk the last \r segment is what a terminal would be showing, so
     // collapse to it rather than logging a line per progress tick.
+    property bool _txLogLastCr: false
+
     function _appendLog(line) {
-        const seg = String(line || "").replace(/\r$/, "").split("\r")
+        const s = String(line || "")
+        const isCr = s.length > 0 && s.charCodeAt(0) === 0x1e
+        const seg = (isCr ? s.slice(1) : s).replace(/\r$/, "").split("\r")
         const clean = _stripAnsi(seg[seg.length - 1]).replace(/\s+$/, "")
         if (clean === "") return
-        const next = txLogLines.concat([clean])
-        txLogLines = next.length > 350 ? next.slice(next.length - 350) : next
+        if (isCr && _txLogLastCr && txLogLines.length > 0) {
+            txLogLines = txLogLines.slice(0, txLogLines.length - 1).concat([clean])
+        } else {
+            const next = txLogLines.concat([clean])
+            txLogLines = next.length > 350 ? next.slice(next.length - 350) : next
+        }
+        _txLogLastCr = isCr
         Qt.callLater(function() {
             if (txLogList.count > 0) txLogList.positionViewAtEnd()
         })
@@ -241,6 +262,7 @@ Item {
         txAuthError = ""
         txLogOpen = true
         txLogLines = []
+        _txLogLastCr = false
         txExitCode = -1
         busy = true
         dispatchProc.environment = password ? ({ HC_SUDO_PW: password }) : ({})

@@ -492,9 +492,13 @@ Item {
     PanelWindow {
         id: wxPopup
         readonly property bool _barAtBottom: Config.barPosition === "bottom"
-        readonly property real _barGap: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4
-        readonly property real _barGapBot: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4
-        readonly property real _panelMargin: Config.barMode === "shell" ? Config.popupSideMargin : Config.popupSideMargin * 2
+        readonly property real _barGap: Config.barMode === "fixed"
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4)
+        readonly property real _barGapBot: Config.barMode === "fixed"
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)
+        readonly property real _panelMargin: Config.barMode === "fixed" ? (Config.shellArmThickness + 4) : Config.barMode === "shell" ? Config.popupSideMargin : Config.popupSideMargin * 2
 
         // ── Deferred-destroy animation pattern ──────────────────────────────
         property bool _stateVisible: WeatherPopupState.visible

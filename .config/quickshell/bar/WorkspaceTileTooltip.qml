@@ -21,8 +21,12 @@ PanelWindow {
 
     // Same bar-relative gap math WorkspacesPopup.qml uses, plus room to clear
     // that popup's own 32px height so the tooltip sits just beyond it.
-    readonly property real _barGap: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4
-    readonly property real _barGapBot: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4
+    readonly property real _barGap: Config.barMode === "fixed"
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+        : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4)
+    readonly property real _barGapBot: Config.barMode === "fixed"
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+        : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)
     readonly property real _popupHeight: 32
     readonly property real _gapFromPopup: 6
 

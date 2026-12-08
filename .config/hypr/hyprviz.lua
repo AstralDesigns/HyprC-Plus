@@ -87,7 +87,7 @@ hl.config({
             active_border = color5,
             inactive_border = background,
         },
-        layout = "scrolling",
+        layout = "dwindle",
         resize_on_border = true,
         allow_tearing = false,
     },

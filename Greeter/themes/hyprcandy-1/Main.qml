@@ -531,9 +531,9 @@ Pane {
                             anchors { fill: parent; leftMargin: 32; rightMargin: 32 }
                             horizontalAlignment: TextInput.AlignHCenter
                             verticalAlignment: TextInput.AlignVCenter
-                            color: root.colText
+                            color: revealBtn.on ? root.colText : theme.cWc12
                             echoMode: revealBtn.on ? TextInput.Normal : TextInput.Password
-                            font.family: root.labelFont
+                            font.family: revealBtn.on ? root.labelFont : "sans-serif"
                             font.pixelSize: 12
                             selectionColor: theme.cPrimary
                             selectedTextColor: theme.cOnPrimary

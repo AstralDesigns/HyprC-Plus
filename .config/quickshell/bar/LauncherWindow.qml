@@ -120,13 +120,13 @@ Item {
                 const arm = Math.max(2, Config.shellArmThickness)
 
                 if (isVert) {
-                    if (Config.barMode === "shell") {
+                    if (Config.barMode === "shell" || Config.barMode === "fixed") {
                         return Math.max(minCardW, scrW - win.edgeMargin - arm - 4)
                     }
                     return Math.max(minCardW, scrW - win.edgeMargin - 4)
                 }
 
-                if (Config.barMode === "shell") {
+                if (Config.barMode === "shell" || Config.barMode === "fixed") {
                     return Math.max(minCardW, scrW - 2 * (arm + 2))
                 }
                 return Math.max(minCardW, scrW - 4)
@@ -154,7 +154,9 @@ Item {
                 //   Bar / island / tri mode (3 main islands): barHeight + topMargin
                 const barReach = Config.barMode === "shell"
                     ? (arm + topMargin + Config.barHeight)
-                    : (Config.barHeight + topMargin)
+                    : Config.barMode === "fixed"
+                        ? (arm + Config.moduleHeight + Config.barPad)
+                        : (Config.barHeight + topMargin)
 
                 // Scenario 1: Dock is in L/R pos and bar is in T/B pos:
                 if (isVert) {
@@ -168,14 +170,14 @@ Item {
                 // Card expands towards the opposite edge with no bar, so only worry about
                 // screen edge or shell arm.
                 if (sameSide) {
-                    if (Config.barMode === "shell") {
+                    if (Config.barMode === "shell" || Config.barMode === "fixed") {
                         return Math.max(minCardH, scrH - dockMargin - arm - 2)
                     }
                     return Math.max(minCardH, scrH - dockMargin - 2)
                 }
 
                 // Scenario 3: Bar and dock on opposite ends (one at T, other at B):
-                if (Config.barMode === "shell") {
+                if (Config.barMode === "shell" || Config.barMode === "fixed") {
                     const dockSide = arm + dockMargin
                     return Math.max(minCardH, scrH - barReach - dockSide - 2)
                 }

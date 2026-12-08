@@ -78,6 +78,37 @@ if [ "${HC_PRIV_PTY:-}" != "1" ]; then
     # only takes a size), -e propagates the child's exit status, -f flushes every
     # line so the stream stays live instead of arriving in one block at the end.
     inner="$(printf '%q ' "$SELF" "$@")"
+    if command -v python3 >/dev/null 2>&1; then
+        env HC_PRIV_PTY=1 script -qef -c "bash $inner" /dev/null | python3 -u -c '
+import sys
+buf = bytearray()
+r = sys.stdin.buffer
+w = sys.stdout.buffer
+while True:
+    b = r.read(1)
+    if not b:
+        if buf:
+            w.write(bytes(buf) + b"\n")
+            w.flush()
+        break
+    if b == b"\r":
+        nxt = r.peek(1)[:1]
+        if nxt == b"\n":
+            r.read(1)
+            w.write(bytes(buf) + b"\n")
+        elif buf:
+            w.write(b"\x1e" + bytes(buf) + b"\n")
+        w.flush()
+        buf.clear()
+    elif b == b"\n":
+        w.write(bytes(buf) + b"\n")
+        w.flush()
+        buf.clear()
+    else:
+        buf.extend(b)
+'
+        exit "${PIPESTATUS[0]}"
+    fi
     exec env HC_PRIV_PTY=1 script -qef -c "bash $inner" /dev/null
 fi
 

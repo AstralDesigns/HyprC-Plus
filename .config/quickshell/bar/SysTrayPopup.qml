@@ -15,9 +15,13 @@ PanelWindow {
     WlrLayershell.namespace: "quickshell:systraypopup"
 
     readonly property bool _barAtBottom:  Config.barPosition === "bottom"
-    readonly property real _barGap: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4
-    readonly property real _barGapBot: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4
-    readonly property real _panelMargin:  Config.barMode === "shell" ? Config.popupSideMargin + 5 : Config.popupSideMargin * 2
+    readonly property real _barGap: Config.barMode === "fixed"
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+        : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4)
+    readonly property real _barGapBot: Config.barMode === "fixed"
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+        : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)
+    readonly property real _panelMargin: (Config.barMode === "shell" || Config.barMode === "fixed") ? Config.popupSideMargin + 5 : Config.popupSideMargin * 2
 
     // StartMenu-style backdrop: full width, single bar-edge anchor, tall enough
     // to reach the far screen edge so the z:-1 backdrop catches a click anywhere.
@@ -141,8 +145,7 @@ PanelWindow {
 
                         onClicked: function(mouse) {
                             if (mouse.button === Qt.RightButton && slot.modelData.hasMenu) {
-                                const slotX = Math.round(popupRect.x + slot.mapToItem(popupRect, 0, 0).x + slot.width / 2)
-                                TrayMenuState.open(slot.modelData.menu, slotX)
+                                menuAnchor.open()
                             } else if (mouse.button === Qt.MiddleButton) {
                                 slot.modelData.secondaryActivate()
                             } else {

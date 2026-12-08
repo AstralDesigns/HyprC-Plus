@@ -218,6 +218,7 @@ PanelWindow {
         _tlRefreshLate.restart()
         _pixmapScan.running = true
         _steamScan.running = true
+        if (dock._ahEnabled && !dock._ahHidden && !dock.anyPanelOpen) _ahHideTimer.restart()
     }
 
     function _allToplevels() {
@@ -1002,8 +1003,7 @@ PanelWindow {
     // the shell loaded so the hotspot can reveal it — no re-hide timer.
     property bool _manualHidden: false
     onVisibleChanged: if (dock.visible) dock._manualHidden = false
-    readonly property bool anyPanelOpen: ControlCenterState.visible
-                                         || HCCLauncherState.visible
+    readonly property bool anyPanelOpen: HCCLauncherState.visible
                                          || dock._menuVisible
     readonly property bool _fullscreen: {
         const mon = dock.monitor

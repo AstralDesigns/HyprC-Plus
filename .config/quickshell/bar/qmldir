@@ -18,7 +18,6 @@ singleton CalendarPopupState 1.0 CalendarPopupState.qml
 singleton EventsState 1.0 EventsState.qml
 singleton ClockPopupState 1.0 ClockPopupState.qml
 singleton MediaPlayerPopupState 1.0 MediaPlayerPopupState.qml
-singleton TrayMenuState 1.0 TrayMenuState.qml
 singleton SysTrayPopupState 1.0 SysTrayPopupState.qml
 singleton UpdatesPopupState 1.0 UpdatesPopupState.qml
 singleton WeatherState 1.0 WeatherState.qml
@@ -33,7 +32,6 @@ ClockPopup 1.0 ClockPopup.qml
 MediaPlayerPopup 1.0 MediaPlayerPopup.qml
 NetworkPopup 1.0 NetworkPopup.qml
 VolumePopup 1.0 VolumePopup.qml
-TrayMenuPopup 1.0 TrayMenuPopup.qml
 SysTrayPopup 1.0 SysTrayPopup.qml
 UpdatesPopup 1.0 UpdatesPopup.qml
 singleton ControlCenterState 1.0 ControlCenterState.qml

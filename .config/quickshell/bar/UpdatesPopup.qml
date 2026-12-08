@@ -13,9 +13,9 @@ PanelWindow {
     color: "transparent"
 
     readonly property bool _barAtBottom: Config.barPosition === "bottom"
-    readonly property real _barGap: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4
-    readonly property real _barGapBot: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4
-    readonly property real _panelMargin: Config.barMode === "shell" ? Config.popupSideMargin : Config.popupSideMargin * 2
+    readonly property real _barGap: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop + Config.barHeight) : Config.barMode === "fixed" ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad) : (Config.outerMarginTop + Config.barHeight)) + 4
+    readonly property real _barGapBot: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom + Config.barHeight) : Config.barMode === "fixed" ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad) : (Config.outerMarginBottom + Config.barHeight)) + 4
+    readonly property real _panelMargin: (Config.barMode === "shell" || Config.barMode === "fixed") ? Config.popupSideMargin : Config.popupSideMargin * 2
 
     // StartMenu-style backdrop: full width, single bar-edge anchor, tall enough
     // to reach the far screen edge so the z:-1 backdrop catches a click anywhere.

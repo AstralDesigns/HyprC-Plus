@@ -448,8 +448,12 @@ Item {
     PanelWindow {
         id: clkPopup
         readonly property bool _barAtBottom: Config.barPosition === "bottom"
-        readonly property real _barGap: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop - 8) : Config.outerMarginTop + 4) + Config.barHeight
-        readonly property real _barGapBot: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom - 8) : Config.outerMarginBottom + 4) + Config.barHeight
+        readonly property real _barGap: Config.barMode === "fixed"
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop - 8) : Config.outerMarginTop + 4) + Config.barHeight)
+        readonly property real _barGapBot: Config.barMode === "fixed"
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom - 8) : Config.outerMarginBottom + 4) + Config.barHeight)
 
         // ── Deferred-destroy animation pattern ──────────────────────────────
         // Surface stays alive during exit animation so the panel can animate

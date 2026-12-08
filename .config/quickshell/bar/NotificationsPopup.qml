@@ -34,13 +34,17 @@ Item {
             return WlrKeyboardFocus.None
         }
         readonly property bool _barAtBottom: Config.barPosition === "bottom"
-        readonly property real _barGap:    (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop)    : Config.outerMarginTop)    + Config.barHeight + 6
-        readonly property real _barGapBot: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 6
+        readonly property real _barGap: Config.barMode === "fixed"
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 6)
+        readonly property real _barGapBot: Config.barMode === "fixed"
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 6)
         anchors { top: !_barAtBottom; bottom: _barAtBottom; left: true }
         margins {
             top:    _barAtBottom ? 10 : _barGap
             bottom: _barAtBottom ? _barGapBot : 10
-            left:   Config.barMode === "shell" ? (Config.shellArmThickness + 6) : 6
+            left:   Config.barMode === "fixed" ? (Config.shellArmThickness + 4) : Config.barMode === "shell" ? (Config.shellArmThickness + 6) : 6
         }
         implicitWidth:  364
         implicitHeight: toastCol.implicitHeight + 4
@@ -452,10 +456,14 @@ Item {
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
 
         readonly property bool  _barAtBottom: Config.barPosition === "bottom"
-        readonly property real  _panelMargin: Config.barMode === "shell" ? Config.popupSideMargin : Config.popupSideMargin * 2
+        readonly property real  _panelMargin: Config.barMode === "fixed" ? (Config.shellArmThickness + 4) : Config.barMode === "shell" ? Config.popupSideMargin : Config.popupSideMargin * 2
         readonly property real  _panelRadius: Config.barMode === "island" ? Config.islandRadius : Config.barRadius
-        readonly property real _barGap: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4
-        readonly property real _barGapBot: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4
+        readonly property real _barGap: Config.barMode === "fixed"
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4)
+        readonly property real _barGapBot: Config.barMode === "fixed"
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
+            : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)
 
     	// StartMenu-style backdrop: full width, single bar-edge anchor, tall
     	// enough to reach the far screen edge so the z:-1 backdrop catches a click

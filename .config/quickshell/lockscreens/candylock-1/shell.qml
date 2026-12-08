@@ -1219,7 +1219,15 @@ ShellRoot {
 
                                             // PIN ENTRY
                                             Item {
+                                                id: pinBox
                                                 Layout.alignment: Qt.AlignHCenter; width: 190; height: 42
+                                                property bool entryActivated: false
+                                                readonly property bool typingActive: entryActivated || root.pinEntry.length > 0
+                                                Connections {
+                                                    target: root
+                                                    function onAuthFailedChanged() { if (root.authFailed) pinBox.entryActivated = false }
+                                                    function onPinEntryChanged() { if (root.pinEntry === "" && !pinInput.activeFocus) pinBox.entryActivated = false }
+                                                }
                                                 Rectangle {
                                                     anchors.fill: parent; radius: 21
                                                     color: Qt.rgba(root.cInvPrimary.r, root.cInvPrimary.g, root.cInvPrimary.b, 0.25)
@@ -1227,12 +1235,23 @@ ShellRoot {
                                                     border.color: root.authFailed ? root.cErr
                                                         : (root.authChecking
                                                             ? root.cWc3
-                                                            : Qt.rgba(root.cOutline.r, root.cOutline.g, root.cOutline.b, 0.42))
+                                                            : (pinInput.activeFocus
+                                                                ? Qt.rgba(root.cPrimary.r, root.cPrimary.g, root.cPrimary.b, 0.58)
+                                                                : Qt.rgba(root.cOutline.r, root.cOutline.g, root.cOutline.b, 0.42)))
                                                     Behavior on border.color { ColorAnimation { duration: 250 } }
+                                                }
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    cursorShape: Qt.IBeamCursor
+                                                    onClicked: {
+                                                        pinBox.entryActivated = true
+                                                        root.focusPinRequest++
+                                                        pinInput.forceActiveFocus()
+                                                    }
                                                 }
                                                 RowLayout {
                                                     anchors.centerIn: parent; spacing: 6
-                                                    visible: root.pinEntry.length === 0 && !root.authChecking && !root.authFailed
+                                                    visible: !pinBox.typingActive && !root.authChecking && !root.authFailed
                                                     Text { text: "󰀄"; font.family: "Symbols Nerd Font Mono"; font.pixelSize: 13; color: root.cWc3 }
                                                     Text { text: Quickshell.env("USER"); font.family: "C059"; font.pixelSize: 13; font.italic: true; color: root.cPrimary; opacity: 1.00 }
                                                 }
@@ -1243,23 +1262,49 @@ ShellRoot {
                                                 }
                                                 Row {
                                                     anchors.centerIn: parent; spacing: 5
-                                                    visible: root.pinEntry.length > 0 && !root.authChecking && !root.pinVisible
-                                                    Repeater { model: root.pinEntry.length; delegate: Rectangle { width: 8; height: 8; radius: 99; color: root.cWc12; opacity: 1.0 } }
+                                                    visible: pinBox.typingActive && !root.authChecking && !root.authFailed && !root.pinVisible
+                                                    Repeater { model: root.pinEntry.length; delegate: Rectangle { width: 8; height: 8; radius: 99; anchors.verticalCenter: parent.verticalCenter; color: root.cWc12; opacity: 1.0 } }
+                                                    Rectangle {
+                                                        width: 1.5; height: 15; radius: 1
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        color: root.cPrimary
+                                                        visible: pinInput.activeFocus
+                                                        SequentialAnimation on opacity {
+                                                            loops: Animation.Infinite; running: pinInput.activeFocus && pinBox.typingActive && !root.authChecking && !root.authFailed && !root.pinVisible
+                                                            NumberAnimation { from: 1.0; to: 0.0; duration: 520 }
+                                                            NumberAnimation { from: 0.0; to: 1.0; duration: 520 }
+                                                        }
+                                                    }
                                                 }
-                                                Text {
-                                                    anchors.centerIn: parent; width: parent.width - 24
-                                                    visible: root.pinEntry.length > 0 && !root.authChecking && root.pinVisible
-                                                    text: root.pinEntry; color: root.cPrimary
-                                                    font.family: "C059"; font.pixelSize: 15
-                                                    horizontalAlignment: Text.AlignHCenter
-                                                    elide: Text.ElideMiddle
+                                                Row {
+                                                    anchors.centerIn: parent; spacing: 2
+                                                    visible: pinBox.typingActive && !root.authChecking && !root.authFailed && root.pinVisible
+                                                    Text {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        width: Math.min(implicitWidth, pinBox.width - 56)
+                                                        text: root.pinEntry; color: root.cPrimary
+                                                        font.family: "C059"; font.pixelSize: 15
+                                                        horizontalAlignment: Text.AlignHCenter
+                                                        elide: Text.ElideLeft
+                                                    }
+                                                    Rectangle {
+                                                        width: 1.5; height: 15; radius: 1
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        color: root.cPrimary
+                                                        visible: pinInput.activeFocus
+                                                        SequentialAnimation on opacity {
+                                                            loops: Animation.Infinite; running: pinInput.activeFocus && pinBox.typingActive && !root.authChecking && !root.authFailed && root.pinVisible
+                                                            NumberAnimation { from: 1.0; to: 0.0; duration: 520 }
+                                                            NumberAnimation { from: 0.0; to: 1.0; duration: 520 }
+                                                        }
+                                                    }
                                                 }
 
-                                                // PIN VISIBILITY TOGGLE — only shown once typing begins
+                                                // PIN VISIBILITY TOGGLE — shown once typing or field clicked
                                                 Text {
                                                     anchors.right: parent.right; anchors.rightMargin: 12
                                                     anchors.verticalCenter: parent.verticalCenter
-                                                    visible: root.pinEntry.length > 0 && !root.authChecking
+                                                    visible: pinBox.typingActive && !root.authChecking && !root.authFailed
                                                     text: root.pinVisible ? "󰛐" : "󰛑"
                                                     font.family: "Symbols Nerd Font Mono"; font.pixelSize: 13
                                                     color: root.cWc12; opacity: 0.85

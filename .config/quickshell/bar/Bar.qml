@@ -21,7 +21,8 @@ PanelWindow {
     readonly property bool _isLeft:       Config.barPosition === "left"
     readonly property bool _isRight:      Config.barPosition === "right"
 
-    readonly property bool _shellMode:   Config.barMode === "shell"
+    readonly property bool _shellMode:   Config.barMode === "shell" || Config.barMode === "fixed"
+    readonly property bool _fixedMode:   Config.barMode === "fixed"
     // Shell mode: the edge that actually houses the modules (top or bottom,
     // matching Config.barPosition) is sized to fit the module strip — i.e.
     // barHeight, floored at moduleHeight in case barHeight was set too small
@@ -83,12 +84,20 @@ PanelWindow {
     // shellCenter stays .visible while auto-hidden (opacity-0 fade), so keying
     // on .visible alone kept a barHeight-tall exclusive zone reserved even
     // when only the thin hotspot was active. _shown tracks the ah state.
-    readonly property real _shellActiveResHeight: (shellCenter.visible && shellCenter._shown)
-        ? (Config.barHeight + Config.outerMarginBottom)
-        : Config.shellArmThickness
-    readonly property real _shellActiveResHeightBot: (shellCenter.visible && shellCenter._shown)
-        ? (Config.barHeight + Config.outerMarginTop)
-        : Config.shellArmThickness
+    readonly property real _shellActiveResHeight: _fixedMode
+        ? (((fixedLeft.visible && fixedLeft._shown) || (shellCenter.visible && shellCenter._shown) || (fixedRight.visible && fixedRight._shown))
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + Config.fixedMarginBottom)
+            : Config.shellArmThickness)
+        : ((shellCenter.visible && shellCenter._shown)
+            ? (Config.barHeight + Config.outerMarginBottom)
+            : Config.shellArmThickness)
+    readonly property real _shellActiveResHeightBot: _fixedMode
+        ? (((fixedLeft.visible && fixedLeft._shown) || (shellCenter.visible && shellCenter._shown) || (fixedRight.visible && fixedRight._shown))
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + Config.fixedMarginTop)
+            : Config.shellArmThickness)
+        : ((shellCenter.visible && shellCenter._shown)
+            ? (Config.barHeight + Config.outerMarginTop)
+            : Config.shellArmThickness)
 
     // Shell mode edge reservations (provides Hyprland exclusive zones & reserved area for all 4 shell arms)
     PanelWindow {
@@ -150,7 +159,7 @@ PanelWindow {
     // surfaces and popups can open over app windows without z-fighting.
     PanelWindow {
         id: shellLeftPW
-        visible: bar.visible && bar._shellMode && bar._isHorizontal
+        visible: bar.visible && Config.barMode === "shell" && bar._isHorizontal
                  && (!bar._triLeftAhHidden || bar._triLeftPinned)
         screen: bar.screen
         WlrLayershell.layer:          WlrLayer.Top
@@ -278,7 +287,7 @@ PanelWindow {
     // ── Shell mode Right Island (WlrLayer.Top) ───────────────────────────────
     PanelWindow {
         id: shellRightPW
-        visible: bar.visible && bar._shellMode && bar._isHorizontal
+        visible: bar.visible && Config.barMode === "shell" && bar._isHorizontal
                  && (!bar._triRightAhHidden || bar._triRightPinned)
         screen: bar.screen
         WlrLayershell.layer:          WlrLayer.Top
@@ -438,6 +447,18 @@ PanelWindow {
             width:  shellCenter.visible ? shellCenter.width : 0
             height: shellCenter.visible ? shellCenter.height : 0
         }
+        Region {
+            x:      barBg.x + fixedLeft.x
+            y:      barBg.y + fixedLeft.y
+            width:  (bar._fixedMode && fixedLeft.visible) ? fixedLeft.width : 0
+            height: (bar._fixedMode && fixedLeft.visible) ? fixedLeft.height : 0
+        }
+        Region {
+            x:      barBg.x + fixedRight.x
+            y:      barBg.y + fixedRight.y
+            width:  (bar._fixedMode && fixedRight.visible) ? fixedRight.width : 0
+            height: (bar._fixedMode && fixedRight.visible) ? fixedRight.height : 0
+        }
     }
 
     // ── Auto-hide — reads ~/.config/hyprcandy/hyprcandy-bar.conf ───────────
@@ -466,7 +487,6 @@ PanelWindow {
     readonly property bool anyPanelOpen: ControlCenterState.visible
                                        || NotificationsState.historyVisible
                                        || StartMenuState.menuVisible
-                                       || TrayMenuState.visible
                                        || SysTrayPopupState.visible
                                        || UpdatesPopupState.visible
                                        || ClockPopupState.visible
@@ -482,7 +502,6 @@ PanelWindow {
                                          || WorkspacesPopupState.visible
                                          || MediaPlayerPopupState.visible
     readonly property bool _triRightPinned: StartMenuState.menuVisible
-                                          || TrayMenuState.visible
                                           || SysTrayPopupState.visible
                                           || UpdatesPopupState.visible
                                           || WeatherPopupState.visible
@@ -539,7 +558,7 @@ PanelWindow {
     Connections {
         target: Config
         function onBarModeChanged() {
-            bar._ahEnabled = Config.barAutoHide && Config.barMode !== "tri" && Config.barMode !== "shell"
+            bar._ahEnabled = Config.barAutoHide && Config.barMode !== "tri" && !bar._shellMode
             if (!bar._ahEnabled) {
                 _ahHideTimer.stop()
                 if (bar._ahHidden) { bar._ahHidden = false }
@@ -562,7 +581,7 @@ PanelWindow {
             // Re-installing the binding via Qt.binding() guarantees a clean
             // re-evaluation against the current bar._isTop/_isBottom instead of
             // whatever the binding happened to freeze on.
-            if (Config.barMode === "shell") {
+            if (bar._shellMode) {
                 barBg.y = Qt.binding(function() {
                     return barBg._shellHorizontal ? (bar._isBottom ? (barBg.parent.height - barBg.height) : 0) : 0
                 })
@@ -574,11 +593,19 @@ PanelWindow {
                     return bar._isTop ? Config.shellArmThickness
                                       : (shellCenter.parent.height - shellCenter.height - Config.shellArmThickness)
                 })
+                fixedLeft.y = Qt.binding(function() {
+                    return bar._isTop ? Config.shellArmThickness
+                                      : (fixedLeft.parent.height - fixedLeft.height - Config.shellArmThickness)
+                })
+                fixedRight.y = Qt.binding(function() {
+                    return bar._isTop ? Config.shellArmThickness
+                                      : (fixedRight.parent.height - fixedRight.height - Config.shellArmThickness)
+                })
             }
             updateBarVisibility()
         }
         function onBarAutoHideChanged() {
-            bar._ahEnabled = Config.barAutoHide && Config.barMode !== "tri" && Config.barMode !== "shell"
+            bar._ahEnabled = Config.barAutoHide && Config.barMode !== "tri" && !bar._shellMode
             if (bar._ahEnabled) {
                 if (!bar._ahHidden && !bar.anyPanelOpen) _ahHideTimer.restart()
             } else {
@@ -604,7 +631,7 @@ PanelWindow {
         }
     }
     Component.onCompleted: {
-        bar._ahEnabled  = Config.barAutoHide && Config.barMode !== "tri" && Config.barMode !== "shell"
+        bar._ahEnabled  = Config.barAutoHide && Config.barMode !== "tri" && !bar._shellMode
         bar._ahDelaySec = Config.barAutoHideDelay
         if (bar._ahEnabled) _ahHideTimer.restart()
         bar._shellModAhEnabled = Config.shellModuleAutoHide && Config.barMode === "shell"
@@ -649,7 +676,7 @@ PanelWindow {
             // also killed every hotspot, making the bar unreachable without
             // ALT+1 once all three islands hid).
             bar.visible = !bar._altHidden && !bar._manualHidden && (leftVisible || centerVisible || rightVisible)
-        } else if (Config.barMode === "shell") {
+        } else if (bar._shellMode) {
             bar.visible = !bar._altHidden && !bar._manualHidden
         } else {
             if (!bar._ahHidden) {
@@ -662,12 +689,18 @@ PanelWindow {
         }
     }
 
-    // ── Tri & Shell Left Auto-Hide ──
-    property bool _triLeftAhEnabled: Config.triLeftAutoHide && (Config.barMode === "tri" || Config.barMode === "shell")
+    // ── Tri, Shell & Fixed Left Auto-Hide ──
+    property bool _triLeftAhEnabled: Config.triLeftAutoHide && (Config.barMode === "tri" || bar._shellMode)
     property int  _triLeftAhDelaySec: Config.triLeftAutoHideDelay
     property bool _triLeftAhHidden: false
 
-    on_TriLeftAhHiddenChanged: updateBarVisibility()
+    on_TriLeftAhHiddenChanged: {
+        updateBarVisibility()
+        if (bar._shellMode) {
+            shellFrame.requestPaint()
+            Qt.callLater(shellFrame.requestPaint)
+        }
+    }
 
     on_TriLeftAhEnabledChanged: {
         if (_triLeftAhEnabled) {
@@ -692,14 +725,17 @@ PanelWindow {
         }
     }
 
-    // ── Tri & Shell Center Auto-Hide ── (Shell center AH currently disabled)
-    property bool _triCenterAhEnabled: Config.triCenterAutoHide && (Config.barMode === "tri" || Config.barMode === "shell")
+    // ── Tri, Shell & Fixed Center Auto-Hide ──
+    property bool _triCenterAhEnabled: Config.triCenterAutoHide && (Config.barMode === "tri" || bar._shellMode)
     property int  _triCenterAhDelaySec: Config.triCenterAutoHideDelay
     property bool _triCenterAhHidden: false
 
     on_TriCenterAhHiddenChanged: {
         updateBarVisibility()
-        if (Config.barMode === "shell") shellFrame.requestPaint()
+        if (bar._shellMode) {
+            shellFrame.requestPaint()
+            Qt.callLater(shellFrame.requestPaint)
+        }
     }
 
     on_TriCenterAhEnabledChanged: {
@@ -725,12 +761,18 @@ PanelWindow {
         }
     }
 
-    // ── Tri & Shell Right Auto-Hide ──
-    property bool _triRightAhEnabled: Config.triRightAutoHide && (Config.barMode === "tri" || Config.barMode === "shell")
+    // ── Tri, Shell & Fixed Right Auto-Hide ──
+    property bool _triRightAhEnabled: Config.triRightAutoHide && (Config.barMode === "tri" || bar._shellMode)
     property int  _triRightAhDelaySec: Config.triRightAutoHideDelay
     property bool _triRightAhHidden: false
 
-    on_TriRightAhHiddenChanged: updateBarVisibility()
+    on_TriRightAhHiddenChanged: {
+        updateBarVisibility()
+        if (bar._shellMode) {
+            shellFrame.requestPaint()
+            Qt.callLater(shellFrame.requestPaint)
+        }
+    }
 
     on_TriRightAhEnabledChanged: {
         if (_triRightAhEnabled) {
@@ -937,8 +979,9 @@ PanelWindow {
     function _hideBarMenu() { bar._barMenuVisible = false }
 
     // Menu row noun per bar mode (Hide/Show <noun>).
-    readonly property string _menuNoun: Config.barMode === "tri"   ? "Tri-Islands"
-                                      : Config.barMode === "shell" ? "Shell"
+    readonly property string _menuNoun: Config.barMode === "tri"    ? "Tri-Islands"
+                                      : Config.barMode === "shell"  ? "Shell"
+                                      : Config.barMode === "fixed"  ? "Fixed"
                                       : Config.barMode === "island" ? "Islands"
                                                                     : "Bar"
 
@@ -1171,6 +1214,10 @@ PanelWindow {
         // edge gets the center-island protrusion tab.
         readonly property bool _isTop: bar._isTop
         readonly property bool _isBot: bar._isBottom
+        readonly property bool _isFixed: bar._fixedMode
+        readonly property bool _leftShown:   !bar._triLeftAhHidden   || bar._triLeftPinned
+        readonly property bool _centerShown: !bar._triCenterAhHidden || bar._triCenterPinned
+        readonly property bool _rightShown:  !bar._triRightAhHidden  || bar._triRightPinned
 
         onWidthChanged:    requestPaint()
         onHeightChanged:   requestPaint()
@@ -1190,6 +1237,10 @@ PanelWindow {
         onVisibleChanged:  if (visible) requestPaint()
         on_IsTopChanged:   requestPaint()
         on_IsBotChanged:   requestPaint()
+        on_IsFixedChanged: requestPaint()
+        on_LeftShownChanged:   requestPaint()
+        on_CenterShownChanged: requestPaint()
+        on_RightShownChanged:  requestPaint()
 
         onPaint: {
             const ctx = getContext("2d")
@@ -1252,27 +1303,42 @@ PanelWindow {
             const armT = Config.shellArmThickness
             r = Math.min(r, (W - 2 * armT) / 2, (H - 2 * armT) / 2)
 
+            const isFixed = bar._fixedMode
             const centerActive = (!bar._triCenterAhHidden || bar._triCenterPinned) && (Config.showClock || Config.showDate || Config.showCava || Config.showDistro)
-            const centerH = centerActive ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad) : armT
+            const centerH = centerActive ? (armT + Config.moduleHeight + Config.barPad) : armT
             const cWidth = centerActive ? (shellCenterRow.implicitWidth + Config.barPad * 2) : 0
             const cX1 = (W - cWidth) / 2
             const cX2 = (W + cWidth) / 2
-            // Center-island radius: clamp to half the island's own depth/width so the
-            // concave armpit (quadratic) and convex outer corner (arcTo) meet flush on
-            // the side (straight side retracts to zero at rt = depth/2) and never cross.
             const _tabD = Math.max(0, centerH - armT)
             const rt = Math.min(r, _tabD * 0.66, cWidth / 2)
-            // Armpit flare: horizontal spread along the arm (fa, keeps the wide
-            // neck) is decoupled from the vertical bite down the side (fv). A
-            // shallower fv frees the side so rt can round further (more leeway).
             const fa = rt * 0.78
             const fv = rt * 0.5
+
+            const leftActive = isFixed && (!bar._triLeftAhHidden || bar._triLeftPinned) && fixedLeftRow.implicitWidth > 0
+            const leftH = leftActive ? (armT + Config.moduleHeight + Config.barPad) : armT
+            const lWidth = leftActive ? (fixedLeftRow.implicitWidth + Config.barPad * 2) : 0
+            const lX2 = armT + lWidth
+            const rtL = leftActive ? Math.min(r, Math.max(0, leftH - armT) * 0.66, lWidth / 2) : 0
+            const faL = rtL * 0.78
+            const fvL = rtL * 0.5
+
+            const rightActive = isFixed && (!bar._triRightAhHidden || bar._triRightPinned) && fixedRightRow.implicitWidth > 0
+            const rightH = rightActive ? (armT + Config.moduleHeight + Config.barPad) : armT
+            const rWidth = rightActive ? (fixedRightRow.implicitWidth + Config.barPad * 2) : 0
+            const rX1 = W - armT - rWidth
+            const rtR = rightActive ? Math.min(r, Math.max(0, rightH - armT) * 0.66, rWidth / 2) : 0
+            const faR = rtR * 0.78
+            const fvR = rtR * 0.5
 
             const isTop = bar._isTop
             const isBot = bar._isBottom
 
             if (cw) {
-                ctx.moveTo(armT + r, armT)
+                if (isTop && leftActive) {
+                    ctx.moveTo(lX2 + faL, armT)
+                } else {
+                    ctx.moveTo(armT + r, armT)
+                }
                 if (isTop && centerH > armT && cWidth > 0) {
                     ctx.lineTo(cX1 - fa, armT)
                     ctx.quadraticCurveTo(cX1, armT, cX1, armT + fv)
@@ -1282,13 +1348,32 @@ PanelWindow {
                     ctx.arcTo(cX2, centerH, cX2, centerH - rt, rt)
                     ctx.lineTo(cX2, armT + fv)
                     ctx.quadraticCurveTo(cX2, armT, cX2 + fa, armT)
-                    ctx.lineTo(W - armT - r, armT)
+                }
+                if (isTop && rightActive) {
+                    ctx.lineTo(rX1 - faR, armT)
+                    ctx.quadraticCurveTo(rX1, armT, rX1, armT + fvR)
+                    ctx.lineTo(rX1, rightH - rtR)
+                    ctx.arcTo(rX1, rightH, rX1 + rtR, rightH, rtR)
+                    ctx.lineTo(W - armT - faR, rightH)
+                    ctx.quadraticCurveTo(W - armT, rightH, W - armT, rightH + fvR)
                 } else {
                     ctx.lineTo(W - armT - r, armT)
+                    ctx.arcTo(W - armT, armT, W - armT, armT + r, r)
                 }
-                ctx.arcTo(W - armT, armT, W - armT, armT + r, r)
-                ctx.lineTo(W - armT, H - armT - r)
-                ctx.arcTo(W - armT, H - armT, W - armT - r, H - armT, r)
+
+                if (isBot && rightActive) {
+                    const botRightY = H - rightH
+                    const botArmY = H - armT
+                    ctx.lineTo(W - armT, botRightY - fvR)
+                    ctx.quadraticCurveTo(W - armT, botRightY, W - armT - faR, botRightY)
+                    ctx.lineTo(rX1 + rtR, botRightY)
+                    ctx.arcTo(rX1, botRightY, rX1, botRightY + rtR, rtR)
+                    ctx.lineTo(rX1, botArmY - fvR)
+                    ctx.quadraticCurveTo(rX1, botArmY, rX1 - faR, botArmY)
+                } else {
+                    ctx.lineTo(W - armT, H - armT - r)
+                    ctx.arcTo(W - armT, H - armT, W - armT - r, H - armT, r)
+                }
 
                 if (isBot && centerH > armT && cWidth > 0) {
                     const botTabY = H - centerH
@@ -1301,18 +1386,58 @@ PanelWindow {
                     ctx.arcTo(cX1, botTabY, cX1, botTabY + rt, rt)
                     ctx.lineTo(cX1, botArmY - fv)
                     ctx.quadraticCurveTo(cX1, botArmY, cX1 - fa, botArmY)
-                    ctx.lineTo(armT + r, botArmY)
+                }
+                if (isBot && leftActive) {
+                    const botLeftY = H - leftH
+                    const botArmY = H - armT
+                    ctx.lineTo(lX2 + faL, botArmY)
+                    ctx.quadraticCurveTo(lX2, botArmY, lX2, botArmY - fvL)
+                    ctx.lineTo(lX2, botLeftY + rtL)
+                    ctx.arcTo(lX2, botLeftY, lX2 - rtL, botLeftY, rtL)
+                    ctx.lineTo(armT + faL, botLeftY)
+                    ctx.quadraticCurveTo(armT, botLeftY, armT, botLeftY - fvL)
                 } else {
                     ctx.lineTo(armT + r, H - armT)
+                    ctx.arcTo(armT, H - armT, armT, H - armT - r, r)
                 }
-                ctx.arcTo(armT, H - armT, armT, H - armT - r, r)
-                ctx.lineTo(armT, armT + r)
-                ctx.arcTo(armT, armT, armT + r, armT, r)
+
+                if (isTop && leftActive) {
+                    ctx.lineTo(armT, leftH + fvL)
+                    ctx.quadraticCurveTo(armT, leftH, armT + faL, leftH)
+                    ctx.lineTo(lX2 - rtL, leftH)
+                    ctx.arcTo(lX2, leftH, lX2, leftH - rtL, rtL)
+                    ctx.lineTo(lX2, armT + fvL)
+                    ctx.quadraticCurveTo(lX2, armT, lX2 + faL, armT)
+                } else {
+                    ctx.lineTo(armT, armT + r)
+                    ctx.arcTo(armT, armT, armT + r, armT, r)
+                }
             } else {
-                ctx.moveTo(armT + r, armT)
-                ctx.arcTo(armT, armT, armT, armT + r, r)
-                ctx.lineTo(armT, H - armT - r)
-                ctx.arcTo(armT, H - armT, armT + r, H - armT, r)
+                if (isTop && leftActive) {
+                    ctx.moveTo(lX2 + faL, armT)
+                    ctx.quadraticCurveTo(lX2, armT, lX2, armT + fvL)
+                    ctx.lineTo(lX2, leftH - rtL)
+                    ctx.arcTo(lX2, leftH, lX2 - rtL, leftH, rtL)
+                    ctx.lineTo(armT + faL, leftH)
+                    ctx.quadraticCurveTo(armT, leftH, armT, leftH + fvL)
+                } else {
+                    ctx.moveTo(armT + r, armT)
+                    ctx.arcTo(armT, armT, armT, armT + r, r)
+                }
+
+                if (isBot && leftActive) {
+                    const botLeftY = H - leftH
+                    const botArmY = H - armT
+                    ctx.lineTo(armT, botLeftY - fvL)
+                    ctx.quadraticCurveTo(armT, botLeftY, armT + faL, botLeftY)
+                    ctx.lineTo(lX2 - rtL, botLeftY)
+                    ctx.arcTo(lX2, botLeftY, lX2, botLeftY + rtL, rtL)
+                    ctx.lineTo(lX2, botArmY - fvL)
+                    ctx.quadraticCurveTo(lX2, botArmY, lX2 + faL, botArmY)
+                } else {
+                    ctx.lineTo(armT, H - armT - r)
+                    ctx.arcTo(armT, H - armT, armT + r, H - armT, r)
+                }
 
                 if (isBot && centerH > armT && cWidth > 0) {
                     const botTabY = H - centerH
@@ -1325,13 +1450,32 @@ PanelWindow {
                     ctx.arcTo(cX2, botTabY, cX2, botTabY + rt, rt)
                     ctx.lineTo(cX2, botArmY - fv)
                     ctx.quadraticCurveTo(cX2, botArmY, cX2 + fa, botArmY)
-                    ctx.lineTo(W - armT - r, botArmY)
+                }
+                if (isBot && rightActive) {
+                    const botRightY = H - rightH
+                    const botArmY = H - armT
+                    ctx.lineTo(rX1 - faR, botArmY)
+                    ctx.quadraticCurveTo(rX1, botArmY, rX1, botArmY - fvR)
+                    ctx.lineTo(rX1, botRightY + rtR)
+                    ctx.arcTo(rX1, botRightY, rX1 + rtR, botRightY, rtR)
+                    ctx.lineTo(W - armT - faR, botRightY)
+                    ctx.quadraticCurveTo(W - armT, botRightY, W - armT, botRightY - fvR)
                 } else {
                     ctx.lineTo(W - armT - r, H - armT)
+                    ctx.arcTo(W - armT, H - armT, W - armT, H - armT - r, r)
                 }
-                ctx.arcTo(W - armT, H - armT, W - armT, H - armT - r, r)
-                ctx.lineTo(W - armT, armT + r)
-                ctx.arcTo(W - armT, armT, W - armT - r, armT, r)
+
+                if (isTop && rightActive) {
+                    ctx.lineTo(W - armT, rightH + fvR)
+                    ctx.quadraticCurveTo(W - armT, rightH, W - armT - faR, rightH)
+                    ctx.lineTo(rX1 + rtR, rightH)
+                    ctx.arcTo(rX1, rightH, rX1, rightH - rtR, rtR)
+                    ctx.lineTo(rX1, armT + fvR)
+                    ctx.quadraticCurveTo(rX1, armT, rX1 - faR, armT)
+                } else {
+                    ctx.lineTo(W - armT, armT + r)
+                    ctx.arcTo(W - armT, armT, W - armT - r, armT, r)
+                }
 
                 if (isTop && centerH > armT && cWidth > 0) {
                     ctx.lineTo(cX2 + fa, armT)
@@ -1342,7 +1486,9 @@ PanelWindow {
                     ctx.arcTo(cX1, centerH, cX1, centerH - rt, rt)
                     ctx.lineTo(cX1, armT + fv)
                     ctx.quadraticCurveTo(cX1, armT, cX1 - fa, armT)
-                    ctx.lineTo(armT + r, armT)
+                }
+                if (isTop && leftActive) {
+                    ctx.lineTo(lX2 + faL, armT)
                 } else {
                     ctx.lineTo(armT + r, armT)
                 }
@@ -1372,8 +1518,8 @@ PanelWindow {
             right: _shellHorizontal ? parent.right : (_shellVertical ? (bar._isRight ? parent.right : undefined) : parent.right)
             top:    _shellHorizontal ? undefined : parent.top
             bottom: _shellHorizontal ? undefined : parent.bottom
-            leftMargin:  bar._isHorizontal ? (bar._shellMode ? Config.shellModuleSideMargin : Config.outerMarginSide) : 0
-            rightMargin: bar._isHorizontal ? (bar._shellMode ? Config.shellModuleSideMargin : Config.outerMarginSide) : 0
+            leftMargin:  bar._isHorizontal ? (Config.barMode === "shell" ? Config.shellModuleSideMargin : bar._fixedMode ? 0 : Config.outerMarginSide) : 0
+            rightMargin: bar._isHorizontal ? (Config.barMode === "shell" ? Config.shellModuleSideMargin : bar._fixedMode ? 0 : Config.outerMarginSide) : 0
             topMargin:    0
             bottomMargin: 0
         }
@@ -1621,7 +1767,7 @@ PanelWindow {
         // ── LEFT GROUP ─────────────────────────────────────────────────────────
         Row {
             id: leftGroup
-            visible: bar._isHorizontal && Config.barMode !== "tri" && Config.barMode !== "shell"
+            visible: bar._isHorizontal && Config.barMode !== "tri" && !bar._shellMode
             anchors {
                 left: parent.left
                 leftMargin: barLayout._leftEdge
@@ -1652,7 +1798,7 @@ PanelWindow {
 
         // ── CENTER GROUP ───────────────────────────────────────────────────────
         Row {
-            visible: bar._isHorizontal && Config.barMode !== "tri" && Config.barMode !== "shell"
+            visible: bar._isHorizontal && Config.barMode !== "tri" && !bar._shellMode
             anchors.centerIn: parent
             spacing: Config.islandSpacing
 
@@ -1672,7 +1818,7 @@ PanelWindow {
         // ── RIGHT GROUP ────────────────────────────────────────────────────────
         Row {
             id: rightGroup
-            visible: bar._isHorizontal && Config.barMode !== "tri" && Config.barMode !== "shell"
+            visible: bar._isHorizontal && Config.barMode !== "tri" && !bar._shellMode
             anchors {
                 right: parent.right
                 rightMargin: barLayout._rightEdge
@@ -1808,10 +1954,66 @@ PanelWindow {
             }
         }
 
+        // ── FIXED LEFT MODULES (fixed mode — integrated into shell arm) ─────
+        Item {
+            id: fixedLeft
+            visible: bar._isHorizontal && bar._fixedMode
+            readonly property bool _shown: !bar._triLeftAhHidden || bar._triLeftPinned
+            opacity: _shown ? 1.0 : 0.0
+            Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            transform: Translate {
+                y: fixedLeft._shown ? 0 : (bar._isTop ? -10 : 10)
+                Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            }
+            x: Config.shellArmThickness
+            y: bar._isTop ? Config.shellArmThickness : (parent.height - height - Config.shellArmThickness)
+            height: Config.moduleHeight + Config.barPad
+            implicitWidth: fixedLeftRow.implicitWidth + Config.barPad * 2
+
+            HoverHandler {
+                enabled: !bar._triLeftAhHidden
+                onHoveredChanged: {
+                    if (!bar._triLeftAhEnabled) return
+                    if (hovered) {
+                        triLeftHideTimer.stop()
+                        if (bar._triLeftAhHidden) bar._triLeftAhHidden = false
+                    } else {
+                        if (!bar._triLeftPinned) triLeftHideTimer.restart()
+                    }
+                }
+            }
+
+            Row {
+                id: fixedLeftRow
+                anchors {
+                    left: parent.left
+                    leftMargin: Config.barPad
+                    top: bar._isTop ? parent.top : undefined
+                    bottom: bar._isBottom ? parent.bottom : undefined
+                }
+                spacing: Config.islandSpacing
+                onImplicitWidthChanged: if (bar._fixedMode) shellFrame.requestPaint()
+
+                Island { bgType: "workspace"; visible_: Config.showWorkspaces; Modules.Workspaces {} }
+                Island {
+                    bgType: "media"
+                    visible_: Config.showMediaPlayer
+                    Modules.MediaPlayer {}
+                }
+                Island {
+                    bgType: "leftgroup"
+                    visible_: Config.showNotifications || Config.showWallpaper || Config.showOverview
+                    Modules.Notifications { visible: Config.showNotifications }
+                    Modules.WallpaperBtn  { visible: Config.showWallpaper }
+                    Modules.OverviewBtn   { visible: Config.showOverview }
+                }
+            }
+        }
+
         // ── SHELL CENTER MODULES ───────────────────────────────────────────
         Item {
             id: shellCenter
-            visible: bar._isHorizontal && Config.barMode === "shell"
+            visible: bar._isHorizontal && bar._shellMode
             // Animate hide/show with opacity + vertical slide
             readonly property bool _shown: !bar._triCenterAhHidden || bar._triCenterPinned
             opacity: _shown ? 1.0 : 0.0
@@ -1967,6 +2169,66 @@ PanelWindow {
             }
         }
 
+        // ── FIXED RIGHT MODULES (fixed mode — integrated into shell arm) ────
+        Item {
+            id: fixedRight
+            visible: bar._isHorizontal && bar._fixedMode
+            readonly property bool _shown: !bar._triRightAhHidden || bar._triRightPinned
+            opacity: _shown ? 1.0 : 0.0
+            Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            transform: Translate {
+                y: fixedRight._shown ? 0 : (bar._isTop ? -10 : 10)
+                Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            }
+            x: parent.width - width - Config.shellArmThickness
+            y: bar._isTop ? Config.shellArmThickness : (parent.height - height - Config.shellArmThickness)
+            height: Config.moduleHeight + Config.barPad
+            implicitWidth: fixedRightRow.implicitWidth + Config.barPad * 2
+
+            HoverHandler {
+                enabled: !bar._triRightAhHidden
+                onHoveredChanged: {
+                    if (!bar._triRightAhEnabled) return
+                    if (hovered) {
+                        triRightHideTimer.stop()
+                        if (bar._triRightAhHidden) bar._triRightAhHidden = false
+                    } else {
+                        if (!bar._triRightPinned) triRightHideTimer.restart()
+                    }
+                }
+            }
+
+            Row {
+                id: fixedRightRow
+                anchors {
+                    right: parent.right
+                    rightMargin: Config.barPad
+                    top: bar._isTop ? parent.top : undefined
+                    bottom: bar._isBottom ? parent.bottom : undefined
+                }
+                spacing: Config.islandSpacing
+                layoutDirection: Qt.RightToLeft
+                onImplicitWidthChanged: if (bar._fixedMode) shellFrame.requestPaint()
+
+                Island { bgType: "startmenu"; Modules.StartMenu {} }
+                Island {
+                    bgType: "weatherbat"
+                    visible_: Config.showBattery || Config.showWeather
+                    Modules.Weather { visible: Config.showWeather }
+                    Modules.Battery { visible: Config.showBattery }
+                }
+                Island {
+                    bgType: "rightgroup"
+                    visible_: Config.showUpdates || Config.showPowerProfiles || Config.showIdleInhibitor || Config.showTray
+                    Modules.Updates       { visible: Config.showUpdates }
+                    Modules.IdleInhibitor { visible: Config.showIdleInhibitor }
+                    Modules.PowerProfiles { visible: Config.showPowerProfiles }
+                    Modules.SystemTray { visible: Config.showTray; rootWindow: bar }
+                }
+                Island { bgType: "activewindow"; visible_: Config.showWindow; Modules.ActiveWindow {} }
+            }
+        }
+
         // ── TRI RIGHT BAR (tri mode only — shell mode uses shellRightPW below) ──
         Rectangle {
             id: triRight
@@ -2077,10 +2339,10 @@ PanelWindow {
             const mon = bar._monitor
             return !!(mon && mon.activeWindow && mon.activeWindow.fullscreen)
         }
-        visible: !bar._altHidden && !bar._manualHidden && (Config.barMode === "tri" || Config.barMode === "shell") && bar._triLeftAhEnabled && bar._triLeftAhHidden && !_fullscreen
+        visible: !bar._altHidden && !bar._manualHidden && (Config.barMode === "tri" || bar._shellMode) && bar._triLeftAhEnabled && bar._triLeftAhHidden && !_fullscreen
         screen: bar.screen
 
-        WlrLayershell.layer:     WlrLayer.Top
+        WlrLayershell.layer:     bar._fixedMode ? WlrLayer.Overlay : WlrLayer.Top
         WlrLayershell.namespace: "quickshell:tri-left-autohide-hotspot"
         exclusionMode:           ExclusionMode.Ignore
         exclusiveZone:           0
@@ -2092,9 +2354,13 @@ PanelWindow {
             left:   true
         }
         margins {
-            left: Config.barMode === "shell" ? (Config.shellArmThickness + Config.shellModuleSideMargin) : barLayout.mapToItem(null, triLeft.x, 0).x
+            left: Config.barMode === "shell" ? (Config.shellArmThickness + Config.shellModuleSideMargin)
+                : bar._fixedMode ? Config.shellArmThickness
+                : barLayout.mapToItem(null, triLeft.x, 0).x
         }
-        implicitWidth:  Config.barMode === "shell" ? shellLeftPW.implicitWidth : triLeft.implicitWidth
+        implicitWidth:  Config.barMode === "shell" ? shellLeftPW.implicitWidth
+                      : bar._fixedMode ? fixedLeft.implicitWidth
+                      : triLeft.implicitWidth
         implicitHeight: 4
 
         HoverHandler {
@@ -2113,7 +2379,7 @@ PanelWindow {
             const mon = bar._monitor
             return !!(mon && mon.activeWindow && mon.activeWindow.fullscreen)
         }
-        visible: !bar._altHidden && !bar._manualHidden && (Config.barMode === "tri" || Config.barMode === "shell") && bar._triCenterAhEnabled && bar._triCenterAhHidden && !_fullscreen
+        visible: !bar._altHidden && !bar._manualHidden && (Config.barMode === "tri" || bar._shellMode) && bar._triCenterAhEnabled && bar._triCenterAhHidden && !_fullscreen
         screen: bar.screen
 
         // Overlay (not Top): must sit above the Bottom-layer shell arm
@@ -2137,7 +2403,7 @@ PanelWindow {
         margins {
             left: Math.max(0, Math.round((screen.width  - implicitWidth) / 2))
         }
-        implicitWidth:  Config.barMode === "shell" ? shellCenter.implicitWidth : triCenter.implicitWidth
+        implicitWidth:  bar._shellMode ? shellCenter.implicitWidth : triCenter.implicitWidth
         implicitHeight: 4
 
         HoverHandler {
@@ -2156,10 +2422,10 @@ PanelWindow {
             const mon = bar._monitor
             return !!(mon && mon.activeWindow && mon.activeWindow.fullscreen)
         }
-        visible: !bar._altHidden && !bar._manualHidden && (Config.barMode === "tri" || Config.barMode === "shell") && bar._triRightAhEnabled && bar._triRightAhHidden && !_fullscreen
+        visible: !bar._altHidden && !bar._manualHidden && (Config.barMode === "tri" || bar._shellMode) && bar._triRightAhEnabled && bar._triRightAhHidden && !_fullscreen
         screen: bar.screen
 
-        WlrLayershell.layer:     WlrLayer.Top
+        WlrLayershell.layer:     bar._fixedMode ? WlrLayer.Overlay : WlrLayer.Top
         WlrLayershell.namespace: "quickshell:tri-right-autohide-hotspot"
         exclusionMode:           ExclusionMode.Ignore
         exclusiveZone:           0
@@ -2171,9 +2437,13 @@ PanelWindow {
             left:   true
         }
         margins {
-            left: Config.barMode === "shell" ? (bar.width - (Config.shellArmThickness + Config.shellModuleSideMargin) - shellRightPW.implicitWidth) : barLayout.mapToItem(null, triRight.x, 0).x
+            left: Config.barMode === "shell" ? (bar.width - (Config.shellArmThickness + Config.shellModuleSideMargin) - shellRightPW.implicitWidth)
+                : bar._fixedMode ? (bar.width - Config.shellArmThickness - fixedRight.implicitWidth)
+                : barLayout.mapToItem(null, triRight.x, 0).x
         }
-        implicitWidth:  Config.barMode === "shell" ? shellRightPW.implicitWidth : triRight.implicitWidth
+        implicitWidth:  Config.barMode === "shell" ? shellRightPW.implicitWidth
+                      : bar._fixedMode ? fixedRight.implicitWidth
+                      : triRight.implicitWidth
         implicitHeight: 4
 
         HoverHandler {

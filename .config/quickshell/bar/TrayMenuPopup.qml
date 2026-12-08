@@ -28,8 +28,8 @@ PanelWindow {
     readonly property bool  _barAtBottom: Config.barPosition === "bottom"
     readonly property real  _panelMargin: Config.outerMarginSide * 2
     readonly property real  _trayH: 28 + Config.outerMarginTop * 2
-    property real _barGap:    (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4 + _trayH + 4
-    property real _barGapBot: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4 + _trayH + 4
+    property real _barGap:    (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop + Config.barHeight) : Config.barMode === "fixed" ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad) : (Config.outerMarginTop + Config.barHeight)) + 4 + _trayH + 4
+    property real _barGapBot: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom + Config.barHeight) : Config.barMode === "fixed" ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad) : (Config.outerMarginBottom + Config.barHeight)) + 4 + _trayH + 4
 
     anchors {
         top:    !_barAtBottom
