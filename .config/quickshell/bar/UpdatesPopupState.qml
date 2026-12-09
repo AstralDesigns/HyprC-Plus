@@ -46,7 +46,6 @@ QtObject {
     // ── HC update state ───────────────────────────────────────────────────────
     property bool   hcHasUpdates: false
     property string hcTooltip:    ""
-    property bool   hcNoStore:    false
     property bool   hcChecking:   false
     property string _hcBuffer:    ""
 
@@ -110,11 +109,12 @@ QtObject {
         if (!root._hcCheckProc.running) root._hcCheckProc.running = true
     }
 
-    // Called whenever a scan produces an HC+ verdict.
-    function updateHC(hasUp, tooltip, noStore) {
+    // Called whenever a scan produces an HC+ verdict. The probe's whole contract is
+    // these two fields; a missing store is no longer a verdict, because
+    // UpdatesPopup.qml clones it as soon as the machine has a link.
+    function updateHC(hasUp, tooltip) {
         root.hcHasUpdates = hasUp
         root.hcTooltip    = tooltip
-        root.hcNoStore    = noStore
     }
 
     // Kept as the public entry point for the popup's post-apply chain.
@@ -225,7 +225,7 @@ QtObject {
             if (!t) return
             try {
                 const d = JSON.parse(t)
-                root.updateHC(!!d.hasUpdates, d.tooltip || "", !!d.noStore)
+                root.updateHC(!!d.hasUpdates, d.tooltip || "")
             } catch (e) {
                 console.warn("UpdatesPopupState: HC+ scan was not JSON: " + t)
             }

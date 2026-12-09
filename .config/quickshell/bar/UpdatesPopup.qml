@@ -45,6 +45,64 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     implicitHeight: (screen ? screen.height : 1080)
 
+    // ── HC+ store bootstrap, on network ──────────────────────────────────────
+    // ~/.HCUpdates is the HyprC-Plus clone the update flow reads from, and it is
+    // no longer shipped: the ISO used to rsync the maintainer's own mirror into
+    // /etc/skel, which is how a damaged or stale store could reach every
+    // machine. A device with no store just clones it from origin the moment a
+    // link appears, so fresh live sessions, machines installed before the store
+    // existed and a folder someone deleted all heal the same way. This is what
+    // creates the store on a running desktop - an apply through Candy_Update.sh may
+    // clone it too, and now does so in full - which is why hc-update-check.sh
+    // stopped advertising it as a setup task: a scan that finds no store now says
+    // nothing and waits for the clone, then requestRescan() below gets the normal
+    // availability read without anyone starting an update.
+    //
+    // Full clone, not --depth 1: a shallow store keeps .git/shallow, sees only
+    // commits past the boundary (measured here: 289 of 1314) and can fail a later
+    // pull, which is what the probe's one-shot unshallow exists to undo.
+    //
+    // Gated with the bound-timer idiom from WeatherPopupState.qml:219 rather than
+    // an edge detector: NetworkState.netType stays "offline" until its first nmcli
+    // poll lands, so `running` cannot start without a link and every false -> true
+    // flip restarts it. Boot-online, a reconnect and a manual toggle are then one
+    // path. 15s because a clone that fails for link reasons (DNS not settled,
+    // captive portal) retries on that beat until the store exists. A ~/.HCUpdates
+    // that is there but isn't a repo - someone cleared its contents and left the
+    // folder - can't be cloned into, so it is moved aside under a unique name
+    // instead of blocking every later attempt. Nothing here deletes user data.
+    readonly property bool _hcOnline: NetworkState.netType !== "offline"
+    property bool _hcStoreWanted: true
+
+    Timer {
+        id: _hcStoreTimer
+        interval: 15000
+        repeat: true
+        triggeredOnStart: true
+        running: win._hcStoreWanted && win._hcOnline
+        onTriggered: if (!_hcStoreCloneProc.running) _hcStoreCloneProc.running = true
+    }
+
+    Process {
+        id: _hcStoreCloneProc
+        command: ["bash", "-c",
+            'S="$HOME/.HCUpdates"; [ -d "$S/.git" ] || { [ -e "$S" ] && mv "$S" "$S.stale-$(date +%s%N)"; git clone https://github.com/AstralDesigns/HyprC-Plus.git "$S"; }; ' +
+            '[ -d "$S/.git" ] && echo ready']
+        running: false
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (text.trim() === "ready") {
+                    win._hcStoreWanted = false
+                    // That note is the probe's verdict, so ask it again rather
+                    // than waiting out the next scan interval.
+                    UpdatesPopupState.requestRescan()
+                }
+                _hcStoreCloneProc.running = false
+            }
+        }
+        onExited: running = false
+    }
+
     // ── Tracks whether Candy_Update.sh is alive in the OS, even across QS reloads ──
     property bool _hcScriptRunning: false
     // True while any phase of the HC+ update is active: launcher, script, agent build, hcproxy setup, state cleanup, recolor, or probe
@@ -564,7 +622,7 @@ PanelWindow {
             "mkdir -p \"" + Quickshell.env("HOME") + "/.config/hyprcandy\" && " +
             "touch \"" + Quickshell.env("HOME") + "/.config/hyprcandy/.hc-update-sentinel\" \"" +
                          Quickshell.env("HOME") + "/.config/hyprcandy/.hc-agent-build-pending\" && " +
-            "( [ -d ~/.HCUpdates/.git ] || git clone --depth 1 https://github.com/AstralDesigns/HyprC-Plus.git ~/.HCUpdates ) && " +
+            "( [ -d ~/.HCUpdates/.git ] || git clone https://github.com/AstralDesigns/HyprC-Plus.git ~/.HCUpdates ) && " +
             "git -C ~/.HCUpdates pull ; " +
             "rm -rf ~/.hyprcandy/candyinstall && " +
             "git clone --depth 1 https://github.com/AstralDesigns/candyinstall.git ~/.hyprcandy/candyinstall && " +

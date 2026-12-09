@@ -805,13 +805,25 @@ PanelWindow {
 
     // ── Panel sizing — explicit width/height so the layer surface only
     //    surrounds the popup (no full-screen stretch = no full-width blur).
-    //    The width is clamped between 620 and 940 px; height fills most of the
-    //    available vertical space minus the bar gap.
+    //    The width is clamped between 620 and 940 px (and the card pins its own);
+    //    height fills most of the available vertical space minus the bar gap, but
+    //    never past the content height recorded just below.
     property real _screenH: screen ? screen.height : 900
     property real _panelW:  Math.min(1060, Math.max(700, (screen ? screen.width : 1920) * 0.62))
     property real _activeGap: _barAtBottom ? _barGapBot : _barGap
+    // The height the 0.82 factor below produces on the 1366x768 panel this layout is
+    // tuned against: 768 * 0.82 = 630, the size at which the nav column ends with
+    // "System" immediately above the Support row. The sidebar's own content is about
+    // 615 tall - 14px margins, a 125px user block, ten 38px rows with 5px between them
+    // and the version row - and the Item { Layout.fillHeight: true } under the nav rows
+    // absorbs whatever the panel has left over. Uncapped, that filler is where every
+    // extra pixel of a 1440p or 4K screen went: a widening gap below "System" and an
+    // equally tall, equally empty settings pane. Capped, a big screen gets the same
+    // compact card this one has and the tall tabs keep scrolling as they already do.
+    readonly property real _panelHMax: 630
     property real _panelH:  Math.min(_screenH - _activeGap - 24,
-                                     Math.max(500, _screenH * 0.82))
+                                     Math.max(500, _screenH * 0.82),
+                                     _panelHMax)
 
     // StartMenu-style backdrop: full width, single bar-edge anchor, tall enough
     // to reach the far screen edge so the z:-1 backdrop catches a click anywhere.
