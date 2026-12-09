@@ -860,7 +860,7 @@ PanelWindow {
     on_FusedActiveChanged: if (ccWin._fusedActive && ControlCenterState.visible) ccFusedRemapTimer.restart()
     Timer {
         id: ccFusedRemapTimer
-        interval: 50
+        interval: 500
         repeat: false
         onTriggered: { ccWin._remapPulse = true; ccFusedRemapRestore.restart() }
     }
@@ -1778,7 +1778,7 @@ PanelWindow {
                                         CCSection { text: "Mode & Position" }
                                         CCSegmented {
                                             label: "Bar Mode"
-                                            options: ["bar", "island", "tri", "shell", "fixed"]
+                                            options: ["bar", "fixed", "island", "shell", "tri"]
                                             current: Config.barMode
                                             onPicked: function(v) { Config.barMode = v }
                                         }
