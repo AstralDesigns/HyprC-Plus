@@ -204,7 +204,6 @@ PanelWindow {
         }
         onWidthChanged: _syncFused()
         onHeightChanged: _syncFused()
-        on_HcBusyChanged: _syncFused()
         Connections {
             target: win
             function onVisibleChanged() { popRect._syncFused() }
