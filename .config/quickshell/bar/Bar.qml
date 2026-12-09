@@ -2336,10 +2336,9 @@ PanelWindow {
             Row {
                 id: fixedLeftRow
                 anchors {
-                    left: parent.left
-                    leftMargin: Config.barPad
-                    top: bar._isTop ? parent.top : undefined
-                    bottom: bar._isBottom ? parent.bottom : undefined
+                    left:           parent.left
+                    leftMargin:     Config.barPad
+                    verticalCenter: parent.verticalCenter
                 }
                 spacing: Config.islandSpacing
                 onImplicitWidthChanged: if (bar._fixedMode) shellFrame.requestPaint()
@@ -2402,12 +2401,9 @@ PanelWindow {
 
             Row {
                 id: shellCenterRow
-                // Content flush to the active edge (arm inner border); barPad slack
-                // falls on the far side (top-pos → bottom, bottom-pos → top).
                 anchors {
                     horizontalCenter: parent.horizontalCenter
-                    top:    bar._isTop    ? parent.top    : undefined
-                    bottom: bar._isBottom ? parent.bottom : undefined
+                    verticalCenter:   parent.verticalCenter
                 }
                 spacing: Config.islandSpacing
                 onImplicitWidthChanged: shellFrame.requestPaint()
@@ -2551,10 +2547,9 @@ PanelWindow {
             Row {
                 id: fixedRightRow
                 anchors {
-                    right: parent.right
-                    rightMargin: Config.barPad
-                    top: bar._isTop ? parent.top : undefined
-                    bottom: bar._isBottom ? parent.bottom : undefined
+                    right:          parent.right
+                    rightMargin:    Config.barPad
+                    verticalCenter: parent.verticalCenter
                 }
                 spacing: Config.islandSpacing
                 layoutDirection: Qt.RightToLeft
