@@ -204,12 +204,18 @@ PanelWindow {
         }
         onWidthChanged: _syncFused()
         onHeightChanged: _syncFused()
+        on_HcBusyChanged: _syncFused()
         Connections {
             target: win
             function onVisibleChanged() { popRect._syncFused() }
             function on_StateVisibleChanged() { popRect._syncFused() }
             function onScreenChanged() { popRect._syncFused() }
             function on_FusedChanged() { popRect._syncFused() }
+        }
+        Connections {
+            target: UpdatesPopupState
+            function onHcHasUpdatesChanged() { popRect._syncFused() }
+            function onStatusNoteChanged() { popRect._syncFused() }
         }
         Connections {
             target: FusedPopups
