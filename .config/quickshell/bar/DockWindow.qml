@@ -1289,8 +1289,15 @@ PanelWindow {
                     visible: dock._menuKind === "trash"
                     label: "Open Trash"
                     onTriggered: {
+                        // Must NOT lead with xdg-open/gio: on this setup the
+                        // inode/directory default is kitty-open.desktop, which
+                        // mis-handles trash:/// (spawns an "Unknown URL type"
+                        // terminal dialog and exits 0, short-circuiting the ||).
+                        // Resolve a real FM binary (nautilus first), matching
+                        // DesktopLayer._openPath — nautilus opens trash:/// as
+                        // its Trash view. xdg-open only if no FM is installed.
                         Quickshell.execDetached(["bash", "-c",
-                            "xdg-open trash:/// 2>/dev/null || gio open trash:/// 2>/dev/null || nautilus trash:/// &"])
+                            "fm=''; for c in nautilus nemo thunar dolphin pcmanfm caja; do command -v \"$c\" >/dev/null 2>&1 && fm=\"$c\" && break; done; [ -z \"$fm\" ] && fm=xdg-open; \"$fm\" trash:/// >/dev/null 2>&1 &"])
                         dock._hideMenu()
                     }
                 }
