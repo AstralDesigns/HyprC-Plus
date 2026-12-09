@@ -31,12 +31,17 @@ PanelWindow {
     // both above the launcher and below fullscreen, so the bar mirrors the dock's
     // fullscreen awareness and steps aside itself: while a fullscreen window owns
     // the monitor and fusion is on, the shell hides and the app gets the screen.
-    // The hide is driven from shell.qml (a FusedPopups.fullscreen transition calls
-    // barIpc.toggleVisibility()), not a `visible` gate here — a gate was clobbered
-    // by updateBarVisibility()'s imperative assignment. _fullscreen stays for the
-    // auto-hide hotspots below; _fusedActive marks the fused state.
+    // The hide is driven by _fsHidden below: folded into updateBarVisibility() (the
+    // authoritative imperative path) AND the root `visible` binding, so it holds both
+    // before and after that function first clobbers the binding. _fullscreen stays for
+    // the auto-hide hotspots below; _fusedActive marks the fused state.
     readonly property bool _fusedActive: _fixedMode && Config.fixedFusedPanels
     readonly property bool _fullscreen: FusedPopups.fullscreen
+    // Fused + a fullscreen window on the focused workspace == step aside. A dedicated
+    // flag (not a _manualHidden toggle) so it never fights the user's own hide; it
+    // re-runs updateBarVisibility() whenever it flips.
+    readonly property bool _fsHidden: _fusedActive && _fullscreen
+    on_FsHiddenChanged: updateBarVisibility()
     // Shell mode: the edge that actually houses the modules (top or bottom,
     // matching Config.barPosition) is sized to fit the module strip — i.e.
     // barHeight, floored at moduleHeight in case barHeight was set too small
@@ -85,7 +90,7 @@ PanelWindow {
         const list = Config.barMonitors || [0]
         return list.indexOf(_screenIndex) !== -1 || (bar.screen && list.indexOf(bar.screen.name) !== -1)
     }
-    visible: _barMonitorActive
+    visible: _barMonitorActive && !_fsHidden
 
     exclusionMode: _shellMode ? ExclusionMode.Ignore : ExclusionMode.Auto
     exclusiveZone: _shellMode
@@ -551,7 +556,7 @@ PanelWindow {
         if (bar._ahEnabled) {
             if (bar.anyPanelOpen) {
                 _ahHideTimer.stop()
-                if (bar._ahHidden) { bar._ahHidden = false; bar.visible = !bar._altHidden && !bar._manualHidden }
+                if (bar._ahHidden) { bar._ahHidden = false; bar.visible = !bar._altHidden && !bar._manualHidden && !bar._fsHidden }
             } else {
                 _ahHideTimer.restart()
             }
@@ -689,13 +694,13 @@ PanelWindow {
             // hotspots reveal it again (previously bar.visible=false here
             // also killed every hotspot, making the bar unreachable without
             // ALT+1 once all three islands hid).
-            bar.visible = !bar._altHidden && !bar._manualHidden && (leftVisible || centerVisible || rightVisible)
+            bar.visible = !bar._altHidden && !bar._manualHidden && !bar._fsHidden && (leftVisible || centerVisible || rightVisible)
         } else if (bar._shellMode) {
-            bar.visible = !bar._altHidden && !bar._manualHidden
+            bar.visible = !bar._altHidden && !bar._manualHidden && !bar._fsHidden
         } else {
             if (!bar._ahHidden) {
                 // Showing: make visible immediately so animation can play
-                bar.visible = !bar._altHidden && !bar._manualHidden
+                bar.visible = !bar._altHidden && !bar._manualHidden && !bar._fsHidden
             } else {
                 // Hiding: keep visible during exit animation, destroy after
                 _ahAnimExitTimer.restart()
