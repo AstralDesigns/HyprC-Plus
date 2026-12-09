@@ -19,6 +19,9 @@ QtObject {
 
     // ── Visibility ────────────────────────────────────────────────────────
     property bool visible: false
+    // Mutual exclusion in every bar mode, not only fused (FusedPopups.closeOtherPanels).
+    // A pinned weather widget coexists, so widgetVisible never announces.
+    onVisibleChanged: if (visible) FusedPopups.closeOtherPanels("weather")
     property bool widgetVisible: false
     property int widgetX: Quickshell.screens.length > 0 ? (Quickshell.screens[0].width - 560  - 25) : 1860
     property int widgetY: 60

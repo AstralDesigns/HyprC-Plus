@@ -7,6 +7,9 @@ import Quickshell.Io
 QtObject {
     id: root
     property bool visible: false
+    // Mutual exclusion in every bar mode, not only fused (FusedPopups.closeOtherPanels).
+    // A pinned monitor widget coexists, so widgetVisible never announces.
+    onVisibleChanged: if (visible) FusedPopups.closeOtherPanels("sysmon")
     property bool widgetVisible: false
     property int widgetX: Quickshell.screens[0] ? Math.round((Quickshell.screens[0].width - 222) / 2) : 674
     property int widgetY: Quickshell.screens[0] ? (Quickshell.screens[0].height - 300) / 2 : 350

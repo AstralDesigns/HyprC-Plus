@@ -16,6 +16,10 @@ Item {
 
     // ── Visibility ────────────────────────────────────────────────────────
     property bool historyVisible: false
+    // The history panel is an island panel and excludes the rest, in every bar
+    // mode. Toasts are not: they arrive unprompted and must never close a panel
+    // the user is reading, so only this property announces.
+    onHistoryVisibleChanged: if (historyVisible) FusedPopups.closeOtherPanels("notif")
     property bool dndEnabled: false
 
     function toggle()        { ns.historyVisible = !ns.historyVisible }

@@ -30,6 +30,10 @@ Item {
 
     onMenuVisibleChanged: {
         if (!menuVisible) return
+        // Mutual exclusion in every bar mode, not only fused (FusedPopups.closeOtherPanels).
+        // Reuses this handler rather than adding a second one: QML allows only
+        // one onXChanged per object, and the later declaration would win.
+        FusedPopups.closeOtherPanels("start")
         if (!volReadProc.running) volReadProc.running = true
         if (!micReadProc.running) micReadProc.running = true
         if (!micActiveProc.running) micActiveProc.running = true

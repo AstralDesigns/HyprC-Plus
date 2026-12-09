@@ -26,6 +26,8 @@ QtObject {
 
     // ── Popup lifecycle ───────────────────────────────────────────────────────
     property bool visible:    false
+    // Mutual exclusion in every bar mode, not only fused (FusedPopups.closeOtherPanels).
+    onVisibleChanged: if (visible) FusedPopups.closeOtherPanels("updates")
     property int  anchorX:    0
     function open(x)              { anchorX = x; visible = true }
     function close()              { visible = false }

@@ -883,15 +883,23 @@ Item {
 
         // Gate on _hasData: popup stays invisible until the first poll completes,
         // preventing empty-dial flash on first open.
+        //
+        // Fused: opacity and slide read the backdrop's own progress. This panel
+        // mirrored the shape's *length* instead of its value — a fade of
+        // FusedPopups.easeMs running beside a 200ms slide — which kept it alive
+        // a few frames after the shape had settled. Harmless on an eased
+        // retract, visible the moment that retract snaps.
         scale: (popupMode && !smPanel._fused) ? (SystemMonitorPopupState.visible && smPanel.root._hasData ? 1.0 : 0.92) : 1.0
-        opacity: popupMode ? (SystemMonitorPopupState.visible && smPanel.root._hasData ? 1.0 : 0.0) : 1.0
+        readonly property real _fuseProg: smPanel._fused ? FusedPopups.shapeProgress("sysmon") : 1.0
+        opacity: smPanel._fused
+            ? (smPanel.root._hasData ? smPanel._fuseProg : 0.0)
+            : (popupMode ? (SystemMonitorPopupState.visible && smPanel.root._hasData ? 1.0 : 0.0) : 1.0)
         transformOrigin: popupMode && Config.barPosition === "bottom" ? Item.BottomRight : Item.TopRight
         Behavior on scale   { enabled: popupMode && !smPanel._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
         transform: Translate {
-            y: (smPanel.popupMode && smPanel._fused) ? (SystemMonitorPopupState.visible && smPanel.root._hasData ? 0 : (Config.barPosition === "bottom" ? 12 : -12)) : 0
-            Behavior on y { enabled: smPanel.popupMode && smPanel._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+            y: smPanel._fused ? (1.0 - smPanel._fuseProg) * (Config.barPosition === "bottom" ? 12 : -12) : 0
         }
-        Behavior on opacity { enabled: popupMode; NumberAnimation { duration: smPanel._fused ? FusedPopups.easeMs : 200; easing.type: Easing.OutCubic } }
+        Behavior on opacity { enabled: popupMode && !smPanel._fused; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
         GaugesCard {
             id: gaugesCard
@@ -968,20 +976,37 @@ Item {
             }
             y: smPopup._barAtBottom ? (parent.height - height) : 0
 
+            // The one panel whose shape size is data-derived: the dial count
+            // comes from _swapOk/_gpus/npus/_hasBat, so an unpublished card
+            // stands at its 3-dial placeholder height.
+            //
             // Publish off the *state*, not the window: the window stays mapped
             // for the 220 ms exit animation, so following its visibility left
             // the painted backdrop up after the content had started fading out.
-            // Also off _hasData, exactly like the panel's own opacity above: the
-            // gauges are empty until the first poll lands, so publishing then put
-            // the shell extension up at the placeholder size ahead of content
-            // that hadn't been drawn yet. Once data lands the size is the real
-            // one and every later change tracks it frame for frame.
+            //
+            // But publish on the *swap tick*, not on _hasData. This is the only
+            // island panel that gated its shape on data readiness, and the gate
+            // cost the morph: the close of the panel being replaced and every
+            // other panel's publish happen on one synchronous tick, while this one
+            // landed a poll later — past the 32 ms snap retract — so the shell
+            // dropped to nothing and then grew instead of reshaping.
+            //
+            // Publishing early can't mean publishing a guessed size either, or the
+            // backdrop shows the empty card's height and then stretches into the
+            // content. So the height comes from _settledH when the poll hasn't
+            // landed: the size this panel measured the last time data *was* in
+            // hand, which is the size it is about to be again. Only the first
+            // reveal of a session has nothing to borrow, and it waits as before.
+            property real _settledH: 0
             function _syncFused() {
-                const on = smPopup._fused && smPopup._stateVisible && smPanelPopup.root._hasData
+                const on = smPopup._fused && smPopup._stateVisible
+                const ready = smPanelPopup.root._hasData
+                if (ready && height > 0) _settledH = height
+                const sh = ready ? height : _settledH
                 const sw = smPopup.screen ? smPopup.screen.width : 0
-                if (on && sw <= 0) return   // unmapped: wait for onScreenChanged
+                if (on && (sh <= 0 || sw <= 0)) return   // unmapped: wait for onScreenChanged
                 const sx = Math.round(sw - smPopup._panelMargin - width)
-                FusedPopups.set("sysmon", "right", on, sx, width, height)
+                FusedPopups.set("sysmon", "right", on, sx, width, sh)
             }
             onWidthChanged: _syncFused()
             onHeightChanged: _syncFused()

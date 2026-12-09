@@ -52,6 +52,12 @@ QtObject {
     /// head start the closing panel gets before a new one is revealed, so the
     /// two shapes don't briefly clobber as one hides and the other shows.
     readonly property int revealDelayMs: 50
+    /// ms of a same-side morph during which the *incoming* card stays hidden.
+    /// The shell starts moving toward the new shape on the tick the swap is
+    /// requested; the new content is held back this long so the two cards are
+    /// never both standing in one shape. Capped at half the morph below, so a
+    /// retargeted or shortened ease can't strand the content until the end.
+    readonly property int morphCleadMs: 80
 
     /// The layer the fused shell AND every fused panel must share.
     ///
@@ -92,20 +98,25 @@ QtObject {
         "weather", "volume", "network", "systray", "workspaces"
     ]
 
-    /// Panels whose shape must not ease back in. Two different reasons, one lever:
+    /// Panels whose shape pulls back at once instead of easing out. This now
+    /// covers every panel that publishes a shape, so the eased retract
+    /// (`retractMs`) is effectively the opt-in: a panel left off this list still
+    /// works, it just drains instead of ending on one tick.
+    ///
+    /// Two different reasons land on the same lever:
     ///  - "cc" and "media" can't hold their content while a shape eases. The
     ///    control centre's window is `visible: ControlCenterState.visible` with
     ///    no deferred destroy, so its surface unmaps on the state tick, and the
     ///    media card's unmaps the same way. An eased retract would leave the
-    ///    shell extension sitting there with nothing on it for ~180ms.
-    ///  - "updates" *could* hold it and still shouldn't. The card fades while
-    ///    the shape loses height, so on a panel this tall the shell visibly
-    ///    drains out from under its own list — same clock, different motion.
-    ///    Retracting instantly makes the two disappear as one event, which is
-    ///    what reads as hiding together.
-    /// Everything else keeps the deferred-destroy window and fades in lockstep
-    /// with the shape (see shapeProgress), which retractMs is timed against.
-    readonly property var snapRetractIds: ["cc", "media", "updates"]
+    ///    shell extension sitting there with nothing on it.
+    ///  - The rest can hold it — they keep a 220ms deferred-destroy window and
+    ///    bind opacity and slide to shapeProgress — but the card only *fades*
+    ///    while the shape *loses height*, so on a tall panel the shell visibly
+    ///    drains out from under its own content: same clock, different motion.
+    ///    Ending both on one tick is what reads as hiding together.
+    readonly property var snapRetractIds: [
+        "cal", "cc", "clock", "media", "notif", "start", "sysmon", "updates", "weather"
+    ]
 
     /// Panels whose shape appears at full height instead of growing.
     ///
@@ -126,13 +137,23 @@ QtObject {
         return snapGrowIds.indexOf(id) >= 0 ? 0 : easeMs
     }
 
-    /// Retire every island panel except `except`. Self-gating: a no-op unless
-    /// fused panels are on, so callers never re-check the mode. The nine fused
-    /// panels reach this through set() when they first publish; the quick
-    /// dropdowns (volume/network/systray), which don't publish, and the
-    /// control centre call it from their state's onVisibleChanged.
+    /// Retire every island panel except `except`, in every bar mode. The nine
+    /// publishing panels reach this twice: from their state singleton the moment
+    /// they open, and again through set() when their geometry first lands. The
+    /// state-level call is the one that matters — it runs before the popup window
+    /// even exists, so the outgoing panels start retiring on the same frame. The
+    /// quick dropdowns volume/network/systray have no geometry to publish, so for
+    /// them it is the only call. "workspaces" deliberately announces nothing: it
+    /// opens on hover (hoverWorkspace sets visible on onEntered), so closing the
+    /// CC because the pointer crossed a workspace pill would be indefensible. It
+    /// stays in panelIds so the reverse still happens — opening anything else
+    /// retires it.
+    ///
+    /// Not mode-gated: multi-panel coexistence was never the intent of non-fused
+    /// modes, it was a side effect of the shape machinery being the only thing
+    /// that noticed another panel had opened. Each popup still owns its own
+    /// listener, so a panel that wants to coexist drops off panelIds instead.
     function closeOtherPanels(except) {
-        if (!(Config.barMode === "fixed" && Config.fixedFusedPanels)) return
         for (let i = 0; i < panelIds.length; i++) {
             if (panelIds[i] !== except)
                 root.closedByFusion(panelIds[i])
@@ -140,8 +161,12 @@ QtObject {
     }
 
     // ── eased per-side rect ───────────────────────────────────────────────
-    // { x, w, h: painted height, from, to, t0, dur,
-    //   phase: "open" | "live" | "shut", owner, closing }
+    // { x, w, h: painted rect, from, to, xf, xt, wf, wt, t0, dur,
+    //   phase: "open" | "live" | "shut", owner, closing, clead }
+    //
+    // The height has always eased. x and w ease only across a handoff (see
+    // _appear), so a morph moves as one rect instead of jumping to the next
+    // panel's width on the frame it starts.
     property var _ease: ({ left: null, center: null, right: null })
     property bool _anim: false
     readonly property var _sides: ["left", "center", "right"]
@@ -173,29 +198,53 @@ QtObject {
         const e = _ease[side]
         // Re-taking a side that still holds a shape — growing, settled or
         // retracting — continues from the height it reached, immediately. That
-        // continuation is the handoff ease. Holding it back would freeze the
-        // shape for revealDelayMs while the new panel's content fades in, which
-        // is the "content shows before the backdrop" gap.
+        // continuation is the handoff ease. Holding the *shape* back would freeze
+        // it for revealDelayMs while the new panel's content fades in, which is
+        // the "content shows before the backdrop" gap.
         // A shape on a fresh side has nothing to continue from, so if it would
         // overlap a shape still retracting elsewhere it waits for that one to
         // finish instead of drawing a second rect through it.
         const t0 = (!e && _clashes(x, w)) ? now + revealDelayMs : now
         const grow = _growMs(id)
         if (!e) {
-            _ease[side] = { x: x, w: w, h: 0, from: 0, to: h, t0: t0,
-                            dur: grow, phase: "open", owner: id, closing: "" }
+            _ease[side] = { x: x, w: w, h: 0, from: 0, to: h,
+                            xf: x, xt: x, wf: w, wt: w, t0: t0,
+                            dur: grow, phase: "open", owner: id, closing: "",
+                            clead: 0 }
             _anim = true
             return
         }
-        e.x = x
-        e.w = w
+        // Taking over a shape that still belongs to *someone else* is a handoff,
+        // and the one thing worth delaying here is the incoming content, not the
+        // shell: shapeProgress measured the card against e.to, so a swap from a
+        // taller panel to a shorter one reported full opacity for the whole morph
+        // and both cards read at once. Reopening the same panel while its own
+        // shape is still draining is not a handoff — nothing is being clobbered,
+        // and holding its content back would just add a beat to a plain re-open.
+        const handoff = (e.owner !== "" && e.owner !== id)
+                        || (e.closing !== "" && e.closing !== id)
         e.owner = id
         e.closing = ""
         e.from = e.h
         e.to = h
+        // A handoff morphs the whole rect. Painting the incoming width while the
+        // outgoing height still stood there read as two separate changes — the
+        // shell went wide, then grew. Both dimensions now travel on the same
+        // clock, so the right edge lands where the new panel's is.
+        if (handoff) {
+            e.xf = e.x; e.wf = e.w
+            e.xt = x;   e.wt = w
+        } else {
+            // Re-opening the same panel: snap. There the width is the content
+            // reflowing under itself and has to be tracked, not trailed.
+            e.x = x; e.w = w
+            e.xf = x; e.xt = x
+            e.wf = w; e.wt = w
+        }
         e.t0 = t0
         e.dur = grow
         e.phase = "open"
+        e.clead = handoff ? morphCleadMs : 0
         _anim = true
     }
 
@@ -205,6 +254,10 @@ QtObject {
         if (!e) { _appear(side, "", x, w, h); return }
         e.x = x
         e.w = w
+        // Same-panel re-publish: the geometry *is* the content reflowing, so it
+        // follows it frame for frame instead of easing toward it.
+        e.xf = x; e.xt = x
+        e.wf = w; e.wt = w
         if (e.phase === "live") { e.h = h; e.from = h; e.to = h; return }
         const now = Date.now()
         // Awaiting a handoff head start: the shape hasn't moved yet, so only
@@ -233,6 +286,10 @@ QtObject {
         const now = Date.now()
         e.from = e.h
         e.to = 0
+        // Pull back in place: only the height moves on a retire, or a snapping
+        // panel would slide sideways as it vanished.
+        e.xf = e.x; e.xt = e.x
+        e.wf = e.w; e.wt = e.w
         e.t0 = now
         e.dur = _shrinkMs(id)
         e.phase = "shut"
@@ -248,16 +305,21 @@ QtObject {
             const side = _sides[i]
             const e = _ease[side]
             if (!e) continue
-            if (e.h === e.to) {
+            if (e.h === e.to && e.x === e.xt && e.w === e.wt) {
                 if (e.to <= 0) { _ease[side] = null; continue }
                 if (e.phase !== "live") e.phase = "live"
                 continue
             }
             if (now < e.t0) { moving = true; continue }
             const p = e.dur <= 0 ? 1 : Math.min(1, (now - e.t0) / e.dur)
-            e.h = e.from + (e.to - e.from) * _outCubic(p)
+            const k = _outCubic(p)
+            e.h = e.from + (e.to - e.from) * k
+            e.x = e.xf + (e.xt - e.xf) * k
+            e.w = e.wf + (e.wt - e.wf) * k
             if (p >= 1) {
                 e.h = e.to
+                e.x = e.xt
+                e.w = e.wt
                 if (e.phase === "shut") { _ease[side] = null; continue }
                 e.phase = "live"
             } else {
@@ -311,10 +373,17 @@ QtObject {
     /// no amount of mirrored durations achieves when the surface map, the layout
     /// pass and the Loader teardown each cost a frame or two of their own.
     ///
+    /// Measured against the *transition*, not against the target height. Both
+    /// formulas agree when a shape grows from nothing — e.h is
+    /// from + (to - from) * outCubic(p), so h/to is exactly outCubic(p) — but not
+    /// when a handoff starts above its target, where h/to sits at 1 throughout
+    /// and the incoming card never waits at all.
+    ///
     /// Reading `rev` first is what makes this re-evaluate: the ticker bumps it
     /// every frame, and _ease entries are mutated in place otherwise.
     function shapeProgress(id) {
         const beat = rev
+        const now = Date.now()
         // Scan the shapes, not the slot registry: releasing a panel deletes its
         // slot on the way to _retire(), so the retracting shape is only findable
         // through its own closing id. Looking it up by slot would drop the card
@@ -322,10 +391,22 @@ QtObject {
         for (let i = 0; i < _sides.length; i++) {
             const e = _ease[_sides[i]]
             if (!e) continue
-            if (e.owner === id)
-                return e.to > 0 ? Math.max(0, Math.min(1, e.h / e.to)) : 1
-            if (e.closing === id)
-                return e.from > 0 ? Math.max(0, Math.min(1, e.h / e.from)) : 0
+            if (e.owner === id) {
+                if (e.to <= 0) return 1
+                if (e.dur <= 0) return 1        // appear at full height
+                // Never let the hold eat the whole ramp, or the card pops in on
+                // the frame the shape settles instead of fading with it.
+                const lead = Math.min(e.clead || 0, e.dur * 0.5)
+                const el = now - e.t0 - lead
+                if (el <= 0) return 0
+                return _outCubic(Math.min(1, el / (e.dur - lead)))
+            }
+            if (e.closing === id) {
+                if (e.from <= 0) return 0
+                if (e.dur <= 0) return 0
+                if (now < e.t0) return 1
+                return 1 - _outCubic(Math.min(1, (now - e.t0) / e.dur))
+            }
         }
         // Holding a slot with no shape is a state that shouldn't happen; show
         // the card rather than hide a working popup.
