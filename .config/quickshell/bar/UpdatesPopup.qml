@@ -9,7 +9,7 @@ PanelWindow {
     // ── Deferred-destroy animation pattern ──────────────────────────────
     property bool _stateVisible: UpdatesPopupState.visible
     Timer { id: _updExitDelay; interval: 220; repeat: false }
-    visible: _stateVisible || _updExitDelay.running
+    visible: (_stateVisible || _updExitDelay.running) && !((Config.barMode === "fixed" && Config.fixedFusedPanels) && FusedPopups.fullscreen)
     color: "transparent"
     // Was unset, i.e. whatever layer PanelWindow defaults to. It publishes a
     // fused shape ("updates", right), so it has to sit on the fused family's

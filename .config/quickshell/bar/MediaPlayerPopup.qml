@@ -1386,7 +1386,7 @@ Item {
         WlrLayershell.namespace: "quickshell"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         color: "transparent"
-        visible: MediaPlayerPopupState.visible
+        visible: MediaPlayerPopupState.visible && !((Config.barMode === "fixed" && Config.fixedFusedPanels) && FusedPopups.fullscreen)
 
         Connections {
             target: (typeof HyprlandFocusedClient !== "undefined") ? HyprlandFocusedClient : null

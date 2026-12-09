@@ -934,7 +934,7 @@ Item {
         // ── Deferred-destroy animation pattern ──────────────────────────────
         property bool _stateVisible: SystemMonitorPopupState.visible
         Timer { id: _smExitDelay; interval: 220; repeat: false }
-        visible: _stateVisible || _smExitDelay.running
+        visible: (_stateVisible || _smExitDelay.running) && !((Config.barMode === "fixed" && Config.fixedFusedPanels) && FusedPopups.fullscreen)
         on_StateVisibleChanged: { if (!_stateVisible) _smExitDelay.restart() }
 
         // StartMenu-style backdrop: full width, single bar-edge anchor, tall

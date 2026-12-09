@@ -448,7 +448,7 @@ Item {
         // ── Deferred-destroy animation pattern ──────────────────────────────
         property bool _stateVisible: NotificationsState.historyVisible
         Timer { id: _histExitDelay; interval: 220; repeat: false }
-        visible: _stateVisible || _histExitDelay.running
+        visible: (_stateVisible || _histExitDelay.running) && !((Config.barMode === "fixed" && Config.fixedFusedPanels) && FusedPopups.fullscreen)
         on_StateVisibleChanged: { if (!_stateVisible) _histExitDelay.restart() }
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.namespace: "quickshell:notifications:history"

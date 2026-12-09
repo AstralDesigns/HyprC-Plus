@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import Quickshell.Wayland
+import Quickshell.Hyprland
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  FusedPopups — fusion coordinator for fixed mode's "Fused panels".
@@ -77,6 +78,26 @@ QtObject {
     /// Non-fused modes keep Top: each popup paints its own frame there, so the
     /// ordering question never comes up.
     readonly property int surfaceLayer: WlrLayer.Overlay
+
+    /// Reactive "an application owns the whole screen" flag.
+    ///
+    /// This Quickshell build exposes no HyprlandMonitor.activeWindow, so the
+    /// historical `monitor.activeWindow.fullscreen` reads silently resolved to
+    /// undefined and were permanently false — the fused bar never stepped aside.
+    /// The active toplevel chain is unreliable too: `.wayland.fullscreen` is null
+    /// for XWayland clients, and `lastIpcObject` only refreshes on an activewindow
+    /// event, so a fullscreen *toggle* that keeps focus never re-fires it. Hyprland
+    /// itself tracks whether the focused workspace holds a fullscreen window and
+    /// exposes it as the reactive `HyprlandWorkspace.hasFullscreen` (notify
+    /// hasFullscreenChanged), which fires on the compositor's fullscreen event for
+    /// native, XWayland and forced-fullscreen alike. Fused surfaces sit on Overlay,
+    /// which is *above* fullscreen, so they consult this and hide themselves while
+    /// an app owns the screen (the Top-layer dock needs no such gate — Hyprland
+    /// already buries it).
+    readonly property bool fullscreen: {
+        const ws = Hyprland.focusedWorkspace
+        return !!(ws && ws.hasFullscreen)
+    }
 
     property int rev: 0
     property var _slots: ({

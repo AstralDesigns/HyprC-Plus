@@ -846,7 +846,30 @@ PanelWindow {
     WlrLayershell.namespace: "quickshell-controlcenter"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
     color: "transparent"
-    visible: ControlCenterState.visible
+    visible: ControlCenterState.visible && !((Config.barMode === "fixed" && Config.fixedFusedPanels) && FusedPopups.fullscreen) && !ccWin._remapPulse
+
+    // ── Fused-toggle z-order repair ─────────────────────────────────────────
+    // Turning fused panels ON remaps the bar's backdrop surface to Overlay
+    // *after* this popup (which mapped earlier), so same-layer map order drops
+    // the fill over the CC content. Half a second after the toggle settles we
+    // pulse this surface's visibility once (unmap + remap) so it lands back on
+    // top of the Overlay stack, above the backdrop. The 50 ms gap guarantees a
+    // real unmap/map rather than a same-frame no-op.
+    readonly property bool _fusedActive: Config.barMode === "fixed" && Config.fixedFusedPanels
+    property bool _remapPulse: false
+    on_FusedActiveChanged: if (ccWin._fusedActive && ControlCenterState.visible) ccFusedRemapTimer.restart()
+    Timer {
+        id: ccFusedRemapTimer
+        interval: 50
+        repeat: false
+        onTriggered: { ccWin._remapPulse = true; ccFusedRemapRestore.restart() }
+    }
+    Timer {
+        id: ccFusedRemapRestore
+        interval: 5
+        repeat: false
+        onTriggered: ccWin._remapPulse = false
+    }
 
     // ── Dismiss on focus change ──────────────────────────────────────────────
     // When the user clicks into a real app window, close the control center.

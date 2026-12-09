@@ -18,7 +18,7 @@ PanelWindow {
     // ── Deferred-destroy animation pattern ──────────────────────────────
     property bool _stateVisible: StartMenuState.menuVisible
     Timer { id: _menuExitDelay; interval: 220; repeat: false }
-    visible: _stateVisible || _menuExitDelay.running
+    visible: (_stateVisible || _menuExitDelay.running) && !((Config.barMode === "fixed" && Config.fixedFusedPanels) && FusedPopups.fullscreen)
     on_StateVisibleChanged: { if (!_stateVisible) _menuExitDelay.restart() }
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.namespace: "quickshell:startmenu"

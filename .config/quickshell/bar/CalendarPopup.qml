@@ -45,7 +45,7 @@ PanelWindow {
     implicitHeight: (screen ? screen.height : 1080)
 
     exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.layer:     FusedPopups.surfaceLayer
+    WlrLayershell.layer: FusedPopups.surfaceLayer
     WlrLayershell.namespace: "quickshell"
     // A layer-shell surface only receives keystrokes while the compositor grants it
     // keyboard focus, so this has to cover the country-code field too: that field lives
@@ -61,7 +61,7 @@ PanelWindow {
     // ── Deferred-destroy animation pattern ──────────────────────────────
     property bool _stateVisible: CalendarPopupState.visible
     Timer { id: _calExitDelay; interval: 220; repeat: false }
-    visible: _stateVisible || _calExitDelay.running
+    visible: (_stateVisible || _calExitDelay.running) && !((Config.barMode === "fixed" && Config.fixedFusedPanels) && FusedPopups.fullscreen)
     on_StateVisibleChanged: {
         // Release the field and the exclusive keyboard grab on close, so a hidden popup
         // can never keep the keyboard away from the rest of the desktop.

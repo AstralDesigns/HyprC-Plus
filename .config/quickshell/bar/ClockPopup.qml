@@ -484,7 +484,7 @@ Item {
         // out; only destroyed (visible=false) after the Timer fires.
         property bool _stateVisible: ClockPopupState.visible
         Timer { id: _clkExitDelay; interval: 220; repeat: false }
-        visible: _stateVisible || _clkExitDelay.running
+        visible: (_stateVisible || _clkExitDelay.running) && !((Config.barMode === "fixed" && Config.fixedFusedPanels) && FusedPopups.fullscreen)
         on_StateVisibleChanged: { if (!_stateVisible) _clkExitDelay.restart() }
 
         // StartMenu-style backdrop: full width, anchored to the bar edge only,

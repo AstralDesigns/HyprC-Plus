@@ -23,6 +23,20 @@ PanelWindow {
 
     readonly property bool _shellMode:   Config.barMode === "shell" || Config.barMode === "fixed"
     readonly property bool _fixedMode:   Config.barMode === "fixed"
+
+    // Fused mode lifts the whole shell (arms + islands + the shared backdrop)
+    // to Overlay so the backdrop paints above the launcher. But Overlay also
+    // sits above fullscreen windows, so unlike the Top-layer dock (dockLayer=top)
+    // the fused bar would otherwise cover them. There is no single layer that is
+    // both above the launcher and below fullscreen, so the bar mirrors the dock's
+    // fullscreen awareness and steps aside itself: while a fullscreen window owns
+    // the monitor and fusion is on, the shell hides and the app gets the screen.
+    // The hide is driven from shell.qml (a FusedPopups.fullscreen transition calls
+    // barIpc.toggleVisibility()), not a `visible` gate here — a gate was clobbered
+    // by updateBarVisibility()'s imperative assignment. _fullscreen stays for the
+    // auto-hide hotspots below; _fusedActive marks the fused state.
+    readonly property bool _fusedActive: _fixedMode && Config.fixedFusedPanels
+    readonly property bool _fullscreen: FusedPopups.fullscreen
     // Shell mode: the edge that actually houses the modules (top or bottom,
     // matching Config.barPosition) is sized to fit the module strip — i.e.
     // barHeight, floored at moduleHeight in case barHeight was set too small
@@ -77,7 +91,7 @@ PanelWindow {
     exclusiveZone: _shellMode
                    ? -1
                    : Config.barHeight + (_isTop ? Config.outerMarginBottom : _isBottom ? Config.outerMarginTop : 0)
-    WlrLayershell.layer: FusedPopups.surfaceLayer
+    WlrLayershell.layer: (Config.barMode === "fixed" && Config.fixedFusedPanels) ? FusedPopups.surfaceLayer : WlrLayer.Top
     WlrLayershell.exclusionMode: _shellMode ? ExclusionMode.Ignore : ExclusionMode.Auto
 
     // Reserve the island's full height only while it is actually shown:
@@ -104,7 +118,7 @@ PanelWindow {
         id: shellResTop
         visible: bar.visible && bar._shellMode && bar._shellTopT > 0
         screen: bar.screen
-        WlrLayershell.layer: WlrLayer.Bottom
+        WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "quickshell:shell-res-top"
         exclusionMode: ExclusionMode.Normal
         exclusiveZone: bar._isTop ? bar._shellActiveResHeight : Config.shellArmThickness
@@ -117,7 +131,7 @@ PanelWindow {
         id: shellResBottom
         visible: bar.visible && bar._shellMode && bar._shellBottomT > 0
         screen: bar.screen
-        WlrLayershell.layer: WlrLayer.Bottom
+        WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "quickshell:shell-res-bottom"
         exclusionMode: ExclusionMode.Normal
         exclusiveZone: bar._isBottom ? bar._shellActiveResHeightBot : Config.shellArmThickness
@@ -130,7 +144,7 @@ PanelWindow {
         id: shellResLeft
         visible: bar.visible && bar._shellMode && bar._shellLeftT > 0
         screen: bar.screen
-        WlrLayershell.layer: WlrLayer.Bottom
+        WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "quickshell:shell-res-left"
         exclusionMode: ExclusionMode.Normal
         exclusiveZone: bar._shellLeftT
@@ -143,7 +157,7 @@ PanelWindow {
         id: shellResRight
         visible: bar.visible && bar._shellMode && bar._shellRightT > 0
         screen: bar.screen
-        WlrLayershell.layer: WlrLayer.Bottom
+        WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "quickshell:shell-res-right"
         exclusionMode: ExclusionMode.Normal
         exclusiveZone: bar._shellRightT
@@ -2336,9 +2350,10 @@ PanelWindow {
             Row {
                 id: fixedLeftRow
                 anchors {
-                    left:           parent.left
-                    leftMargin:     Config.barPad
-                    verticalCenter: parent.verticalCenter
+                    left:       parent.left
+                    leftMargin: Config.barPad
+                    top:        parent.top
+                    topMargin:  bar._isTop ? 0 : Config.barPad
                 }
                 spacing: Config.islandSpacing
                 onImplicitWidthChanged: if (bar._fixedMode) shellFrame.requestPaint()
@@ -2403,7 +2418,8 @@ PanelWindow {
                 id: shellCenterRow
                 anchors {
                     horizontalCenter: parent.horizontalCenter
-                    verticalCenter:   parent.verticalCenter
+                    top:        parent.top
+                    topMargin:  bar._isTop ? 0 : Config.barPad
                 }
                 spacing: Config.islandSpacing
                 onImplicitWidthChanged: shellFrame.requestPaint()
@@ -2547,9 +2563,10 @@ PanelWindow {
             Row {
                 id: fixedRightRow
                 anchors {
-                    right:          parent.right
-                    rightMargin:    Config.barPad
-                    verticalCenter: parent.verticalCenter
+                    right:       parent.right
+                    rightMargin: Config.barPad
+                    top:        parent.top
+                    topMargin:  bar._isTop ? 0 : Config.barPad
                 }
                 spacing: Config.islandSpacing
                 layoutDirection: Qt.RightToLeft

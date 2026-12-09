@@ -319,8 +319,27 @@ ShellRoot {
         }
     }
 
+    // ── Fused-mode fullscreen handling ──────────────────────────────────────
+    // Overlay sits above fullscreen, so unlike the Top-layer dock the fused
+    // shell has to step aside itself. The surface's `visible` binding can't do
+    // it (updateBarVisibility() overwrites that binding on the first auto-hide
+    // or panel event), so we drive the existing manual-hide path instead: on a
+    // fullscreen transition, run the same toggle `bar.sh`/ALT+1 invokes
+    // (`qs ipc -c bar call bar toggleVisibility`). Only in fused mode — every
+    // other bar mode lives on Top and Hyprland already buries it under
+    // fullscreen. toggleVisibility() flips _manualHidden, which feeds
+    // updateBarVisibility() via on_ManualHiddenChanged, so enter/exit pair up.
+    Connections {
+        target: FusedPopups
+        function onFullscreenChanged() {
+            if (Config.barMode === "fixed" && Config.fixedFusedPanels)
+                barIpc.toggleVisibility()
+        }
+    }
+
     // ── IPC handlers (callable via: qs ipc call bar <fn>) ──────────────────
     IpcHandler {
+        id: barIpc
         target: "bar"
 
         // Popup toggles — all gated on activation

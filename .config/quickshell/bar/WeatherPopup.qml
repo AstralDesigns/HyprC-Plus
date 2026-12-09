@@ -532,7 +532,7 @@ Item {
         // ── Deferred-destroy animation pattern ──────────────────────────────
         property bool _stateVisible: WeatherPopupState.visible
         Timer { id: _wxExitDelay; interval: 220; repeat: false }
-        visible: _stateVisible || _wxExitDelay.running
+        visible: (_stateVisible || _wxExitDelay.running) && !((Config.barMode === "fixed" && Config.fixedFusedPanels) && FusedPopups.fullscreen)
         on_StateVisibleChanged: { if (!_stateVisible) _wxExitDelay.restart() }
 
         // StartMenu-style backdrop: full width, single bar-edge anchor, tall
