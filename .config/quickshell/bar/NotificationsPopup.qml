@@ -44,7 +44,7 @@ Item {
         margins {
             top:    _barAtBottom ? 10 : _barGap
             bottom: _barAtBottom ? _barGapBot : 10
-            left:   Config.barMode === "fixed" ? (Config.shellArmThickness + 4) : Config.barMode === "shell" ? (Config.shellArmThickness + 6) : 6
+            left:   Config.barMode === "fixed" ? (Config.shellArmThickness + 6) : Config.barMode === "shell" ? (Config.shellArmThickness + 6) : 6
         }
         implicitWidth:  364
         implicitHeight: toastCol.implicitHeight + 4
