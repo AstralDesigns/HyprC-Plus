@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import { DiffEditor } from '@monaco-editor/react';
 import { Check, X, ChevronDown, ChevronRight, ChevronUp, FileCode, FilePlus2, CheckCircle2, XCircle, ExternalLink, Eye } from 'lucide-react';
 import { DiffData, storeActions, useStore } from '../store';
-import { registerMonacoThemes } from '../utils/monacoThemes';
+import { registerMonacoThemes, monacoEditorFontFamily } from '../utils/monacoThemes';
 import { languageForPath, registerCustomLanguages } from '../utils/monacoLanguages';
 
 interface DiffWidgetProps {
@@ -133,7 +133,7 @@ export const DiffWidget: React.FC<DiffWidgetProps> = ({ sessionId, messageId, di
               minimap: { enabled: false },
               scrollBeyondLastLine: false,
               fontSize: 12,
-              fontFamily: 'var(--font-mono)',
+              fontFamily: monacoEditorFontFamily(store.editorFontFamily),
               lineNumbersMinChars: 3,
               automaticLayout: true,
               smoothScrolling: true,

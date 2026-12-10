@@ -9,6 +9,9 @@ import Quickshell.DBusMenu
 PanelWindow {
     id: win
     color: "transparent"
+    // Driven entirely by TrayMenuState.open()/close(); instantiated on demand
+    // by a Loader in shell.qml keyed to the same flag.
+    visible: TrayMenuState.visible
 
     // ── QsMenuOpener: provides .children (UntypedObjectModel of QsMenuEntry) ───
     QsMenuOpener {
@@ -28,8 +31,8 @@ PanelWindow {
     readonly property bool  _barAtBottom: Config.barPosition === "bottom"
     readonly property real  _panelMargin: Config.outerMarginSide * 2
     readonly property real  _trayH: 28 + Config.outerMarginTop * 2
-    property real _barGap:    (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop + Config.barHeight) : Config.barMode === "fixed" ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad) : (Config.outerMarginTop + Config.barHeight)) + 4 + _trayH + 4
-    property real _barGapBot: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom + Config.barHeight) : Config.barMode === "fixed" ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad) : (Config.outerMarginBottom + Config.barHeight)) + 4 + _trayH + 4
+    property real _barGap:    (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop + Config.barHeight) : Config.barMode === "fixed" ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad) : (Config.outerMarginTop + Config.barHeight)) + 2 + _trayH
+    property real _barGapBot: (Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom + Config.barHeight) : Config.barMode === "fixed" ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad) : (Config.outerMarginBottom + Config.barHeight)) + 2 + _trayH
 
     anchors {
         top:    !_barAtBottom
@@ -102,6 +105,7 @@ PanelWindow {
                     required property int index
 
                     implicitWidth: modelData.isSeparator ? 60 : (subItemLabel.implicitWidth + 16 + (subEntryRoot.modelData.icon ? 22 : 0) + (subEntryRoot.modelData.buttonType !== QsMenuButtonType.None ? 20 : 0))
+                    width: subMenuCol.width   // fill the sub-card so highlight is symmetric
                     height: modelData.isSeparator ? 9 : 30
 
                     Rectangle {
@@ -177,7 +181,7 @@ PanelWindow {
                             hoverEnabled: true
                             enabled:      subEntryRoot.modelData.enabled
                             onClicked: {
-                                subEntryRoot.modelData.triggered()
+                                subEntryRoot.modelData.sendTriggered()
                                 subMenuOpener.menu = null
                                 Qt.callLater(function() { TrayMenuState.close() })
                             }
@@ -237,6 +241,11 @@ PanelWindow {
                            + ((entryRoot.modelData.icon || "") !== "" ? 22 : 0)
                            + (entryRoot.modelData.buttonType !== QsMenuButtonType.None ? 20 : 0)
                            + (modelData.hasChildren ? 24 : 0))
+                    // Stretch the row to the full inner width so the hover
+                    // highlight reaches the right edge with the same 12px
+                    // padding the menuCol already applies on the left. implicitWidth
+                    // still drives the card's own sizing (Column ignores width).
+                    width: menuCol.width
                     height: modelData.isSeparator ? 9 : 30
 
                     // ── Separator ───────────────────────────────────────────────────
@@ -329,7 +338,11 @@ PanelWindow {
                             enabled:      entryRoot.modelData.enabled
                             onEntered: {
                                 if (entryRoot.modelData.hasChildren) {
-                                    subMenuOpener.menu = entryRoot.modelData.menu
+                                    // Ask the app to publish this submenu's layout,
+                                    // then point the sub-opener at the child handle
+                                    // (DBusMenuItem exposes menuHandle, not menu).
+                                    entryRoot.modelData.sendOpened()
+                                    subMenuOpener.menu = entryRoot.modelData.menuHandle
                                     subPopRect._subAnchorY = entryRoot.mapToItem(menuRect, 0, 0).y
                                 } else {
                                     subMenuOpener.menu = null
@@ -337,7 +350,7 @@ PanelWindow {
                             }
                             onClicked: {
                                 if (!entryRoot.modelData.hasChildren) {
-                                    entryRoot.modelData.triggered()
+                                    entryRoot.modelData.sendTriggered()
                                     Qt.callLater(function() { TrayMenuState.close() })
                                 }
                             }

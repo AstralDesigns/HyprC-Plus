@@ -33,7 +33,7 @@ PanelWindow {
     margins {
         top:    _barAtBottom ? 0 : _barGap
         bottom: _barAtBottom ? _barGapBot : 0
-        left:   Config.barMode === "fixed" ? ( ( _calcLeft - Config.shellArmThickness ) + 2 ) : _calcLeft
+        left:   Config.barMode === "fixed" ? ( ( _calcLeft - Config.shellArmThickness ) + 1 ) : _calcLeft
     }
 
     implicitHeight: 32

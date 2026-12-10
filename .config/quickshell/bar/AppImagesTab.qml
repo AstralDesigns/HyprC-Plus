@@ -56,6 +56,29 @@ Item {
         return String(r.path).startsWith(home + "/.Applications/")
     }
 
+    // ── Keyboard navigation ───────────────────────────────────────────────
+    // The launcher's search field keeps keyboard focus, so it forwards Up/Down
+    // and Enter here. moveFocus drives the ListView's currentIndex (and scrolls
+    // it into view); activateCurrent launches the focused row exactly like a
+    // left-click; resetFocus clears the index when the query changes.
+    function moveFocus(delta) {
+        const n = aiList.count
+        if (n === 0) return
+        let i = aiList.currentIndex
+        if (i < 0) i = delta > 0 ? 0 : n - 1
+        else i = Math.max(0, Math.min(n - 1, i + delta))
+        aiList.currentIndex = i
+        aiList.positionViewAtIndex(i, ListView.Contain)
+    }
+    function activateCurrent() {
+        const n = aiList.count
+        if (n === 0) return
+        const i = (aiList.currentIndex >= 0 && aiList.currentIndex < n) ? aiList.currentIndex : 0
+        const rec = apps[i]
+        if (rec) dispatch("launch", rec)
+    }
+    function resetFocus() { aiList.currentIndex = -1 }
+
     // Best-effort icon: an integrated entry ships its themed Icon name; else the
     // generic package glyph.
     function iconFor(r) {
@@ -241,6 +264,7 @@ Item {
             spacing: 2
             boundsBehavior: Flickable.StopAtBounds
             model: aiRoot.apps
+            currentIndex: -1
 
             ScrollBar.vertical: ScrollBar {
                 policy: ScrollBar.AsNeeded
@@ -257,13 +281,18 @@ Item {
                 required property var modelData
                 required property int index
                 readonly property var rec: modelData
+                readonly property bool kbFocused: aiList.currentIndex === index
 
                 width: aiList.width
                 height: 52
                 radius: 12
-                color: rowMa.containsMouse
-                       ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.06)
-                       : "transparent"
+                color: kbFocused
+                       ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.12)
+                       : rowMa.containsMouse
+                         ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.06)
+                         : "transparent"
+                border.width: kbFocused ? 1 : 0
+                border.color: Theme.cPrimary
                 Behavior on color { ColorAnimation { duration: 110 } }
 
                 RowLayout {

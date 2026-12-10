@@ -52,7 +52,20 @@
 // (its lifecycle is tied to the websearch toggle in LauncherWindow.qml
 // -- see proxyOptIn; run `hcproxy disable` to strip the flag and stop the
 // launcher managing it).
-//@ pragma Env QTWEBENGINE_CHROMIUM_FLAGS= --renderer-process-limit=1 --enable-gpu-rasterization --ignore-gpu-blocklist --disk-cache-size=1 --media-cache-size=1 --disable-gpu-shader-disk-cache --disable-background-networking --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --no-pings --remote-debugging-port=9222 --proxy-server=http://127.0.0.1:8888 --proxy-bypass-list=127.0.0.1,localhost
+// CPU-saver bundle (Chromium 140 base): the block below turns off the always-on
+// background services that burn CPU/network in an idle web view (component
+// updater, domain reliability, sync, crashpad, client-side phishing + safe-
+// browsing prefetch, translate, cast discovery, optimization hints, back/forward
+// cache). None of them touch the launcher's web/agent tabs. --num-raster-threads=1
+// caps CPU-side raster (GPU raster stays on). --disable-gpu-shader-disk-cache
+// was DROPPED: it forced a shader recompile on every load (real CPU cost) for
+// negligible disk savings. The three --disable-background*/--disable-renderer-
+// backgrounding flags stay - they DO cost idle CPU, but keep the YouTube ad-skip
+// interval, the agent, and buffered media alive while the window is hidden.
+// SafeBrowsing is intentionally left ON (security); add it to --disable-features
+// only if you accept that trade-off. Confirm the flags reached a live renderer:
+//   tr '\0' '\n' < /proc/$(pgrep -f "type=renderer")/cmdline | grep -- --enable-gpu
+//@ pragma Env QTWEBENGINE_CHROMIUM_FLAGS=--renderer-process-limit=1 --enable-gpu-rasterization --ignore-gpu-blocklist --num-raster-threads=1 --disk-cache-size=1 --media-cache-size=1 --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --disable-breakpad --no-service-autorun --disable-client-side-phishing-detection --disable-default-apps --disable-features=Translate,MediaRouter,OptimizationHints,OptimizationGuideModelDownloading,NetworkTimeServiceQuerying,BackForwardCache,AutofillServerCommunication,InterestFeedContentSuggestions,DownloadPreview --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --no-pings --remote-debugging-port=9222 --proxy-server=http://127.0.0.1:8888 --proxy-bypass-list=127.0.0.1,localhost
 // --use-gl=angle --use-angle=gl --num-raster-threads=1
 // (CDP is now permanent on loopback port 9222: the agent's live web-preview
 //  tools (local_runtime/cdp_client.py) drive the canvas preview iframe through
@@ -186,6 +199,13 @@ ShellRoot {
     Loader {
         active: root._sysTrayActive
         source: "SysTrayPopup.qml"
+    }
+    // Quickshell-styled tray context menu (replaces the native Qt menu that
+    // QsMenuAnchor produced). Created on demand when a tray icon is right-
+    // clicked; reads TrayMenuState for the menu handle + anchor position.
+    Loader {
+        active: LicenseState.activated && TrayMenuState.visible
+        source: "TrayMenuPopup.qml"
     }
     UpdatesPopup {}
 

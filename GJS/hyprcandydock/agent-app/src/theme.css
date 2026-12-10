@@ -4839,6 +4839,43 @@ textarea {
   color: var(--matugen-primary, #a0c9dc) !important;
 }
 
+/* ── Monaco widgets & menus use the global agent-app font ─────────── */
+/* These surfaces are plain DOM (not the canvas text layer), so var(--font-mono)
+   resolves here and auto-tracks the store font App.tsx syncs into that variable.
+   Without this they render in Monaco's stock workbench font. Covers the
+   right-click context menu, autocomplete/suggest, command palette + quick input,
+   find/replace bar, rename box, parameter hints, editor hover and inline ghost
+   text so they all match the rest of the launcher. */
+.monaco-menu,
+.monaco-menu .action-item .action-label,
+.monaco-menu .action-item .keybinding,
+.context-view.monaco-menu-container .action-label,
+.monaco-editor .suggest-widget,
+.monaco-editor .suggest-widget .monaco-list-row,
+.monaco-editor .suggest-widget .monaco-list .monaco-highlighted-label,
+.monaco-editor .suggest-details,
+.monaco-editor .suggest-details .monaco-text-marker,
+.monaco-editor .parameter-hints-widget,
+.monaco-editor .monaco-hover,
+.monaco-editor .monaco-hover .hover-contents,
+.monaco-editor .editor-hover,
+.monaco-editor-hover .monaco-editor,
+.monaco-editor .find-widget,
+.monaco-editor .find-widget .input,
+.monaco-editor .find-widget textarea,
+.monaco-editor .rename-box,
+.monaco-editor .rename-box .rename-input,
+.monaco-inputbox,
+.monaco-inputbox input,
+.quick-input-widget,
+.quick-input-widget .monaco-list-row,
+.quick-input-filter .monaco-inputbox,
+.monaco-editor .ghost-text,
+.monaco-editor .ghost-text-decoration,
+.monaco-editor .inlineSuggestionsHints {
+  font-family: var(--font-mono) !important;
+}
+
 /* ── Monaco Theme Dropdown ─────────────────────────────────────────── */
 .monaco-theme-dropdown {
   min-width: 195px;
@@ -7123,6 +7160,20 @@ textarea {
 .ws-fd-place-btn.active {
   background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 18%, transparent);
   color: var(--matugen-primary, #a0c9dc);
+}
+
+/* Keyboard nav: the sidebar/list containers are tab stops but show no focus
+   ring themselves — the cursor is drawn on the active row/button instead. */
+.ws-fd-places:focus,
+.ws-fd-places:focus-visible,
+.ws-fd-list:focus,
+.ws-fd-list:focus-visible {
+  outline: none;
+}
+
+.ws-fd-place-btn.kb-focus {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--matugen-primary, #a0c9dc) 45%, transparent);
 }
 
 .ws-fd-place-text {

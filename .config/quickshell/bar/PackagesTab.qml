@@ -55,15 +55,13 @@ Item {
     readonly property var packages: {
         const q = query.trim().toLowerCase()
         if (q === "") return index
-        const seen = {}, out = []
-        for (const r of localFilter(q).concat(remote)) {
-            const k = r.source + ":" + r.name
-            if (seen[k]) continue
-            seen[k] = 1
-            out.push(r)
-        }
         const rank = { native: 0, aur: 1, flatpak: 2 }
-        return out.sort((a, b) => {
+        // Sort first (installed, then native/aur/flatpak, then name) and only then
+        // de-dupe by name, so a package that exists in both Chaotic-Aur (native,
+        // arrives with sizes) and the live AUR is shown once as the binary row -
+        // regardless of which backend streamed in first.
+        const all = localFilter(q).concat(remote)
+        all.sort((a, b) => {
             const ai = a.installed === true ? 0 : 1
             const bi = b.installed === true ? 0 : 1
             if (ai !== bi) return ai - bi
@@ -71,6 +69,14 @@ Item {
             if (ar !== br) return ar - br
             return String(a.name).toLowerCase() < String(b.name).toLowerCase() ? -1 : 1
         })
+        const seen = {}, out = []
+        for (const r of all) {
+            const k = String(r.name)
+            if (seen[k]) continue
+            seen[k] = 1
+            out.push(r)
+        }
+        return out
     }
 
     readonly property int _count: selected.length
@@ -92,6 +98,30 @@ Item {
         selected = cur
     }
     function clearSelection() { selected = [] }
+
+    // ── Keyboard navigation ───────────────────────────────────────────────
+    // The launcher's search field keeps keyboard focus, so it forwards Up/Down
+    // and Enter here. moveFocus drives the ListView's currentIndex (and scrolls
+    // it into view); activateCurrent toggles the focused row exactly like a
+    // left-click; resetFocus clears the index when the query changes.
+    function moveFocus(delta) {
+        const n = list.count
+        if (n === 0) return
+        let i = list.currentIndex
+        if (i < 0) i = delta > 0 ? 0 : n - 1
+        else i = Math.max(0, Math.min(n - 1, i + delta))
+        list.currentIndex = i
+        list.positionViewAtIndex(i, ListView.Contain)
+    }
+    function activateCurrent() {
+        const n = list.count
+        if (n === 0) return
+        const i = (list.currentIndex >= 0 && list.currentIndex < n) ? list.currentIndex : 0
+        const rec = packages[i]
+        if (rec) toggle(rec)
+    }
+    function resetFocus() { list.currentIndex = -1 }
+
     function selectAllShown() {
         const cur = selected.slice()
         for (const r of packages) {
@@ -521,6 +551,7 @@ Item {
             spacing: 2
             boundsBehavior: Flickable.StopAtBounds
             model: tabRoot.packages
+            currentIndex: -1
 
             // Minimal material-you scrollbar: 3px, translucent primary, overlay,
             // only when the list actually overflows (AsNeeded).
@@ -540,16 +571,17 @@ Item {
                 required property int index
                 readonly property string pk: tabRoot.keyOf(modelData)
                 readonly property bool sel: tabRoot.isSelected(modelData)
+                readonly property bool kbFocused: list.currentIndex === index
 
                 width: list.width
                 height: 52
                 radius: 12
-                color: sel
+                color: (sel || kbFocused)
                        ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.12)
                        : rowMa.containsMouse
                          ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.06)
                          : "transparent"
-                border.width: sel ? 1 : 0
+                border.width: (sel || kbFocused) ? 1 : 0
                 border.color: Theme.cPrimary
                 Behavior on color { ColorAnimation { duration: 110 } }
 
@@ -592,7 +624,7 @@ Item {
                         Text {
                             anchors.centerIn: parent
                             visible: tabRoot.iconFor(modelData) === ""
-                            text: "\u{F04D6}"
+                            text: "\u{EB29}"
                             font.family: Theme.fontFamily
                             font.pixelSize: 22
                             color: Theme.cSurfaceTint
@@ -622,12 +654,23 @@ Item {
                         }
                     }
 
-                    // Version
-                    Text {
+                    // Version + install/download size. Size only renders when the
+                    // backend supplied one (native + installed flatpak); live-AUR and
+                    // Flathub-search hits leave it blank, so the row stays compact.
+                    ColumnLayout {
                         Layout.alignment: Qt.AlignVCenter
-                        text: modelData.version || ""
-                        font.pixelSize: 10
-                        color: Qt.alpha(Theme.cOnSurfVar, 0.9)
+                        spacing: 1
+                        Text {
+                            text: modelData.version || ""
+                            font.pixelSize: 10
+                            color: Qt.alpha(Theme.cOnSurfVar, 0.9)
+                        }
+                        Text {
+                            visible: String(modelData.size || "").length > 0
+                            text: modelData.size || ""
+                            font.pixelSize: 9
+                            color: Qt.alpha(Theme.cOnSurfVar, 0.6)
+                        }
                     }
 
                     // Source chip

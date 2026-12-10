@@ -2377,7 +2377,7 @@ PanelWindow {
 
                                         CCSection { text: "Separators" }
                                         CCToggle { label:"Show Separators"; value:Config.wsSeparators; onToggled:function(v){Config.wsSeparators=v} }
-                                        CCSlider { label:"Sep Size";  from:6;to:20;stepSize:2; value:Config.wsSeparatorSize;     onMoved:function(v){Config.wsSeparatorSize=v} }
+                                        CCSlider { visible: Config.wsSeparators; label:"Sep Size";  from:6;to:20;stepSize:2; value:Config.wsSeparatorSize;     onMoved:function(v){Config.wsSeparatorSize=v} }
 
                                         // With separators on, the glyph *is* the gap: Config.wsEffectiveSpacing
                                         // resolves to 0, so this row has nothing left to tune and is hidden.

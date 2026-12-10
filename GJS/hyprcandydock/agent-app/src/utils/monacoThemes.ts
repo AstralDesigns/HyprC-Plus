@@ -11,6 +11,24 @@ export interface MonacoThemeDefinition {
 // No preset themes — this app uses only the adaptive Matugen theme.
 export const CANDYCODE_THEMES: { id: string; name: string }[] = [];
 
+// ── Monaco font helper ───────────────────────────────────────────────────────
+
+/** Default UI/editor monospace family, kept identical to theme.css --font-mono. */
+export const DEFAULT_EDITOR_FONT = 'FantasqueSansM Nerd Font Mono';
+
+/**
+ * Build the real font stack handed to a Monaco editor's `fontFamily` OPTION.
+ * Monaco uses this string both to render text and to measure glyph metrics on a
+ * canvas, so it MUST be a concrete font list — a `var(--font-mono)` reference
+ * does not resolve there and silently falls back to Monaco's stock font. This
+ * mirrors the stack App.tsx writes into the `--font-mono` CSS variable, so every
+ * Monaco widget tracks the single global agent-app font.
+ */
+export function monacoEditorFontFamily(family?: string): string {
+  const f = (family && family.trim()) || DEFAULT_EDITOR_FONT;
+  return `'${f}', '${DEFAULT_EDITOR_FONT}', 'JetBrainsMono Nerd Font Mono', ui-monospace, monospace`;
+}
+
 // ── Color reading helpers ────────────────────────────────────────────────────
 
 /**

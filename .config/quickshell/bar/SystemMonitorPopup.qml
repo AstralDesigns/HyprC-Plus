@@ -34,6 +34,7 @@ Item {
     property real   _ramTotal:  0
     property real   _temp:      0
     property bool   _tempOk:    false
+    property string _tempSrc:   ""
     property real   _swap:      0
     property real   _swapUsed:  0
     property real   _swapTotal: 0
@@ -88,6 +89,36 @@ Item {
         return g && g.name ? _trunc(g.name, 8) : _trunc(t, 8)
     }
 
+    // Rank a temperature source for the single CPU "Temp" gauge, mirroring how
+    // CoolerControl enumerates EVERY hwmon chip + label instead of trusting one
+    // thermal_zone. Higher wins; -1 = not a CPU sensor (GPU / NVMe / Wi-Fi), so
+    // those never leak into the CPU readout. This is what stops us from missing
+    // coretemp/k10temp/zenpower package temps that have no matching thermal_zone.
+    function _cpuTempScore(src, label) {
+        const s = (src || "").toLowerCase(), lb = (label || "").toLowerCase()
+        // Dedicated x86 CPU die chips (k10temp/zenpower usually have no thermal_zone)
+        if (s === "coretemp" || s === "amdcpu" || s === "zenpower" ||
+            s === "k10temp"  || s === "cpu_thermal" || s === "socinfo") {
+            if (lb.includes("package") || lb.includes("physical") ||
+                lb === "tctl" || lb === "tdie") return 100
+            if (lb.includes("core")) return 90
+            return 88
+        }
+        // Apple SMC (applesmc): temperatures are 4-char codes. TC* = CPU, PC* =
+        // CPU proximity, CC* = CPU core; everything else (TG* GPU, TB* battery,
+        // TN* chipset, TV* video, TW* wireless, …) is rejected so it never
+        // masquerades as the CPU readout.
+        if (s === "applesmc") {
+            if (lb.startsWith("tc") || lb.startsWith("pc") || lb.startsWith("cc")) return 94
+            return -1
+        }
+        if (s === "x86_pkg_temp") return 96
+        // ARM / embedded SoC packages: cpu-thermal, soc_thermal, cpu0_temp, …
+        if (s.includes("cpu") || s.includes("pkg") || s.includes("soc")) return 86
+        if (s === "acpitz") return 40            // legacy ACPI fallback, lowest
+        return -1
+    }
+
     // ── Poller ────────────────────────────────────────────────────────────
     // Notes on separator choice:
     //   ZONE lines use | between type and value — zone type strings never
@@ -101,14 +132,30 @@ Item {
 
         command: ["bash", "-c",
             // ── CPU ──
-            "head -1 /proc/stat;" +
+            "IFS= read -r l < /proc/stat && printf '%s\\n' \"$l\";" +
             // ── Memory ──
             "grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo;" +
             // ── Thermal zones (separator | avoids colon issues in zone names) ──
             "for z in /sys/class/thermal/thermal_zone*/; do" +
-            " t=$(cat \"${z}temp\" 2>/dev/null);" +
-            " y=$(cat \"${z}type\" 2>/dev/null);" +
+            " tf=\"${z}temp\"; [ -f \"$tf\" ] || continue;" +
+            " t=$(<\"$tf\"); y=$(<\"${z}type\");" +
             " [ -n \"$t\" ] && printf 'ZONE:%s|%s\\n' \"$y\" \"$t\";" +
+            " done;" +
+            // ── hwmon chips: the CoolerControl-style sweep ──
+            // CPU package/die temps (coretemp / k10temp / zenpower) are often
+            // exposed ONLY here, never as a thermal_zone. Emit one line per
+            // temp sensor: HWMON:chip|label|millidegrees.
+            "for h in /sys/class/hwmon/hwmon*/; do" +
+            " [ -d \"$h\" ] || continue;" +
+            " nf=\"${h}name\"; [ -f \"$nf\" ] || continue; cn=$(<\"$nf\");" +
+            " [ -n \"$cn\" ] || continue;" +
+            " for t in \"${h}\"temp*_input; do" +
+            "   [ -f \"$t\" ] || continue;" +
+            "   v=$(<\"$t\"); [ -n \"$v\" ] || continue;" +
+            "   b=${t##*/}; b=${b%_input};" +
+            "   lf=\"${h}${b}_label\"; lb=\"\"; [ -f \"$lf\" ] && lb=$(<\"$lf\");" +
+            "   printf 'HWMON:%s|%s|%s\\n' \"$cn\" \"$lb\" \"$v\";" +
+            " done;" +
             " done;" +
             // ── NVIDIA ──
             "command -v nvidia-smi >/dev/null 2>&1 &&" +
@@ -118,36 +165,48 @@ Item {
             // Separator § (never appears in lspci GPU names or driver names)
             "for dp in /sys/class/drm/card*/device/driver; do" +
             " [ -L \"$dp\" ] || continue;" +
-            " card=$(echo \"$dp\" | grep -oE 'card[0-9]+');" +
-            " drv=$(readlink -f \"$dp\" 2>/dev/null | grep -oE '[^/]+$');" +
-            " echo \"$drv\" | grep -qE '^(amdgpu|radeon|i915|xe)$' || continue;" +
+            " _t=${dp%/driver}; _t=${_t%/device}; card=${_t##*/};" +
+            " drv=$(readlink -f \"$dp\"); drv=${drv##*/};" +
+            " case \"$drv\" in amdgpu|radeon|i915|xe) ;; *) continue ;; esac;" +
             // Always read address from the dedicated file (gives full DBSF like 0000:00:02.0)
-            " pci=$(cat /sys/class/drm/$card/device/address 2>/dev/null);" +
-            " pname=$(cat /sys/class/drm/$card/device/product_name 2>/dev/null);" +
+            " _d=/sys/class/drm/$card/device;" +
+            " pci=\"\"; [ -f \"$_d/address\" ] && pci=$(<\"$_d/address\");" +
+            " pname=\"\"; [ -f \"$_d/product_name\" ] && pname=$(<\"$_d/product_name\");" +
             // Use card's own PCI address for lspci lookup — never fall back to head -1
             // which would give the wrong GPU's name to every card.
             " if [ -z \"$pname\" ] && [ -n \"$pci\" ]; then pname=$(lspci -D -s \"$pci\" 2>/dev/null | sed 's/.*: //'); fi;" +
             " [ -z \"$pname\" ] && pname=$drv;" +
-            " busy=$(cat /sys/class/drm/$card/device/gpu_busy_percent 2>/dev/null);" +
+            " busy=\"\"; [ -f \"$_d/gpu_busy_percent\" ] && busy=$(<\"$_d/gpu_busy_percent\");" +
             " if [ -z \"$busy\" ]; then" +
-            "   vt=$(cat /sys/class/drm/$card/device/mem_info_vram_total 2>/dev/null);" +
-            "   vu=$(cat /sys/class/drm/$card/device/mem_info_vram_used 2>/dev/null);" +
+            "   vt=\"\"; vu=\"\";" +
+            "   [ -f \"$_d/mem_info_vram_total\" ] && vt=$(<\"$_d/mem_info_vram_total\");" +
+            "   [ -f \"$_d/mem_info_vram_used\" ] && vu=$(<\"$_d/mem_info_vram_used\");" +
             "   [ -n \"$vt\" ] && [ \"$vt\" -gt 0 ] 2>/dev/null && busy=$(( vu * 100 / vt ));" +
             " fi;" +
             " [ -z \"$busy\" ] && busy=0;" +
-            // Temperature: search hwmon entries under this card's device
-            " gtemp=0;" +
-            " for hw in /sys/class/drm/$card/device/hwmon/hwmon*/temp1_input; do" +
-            "   [ -f \"$hw\" ] || continue;" +
-            "   raw=$(cat \"$hw\" 2>/dev/null);" +
-            "   [ -n \"$raw\" ] && gtemp=$raw && break;" +
+            // Temperature: scan EVERY temp_*input under this card's hwmon (not
+            // just temp1) and prefer the labelled edge sensor (comparable to
+            // NVIDIA temperature.gpu) then junction, so a card that reports its
+            // die temp only at temp2+ is no longer missed.
+            " gtemp=0; gedge=0; gjunc=0;" +
+            " for hw in $_d/hwmon/hwmon*/; do" +
+            "   [ -d \"$hw\" ] || continue;" +
+            "   for t in \"$hw\"temp*_input; do" +
+            "     [ -f \"$t\" ] || continue;" +
+            "     raw=$(<\"$t\"); [ -n \"$raw\" ] || continue;" +
+            "     [ \"$gtemp\" -eq 0 ] && gtemp=$raw;" +
+            "     b=${t##*/}; b=${b%_input}; lf=\"${hw}${b}_label\"; lb=\"\"; [ -f \"$lf\" ] && lb=$(<\"$lf\");" +
+            "     case \"$lb\" in *[Ee]dge*) gedge=$raw;; *[Jj]unction*) gjunc=$raw;; esac;" +
+            "   done;" +
             " done;" +
+            " [ \"$gjunc\" -ne 0 ] && gtemp=$gjunc;" +
+            " [ \"$gedge\" -ne 0 ] && gtemp=$gedge;" +
             // iGPU heuristics
             // Intel: i915/xe driver is always iGPU (Arc dGPUs use i915 too but
             // report a PCI function of 00:02.0 only for integrated; Arc cards land
             // on different bus addresses — detect Arc explicitly as dGPU).
             " is_igpu=0;" +
-            " if echo \"$drv\" | grep -qE '^(i915|xe)$'; then" +
+            " if [ \"$drv\" = i915 ] || [ \"$drv\" = xe ]; then" +
             "   is_igpu=1;" +
             "   echo \"$pname\" | grep -qiE '\\bArc\\b|\\bAlchemist\\b|\\bBattlemage\\b' && is_igpu=0;" +
             " fi;" +
@@ -159,8 +218,8 @@ Item {
             // ── Battery ──
             "for b in /sys/class/power_supply/BAT* /sys/class/power_supply/bat*; do" +
             " [ -d \"$b\" ] || continue;" +
-            " cap=$(cat \"$b/capacity\" 2>/dev/null);" +
-            " sta=$(cat \"$b/status\" 2>/dev/null);" +
+            " cf=\"$b/capacity\"; [ -f \"$cf\" ] || continue; cap=$(<\"$cf\");" +
+            " sf=\"$b/status\"; sta=\"\"; [ -f \"$sf\" ] && sta=$(<\"$sf\");" +
             " [ -n \"$cap\" ] && printf 'BAT:%s:%s\\n' \"$cap\" \"$sta\" && break;" +
             " done;" +
             // ── Uptime / Load ──
@@ -182,7 +241,7 @@ Item {
 
     function _parse(lines) {
         let mi = {}
-        let tempBest = 0, tempOk = false
+        let tempBest = 0, tempOk = false, tempScore = -1, tempSrc = ""
         let gpus  = []
         let foundBat = false
 
@@ -211,10 +270,25 @@ Item {
                 if (bar < 0) continue
                 const ty = l.slice(5, bar).toLowerCase()
                 const v  = parseInt(l.slice(bar + 1)) / 1000
-                if (v > 0 && v < 150) {
-                    const pref = ty.includes("x86") || ty.includes("pkg") ||
-                                 ty.includes("cpu") || ty.includes("core")
-                    if (!tempOk || pref) { tempBest = v; tempOk = true }
+                const s  = _cpuTempScore(ty, "")
+                if (s > tempScore && v > 0 && v < 150) {
+                    tempScore = s; tempBest = v; tempOk = true; tempSrc = ty
+                }
+                continue
+            }
+
+            // ── hwmon chips (format: HWMON:chip|label|millidegrees) ──
+            if (l.startsWith("HWMON:")) {
+                const r = l.slice(6)
+                const a = r.indexOf("|"); const b = r.indexOf("|", a + 1)
+                if (a < 0 || b < 0) continue
+                const chip  = r.slice(0, a).toLowerCase()
+                const label = r.slice(a + 1, b)
+                const v     = parseInt(r.slice(b + 1)) / 1000
+                const s     = _cpuTempScore(chip, label.toLowerCase())
+                if (s > tempScore && v > 0 && v < 150) {
+                    tempScore = s; tempBest = v; tempOk = true
+                    tempSrc = label ? label : chip
                 }
                 continue
             }
@@ -286,7 +360,7 @@ Item {
         _swapUsed  = _swapTotal - (mi.SwapFree || 0)
         _swap      = _swapTotal > 0 ? _swapUsed / _swapTotal : 0
         _swapOk    = _swapTotal > 0
-        _temp = tempBest; _tempOk = tempOk
+        _temp = tempBest; _tempOk = tempOk; _tempSrc = tempSrc
 
         // ── GPU filter: show ALL GPUs (both iGPU and dGPU) ───────────────
         // iGPU is only hidden when a dGPU is present AND user is on a system
@@ -303,7 +377,7 @@ Item {
     }
 
     Timer {
-        interval: 2000; repeat: true; triggeredOnStart: true
+        interval: 5000; repeat: true; triggeredOnStart: true
         running: scope._active
         onTriggered: if (!sysProc.running) sysProc.running = true
     }

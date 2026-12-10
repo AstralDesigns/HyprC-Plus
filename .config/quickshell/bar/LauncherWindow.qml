@@ -79,11 +79,16 @@ Item {
 
             WlrLayershell.namespace: "hyprcandy-launcher"
             WlrLayershell.layer: WlrLayer.Top
-            // OnDemand (not Exclusive): QtWebEngine renders HTML select dropdowns as
-            // separate transient popup surfaces that must grab keyboard focus to stay open.
-            // Exclusive focus is held here, so the compositor denies the popup and it
-            // dismisses instantly. OnDemand lets those popups take focus.
-            WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+            // Focus mode is gated by tab. The two QtWebEngine tabs (websearch,
+            // agent — win.immersiveTab) need OnDemand, because HTML select
+            // dropdowns render as separate transient popup surfaces that must grab
+            // keyboard focus to stay open; an Exclusive grab held here makes the
+            // compositor deny the popup and it dismisses instantly. Every other tab
+            // (apps, clipboard, icons, emoji) wants Exclusive so the launcher grabs
+            // the keyboard on map and searchInput.forceActiveFocus() actually
+            // receives typing — OnDemand left those fields dead until a manual click.
+            WlrLayershell.keyboardFocus: win.immersiveTab
+                                        ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
 
             anchors { top: true; bottom: true; left: true; right: true }
 
@@ -2666,8 +2671,9 @@ Item {
                         wsInitProbe.restart()
                         webInitProbe.restart()
                     }
-                    // Keyboard focus is granted by WlrKeyboardFocus.OnDemand and
-                    // searchInput.forceActiveFocus(); there is no layershell
+                    // Keyboard focus comes from the tab-gated mode (Exclusive for
+                    // non-web tabs grabs the keyboard on map) plus the
+                    // forceActiveFocus() calls below; there is no layershell
                     // focusWindow() method (calling it threw a TypeError).
                     win.query = ""; searchInput.text = ""
                     win.focusIdx = -1
@@ -3059,9 +3065,13 @@ Item {
                             clip: true
                             onTextChanged: {
                                 win.query = text
-                                if (win.tab === "launcher" && win.subTab === "packages")
-                                    win.pkgQuery = text
                                 win.focusIdx = -1; win._addToOpen = false
+                                if (win.tab === "launcher" && win.subTab === "packages") {
+                                    win.pkgQuery = text
+                                    packagesTab.resetFocus()
+                                } else if (win.tab === "launcher" && win.subTab === "appimages") {
+                                    appImagesTab.resetFocus()
+                                }
                             }
 
                             Text {
@@ -3089,9 +3099,15 @@ Item {
                                 } else if (event.key === Qt.Key_Up) {
                                     win.moveFocus(-1); event.accepted = true
                                 } else if (event.key === Qt.Key_Right) {
-                                    win.moveFocus(win.subTab === "apps" ? 1 : 0); event.accepted = true
+                                    // Horizontal grid nav only for a plain Right; Shift/Ctrl
+                                    // fall through so the field selects words / jumps.
+                                    if (!(event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier))
+                                        && win.moveFocusH(1))
+                                        event.accepted = true
                                 } else if (event.key === Qt.Key_Left) {
-                                    win.moveFocus(win.subTab === "apps" ? -1 : 0); event.accepted = true
+                                    if (!(event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier))
+                                        && win.moveFocusH(-1))
+                                        event.accepted = true
                                 }
                             }
                         }
@@ -3725,6 +3741,7 @@ Item {
 
                         // ── Packages page ─────────────────────────────────
                         PackagesTab {
+                            id: packagesTab
                             anchors.fill: parent
                             visible: win.tab === "launcher" && win.subTab === "packages"
                             query: win.pkgQuery
@@ -3732,6 +3749,7 @@ Item {
 
                         // ── AppImages page ────────────────────────────────
                         AppImagesTab {
+                            id: appImagesTab
                             anchors.fill: parent
                             visible: win.tab === "launcher" && win.subTab === "appimages"
                             query: win.query
@@ -3752,13 +3770,15 @@ Item {
                                 width: clipList.width
                                 height: clipRow.implicitHeight + 20
                                 radius: 16
-                                color: clipRowMa.containsMouse
+                                readonly property bool kbFocused: win.focusIdx === index
+                                color: (kbFocused || clipRowMa.containsMouse)
                                        ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g,
-                                                 Theme.cPrimary.b, 0.08)
+                                                 Theme.cPrimary.b, kbFocused ? 0.12 : 0.08)
                                        : "transparent"
-                                border.width: clipRowMa.containsMouse ? 1 : 0
-                                border.color: Qt.rgba(win.wColor3.r, win.wColor3.g,
-                                                      win.wColor3.b, 0.18)
+                                border.width: (kbFocused || clipRowMa.containsMouse) ? 1 : 0
+                                border.color: kbFocused ? Theme.cPrimary
+                                          : Qt.rgba(win.wColor3.r, win.wColor3.g,
+                                                    win.wColor3.b, 0.18)
                                 Behavior on color { ColorAnimation { duration: 120 } }
                                 Text {
                                     id: clipRow
@@ -3906,12 +3926,19 @@ Item {
                                                 model: win.iconCells.slice(0, 600)
                                                 delegate: Rectangle {
                                                     required property var modelData
+                                                    required property int index
+                                                    readonly property bool kbFocused: win.focusIdx === index
                                                     width: 42; height: 42
                                                     radius: 8
-                                                    color: cellMa.containsMouse
+                                                    color: kbFocused
                                                            ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g,
-                                                                     Theme.cPrimary.b, 0.1)
-                                                           : "transparent"
+                                                                     Theme.cPrimary.b, 0.14)
+                                                           : cellMa.containsMouse
+                                                             ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g,
+                                                                       Theme.cPrimary.b, 0.1)
+                                                             : "transparent"
+                                                    border.width: kbFocused ? 1 : 0
+                                                    border.color: Theme.cPrimary
                                                     Behavior on color { ColorAnimation { duration: 100 } }
                                                     Text {
                                                         anchors.centerIn: parent
@@ -5544,26 +5571,85 @@ Item {
                 return out
             }
 
+            // The inline (win.focusIdx-driven) list for the active context, or null
+            // when the context is a component sub-tab (packages/appimages, which own
+            // their selection internally) or has no navigable list (web/agent tabs).
+            function _navList() {
+                if (win.tab === "launcher") {
+                    if (win.subTab === "apps") return win.filteredApps
+                } else if (win.tab === "clipboard") {
+                    return win.clipFiltered
+                } else if (win.tab === "emoji") {
+                    return win.iconCells.slice(0, 600)
+                }
+                return null
+            }
+
+            // Column count of the currently shown grid (>1 ⇒ 2D nav), or 1 for a
+            // vertical list. Apps grid uses card.cols, the icon grid iconGrid.columns.
+            function _gridCols() {
+                if (win.tab === "launcher" && win.subTab === "apps") return card.cols
+                if (win.tab === "emoji") return iconGrid.columns
+                return 1
+            }
+
+            // Vertical (Up/Down) navigation. Component sub-tabs (packages/appimages)
+            // keep keyboard focus on the launcher field, so route them to the
+            // component; grids step a whole row (delta*cols), lists step one item.
             function moveFocus(delta) {
-                if (win.tab !== "launcher" || win.subTab !== "apps") return
-                const n = filteredApps.length
+                if (win.tab === "launcher" && win.subTab === "packages") {
+                    packagesTab.moveFocus(delta); return
+                }
+                if (win.tab === "launcher" && win.subTab === "appimages") {
+                    appImagesTab.moveFocus(delta); return
+                }
+                const list = _navList()
+                if (!list) return
+                const n = list.length
                 if (n === 0) return
+                const step = Math.max(1, _gridCols())
                 let i = win.focusIdx
                 if (i === -1) i = delta > 0 ? 0 : n - 1
+                else i = Math.max(0, Math.min(n - 1, i + delta * step))
+                win.focusIdx = i
+            }
+
+            // Horizontal (Left/Right) navigation — grids only. Returns true when it
+            // consumed the move; false lets the caller fall through to the text field
+            // (so single-column lists keep plain-arrow cursor editing).
+            function moveFocusH(delta) {
+                if (_gridCols() <= 1) return false
+                const list = _navList()
+                if (!list || list.length === 0) return false
+                const n = list.length
+                let i = win.focusIdx
+                if (i === -1) i = 0
                 else i = Math.max(0, Math.min(n - 1, i + delta))
                 win.focusIdx = i
+                return true
             }
 
             function activateCurrent() {
                 if (win.tab === "launcher" && win.subTab === "apps") {
-                    const list = filteredApps
+                    const list = win.filteredApps
                     const rec = win.focusIdx >= 0 && win.focusIdx < list.length
                                 ? list[win.focusIdx] : (list.length > 0 ? list[0] : null)
                     if (rec) { win.launchApp(rec) }
+                } else if (win.tab === "launcher" && win.subTab === "packages") {
+                    // Enter toggles the focused package row, exactly like a left-click.
+                    packagesTab.activateCurrent()
+                } else if (win.tab === "launcher" && win.subTab === "appimages") {
+                    // Enter launches the focused AppImage, exactly like a left-click.
+                    appImagesTab.activateCurrent()
                 } else if (win.tab === "clipboard") {
                     const list = win.clipFiltered
                     // Enter keeps the launcher open — same manual-hide policy as click.
-                    if (list.length > 0) { ClipboardState.restore(list[0].raw); win.noteClipCopied() }
+                    const rec = win.focusIdx >= 0 && win.focusIdx < list.length
+                                ? list[win.focusIdx] : (list.length > 0 ? list[0] : null)
+                    if (rec) { ClipboardState.restore(rec.raw); win.noteClipCopied() }
+                } else if (win.tab === "emoji") {
+                    const rec = win.iconCells[win.focusIdx]
+                    if (rec) win.copyGlyph(rec.c)
                 }
             }
 

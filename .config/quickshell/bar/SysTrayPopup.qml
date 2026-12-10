@@ -55,6 +55,12 @@ PanelWindow {
         onClicked: SysTrayPopupState.close()
     }
 
+    // Close the styled tray menu when the pill it hangs off is dismissed.
+    Connections {
+        target: SysTrayPopupState
+        function onVisibleChanged() { if (!SysTrayPopupState.visible) TrayMenuState.close() }
+    }
+
     Rectangle {
         id: popupRect
         x: win._calcLeft
@@ -129,25 +135,10 @@ PanelWindow {
                     opacity: slotMouse.containsMouse ? 0.6 : 1.0
                     Behavior on opacity { NumberAnimation { duration: 80 } }
 
-                    QsMenuAnchor {
-                        id: menuAnchor
-                        menu: slot.modelData.menu
-                        anchor.window: win
-
-                        readonly property real _slotSurfaceX:
-                            popupRect.x + slot.mapToItem(popupRect, 0, 0).x
-                        readonly property rect _anchorRect: Qt.rect(
-                            _slotSurfaceX,
-                            win._barAtBottom
-                                ? popupRect.y + 3
-                                : popupRect.y + popupRect.implicitHeight + 3,
-                            slot.width,
-                            win._barAtBottom
-                                ? win.implicitHeight - popupRect.y - 3
-                                : 1
-                        )
-                        anchor.rect: _anchorRect
-                    }
+                    // Screen/surface x of this icon, used to centre the styled
+                    // tray menu (TrayMenuPopup) under it.
+                    readonly property real _menuAnchorX:
+                        popupRect.x + slot.mapToItem(popupRect, 0, 0).x
 
                     MouseArea {
                         id: slotMouse
@@ -158,7 +149,9 @@ PanelWindow {
 
                         onClicked: function(mouse) {
                             if (mouse.button === Qt.RightButton && slot.modelData.hasMenu) {
-                                menuAnchor.open()
+                                // Quickshell-styled menu (TrayMenuPopup) rather
+                                // than the native Qt menu QsMenuAnchor renders.
+                                TrayMenuState.open(slot.modelData.menu, slot._menuAnchorX)
                             } else if (mouse.button === Qt.MiddleButton) {
                                 slot.modelData.secondaryActivate()
                             } else {

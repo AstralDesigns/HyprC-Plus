@@ -172,12 +172,19 @@ export const WorkspaceFileDialog: React.FC = () => {
   const [previewText, setPreviewText] = useState<string>('');
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string>('');
+  // Keyboard nav cursor: which region owns the arrows ('sidebar' places/system/
+  // partitions vs 'list' folders/files) and the sidebar row index. The list
+  // cursor reuses selectedEntry so mouse + keyboard stay in one source of truth.
+  const [navFocus, setNavFocus] = useState<'sidebar' | 'list'>('list');
+  const [sidebarIdx, setSidebarIdx] = useState(0);
 
   const nameInputRef = useRef<HTMLInputElement>(null);
   const filterInputRef = useRef<HTMLInputElement>(null);
   const pathEditRef = useRef<HTMLInputElement>(null);
   const breadcrumbsRef = useRef<HTMLDivElement>(null);
   const filterMenuRef = useRef<HTMLDivElement>(null);
+  const placesRef = useRef<HTMLElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     _listener = (next) => setReq(next);
@@ -275,6 +282,8 @@ export const WorkspaceFileDialog: React.FC = () => {
     setStore({ dialogShowHidden: initialHidden });
     setNavHistory([]);
     setSelectedEntry(null);
+    setNavFocus('list');
+    setSidebarIdx(0);
     setFilterText('');
     setFilterKind('all');
     setFilterMenuOpen(false);
@@ -289,6 +298,10 @@ export const WorkspaceFileDialog: React.FC = () => {
       if (opts.save) {
         nameInputRef.current?.focus();
         nameInputRef.current?.select();
+      } else {
+        // Auto-focus the filter field like the Sidebar search, so typing filters
+        // immediately; ArrowDown / Tab hands focus to the file list for nav.
+        filterInputRef.current?.focus();
       }
     }, 50);
     return () => {
@@ -441,6 +454,27 @@ export const WorkspaceFileDialog: React.FC = () => {
     }
   }, [currentDir, editingPath]);
 
+  // Keep the keyboard cursor visible: scroll the focused list row / sidebar
+  // button into view whenever the cursor moves in that region.
+  useEffect(() => {
+    if (navFocus !== 'list' || !selectedEntry) return;
+    const container = listRef.current;
+    if (!container) return;
+    const rows = container.querySelectorAll('[data-path]');
+    for (const r of Array.from(rows)) {
+      if ((r as HTMLElement).dataset.path === selectedEntry.path) {
+        (r as HTMLElement).scrollIntoView({ block: 'nearest' });
+        break;
+      }
+    }
+  }, [navFocus, selectedEntry]);
+
+  useEffect(() => {
+    if (navFocus !== 'sidebar') return;
+    const el = placesRef.current?.querySelector('[data-kb="1"]');
+    if (el) (el as HTMLElement).scrollIntoView({ block: 'nearest' });
+  }, [navFocus, sidebarIdx]);
+
   if (!req) return null;
 
   const opts = req.options;
@@ -534,9 +568,114 @@ export const WorkspaceFileDialog: React.FC = () => {
     { label: '/mnt', path: '/mnt' },
   ];
 
+  // ---- Keyboard navigation model -------------------------------------------
+  // One flat list of every sidebar target (Places + System + Partitions) so
+  // Up/Down walks across group boundaries, plus the display-order flattening of
+  // the tree (top-level + expanded children) for the central pane.
+  const placesCount = userPlaces.length;
+  const deviceOffset = placesCount + systemPlaces.length;
+  const sidebarItems: Array<{ kind: 'place'; path: string } | { kind: 'dev'; dev: StorageDevice }> = [
+    ...userPlaces.map((p) => ({ kind: 'place' as const, path: p.path })),
+    ...systemPlaces.map((p) => ({ kind: 'place' as const, path: p.path })),
+    ...visibleDevices.map((d) => ({ kind: 'dev' as const, dev: d })),
+  ];
+
+  const flattenRows = (): Array<{ entry: DirEntry; depth: number }> => {
+    const out: Array<{ entry: DirEntry; depth: number }> = [];
+    const walk = (list: DirEntry[], depth: number) => {
+      for (const e of list) {
+        out.push({ entry: e, depth });
+        if (e.isDir && expanded[e.path]) {
+          const kids = (expanded[e.path] || []).filter((c) =>
+            entryMatchesFilter(c, filterKind, '', showHidden),
+          );
+          walk(kids, depth + 1);
+        }
+      }
+    };
+    walk(filteredTop, 0);
+    return out;
+  };
+
+  const activateSidebarItem = (it: (typeof sidebarItems)[number]) => {
+    if (it.kind === 'place') {
+      setSelectedEntry(null);
+      void loadDirectory(it.path);
+    } else {
+      void handlePartitionClick(it.dev);
+    }
+  };
+
+  const moveListSelection = (dir: number) => {
+    const flat = flattenRows();
+    if (flat.length === 0) return;
+    let idx = flat.findIndex((r) => r.entry.path === selectedEntry?.path);
+    if (idx === -1) idx = dir > 0 ? 0 : flat.length - 1;
+    else idx = Math.max(0, Math.min(flat.length - 1, idx + dir));
+    setSelectedEntry(flat[idx].entry);
+  };
+
+  // Shared by the sidebar and list containers. Left/Right hop regions,
+  // Up/Down move the cursor, Enter acts (load place / expand folder / open file).
+  const handleNav = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      const dir = e.key === 'ArrowDown' ? 1 : -1;
+      if (navFocus === 'sidebar') {
+        setSidebarIdx((i) => Math.max(0, Math.min(sidebarItems.length - 1, i + dir)));
+      } else {
+        moveListSelection(dir);
+      }
+      return;
+    }
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (navFocus === 'list') {
+        setNavFocus('sidebar');
+        placesRef.current?.focus();
+      }
+      return;
+    }
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (navFocus === 'sidebar') {
+        setNavFocus('list');
+        listRef.current?.focus();
+        if (!selectedEntry) moveListSelection(1);
+      }
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (navFocus === 'sidebar') {
+        const it = sidebarItems[sidebarIdx];
+        if (it) activateSidebarItem(it);
+        return;
+      }
+      const entry = selectedEntry;
+      if (!entry) {
+        moveListSelection(1);
+        return;
+      }
+      if (entry.isDir) {
+        if (isDirMode) confirm();
+        else void toggleExpand(entry);
+      } else if (!isDirMode) {
+        // selectedEntry already === entry (the keyboard cursor), so act on it
+        // directly instead of via confirm() which reads the pre-update closure.
+        if (isSave) setFileName(entry.name);
+        else close(entry.path);
+      }
+      return;
+    }
+  };
+
   const renderTreeRows = (list: DirEntry[], depth: number): React.ReactNode => {
     return list.map((entry) => {
-      const isSelected = selectedEntry?.path === entry.path;
+      // Keyboard-cursor highlight shows only while the list owns nav focus: hop
+      // to the sidebar (Left) and the central selection highlight hides, matching
+      // the sidebar's own kb-focus gating. Preview + Open still track selectedEntry.
+      const isSelected = navFocus === 'list' && selectedEntry?.path === entry.path;
       const disabled = isDirMode && !entry.isDir;
       const isExpanded = Boolean(expanded[entry.path]);
       const isBusy = Boolean(loadingFolders[entry.path]);
@@ -548,16 +687,28 @@ export const WorkspaceFileDialog: React.FC = () => {
           <div
             className={`ws-fd-row ${isSelected ? 'selected' : ''} ${disabled ? 'dimmed' : ''}`}
             style={{ paddingLeft: `${8 + depth * 16}px` }}
-            onClick={() => !disabled && handleEntryClick(entry)}
+            data-path={entry.path}
+            onClick={() => {
+              if (disabled) return;
+              setNavFocus('list');
+              listRef.current?.focus();
+              handleEntryClick(entry);
+            }}
             onDoubleClick={() => !disabled && handleEntryDoubleClick(entry)}
           >
             {entry.isDir ? (
               <button
                 type="button"
+                tabIndex={-1}
                 className="ws-fd-chevron"
                 onClick={(e) => {
                   e.stopPropagation();
+                  setSelectedEntry(entry);
                   void toggleExpand(entry);
+                  // Keep the keyboard cursor on the list container so Enter
+                  // doesn't double-toggle via the focused chevron button.
+                  setNavFocus('list');
+                  listRef.current?.focus();
                 }}
                 title={isExpanded ? 'Collapse' : 'Expand'}
               >
@@ -641,6 +792,7 @@ export const WorkspaceFileDialog: React.FC = () => {
               className="ws-file-path-input"
               value={fileName}
               spellCheck={false}
+              autoFocus
               placeholder="filename.ext"
               onChange={(e) => setFileName(e.target.value)}
               onKeyDown={(e) => {
@@ -757,63 +909,106 @@ export const WorkspaceFileDialog: React.FC = () => {
             value={filterText}
             placeholder="Filter..."
             spellCheck={false}
+            autoFocus={!isSave}
             onChange={(e) => setFilterText(e.target.value)}
+            onKeyDown={(e) => {
+              // Hand focus from the filter field into the file list on ArrowDown,
+              // mirroring the Sidebar search -> results jump.
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setNavFocus('list');
+                listRef.current?.focus();
+                if (!selectedEntry) moveListSelection(1);
+              }
+            }}
           />
         </div>
 
         {/* 3-pane body: Places/Partitions | Expandable Tree | Preview */}
         <div className="ws-fd-body">
           {/* Left sidebar: Places + System + Mounted Partitions */}
-          <aside className="ws-fd-places">
+          <aside
+            className="ws-fd-places"
+            ref={placesRef}
+            tabIndex={0}
+            onFocus={() => setNavFocus('sidebar')}
+            onKeyDown={handleNav}
+          >
             <div className="ws-fd-places-group">
               <div className="ws-fd-places-label">Places</div>
-              {userPlaces.map((p) => (
-                <button
-                  key={p.path}
-                  type="button"
-                  className={`ws-fd-place-btn ${currentDir === p.path ? 'active' : ''}`}
-                  onClick={() => {
-                    setSelectedEntry(null);
-                    void loadDirectory(p.path);
-                  }}
-                >
-                  {p.icon}
-                  <span>{p.label}</span>
-                </button>
-              ))}
+              {userPlaces.map((p, i) => {
+                const kb = navFocus === 'sidebar' && sidebarIdx === i;
+                return (
+                  <button
+                    key={p.path}
+                    type="button"
+                    tabIndex={-1}
+                    data-kb={kb ? '1' : undefined}
+                    className={`ws-fd-place-btn ${currentDir === p.path ? 'active' : ''} ${kb ? 'kb-focus' : ''}`}
+                    onClick={() => {
+                      setNavFocus('sidebar');
+                      setSidebarIdx(i);
+                      setSelectedEntry(null);
+                      void loadDirectory(p.path);
+                      placesRef.current?.focus();
+                    }}
+                  >
+                    {p.icon}
+                    <span>{p.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="ws-fd-places-group">
               <div className="ws-fd-places-label">System</div>
-              {systemPlaces.map((p) => (
-                <button
-                  key={p.path}
-                  type="button"
-                  className={`ws-fd-place-btn ${currentDir === p.path ? 'active' : ''}`}
-                  onClick={() => {
-                    setSelectedEntry(null);
-                    void loadDirectory(p.path);
-                  }}
-                >
-                  <FolderRoot size={13} />
-                  <span>{p.label}</span>
-                </button>
-              ))}
+              {systemPlaces.map((p, i) => {
+                const gi = placesCount + i;
+                const kb = navFocus === 'sidebar' && sidebarIdx === gi;
+                return (
+                  <button
+                    key={p.path}
+                    type="button"
+                    tabIndex={-1}
+                    data-kb={kb ? '1' : undefined}
+                    className={`ws-fd-place-btn ${currentDir === p.path ? 'active' : ''} ${kb ? 'kb-focus' : ''}`}
+                    onClick={() => {
+                      setNavFocus('sidebar');
+                      setSidebarIdx(gi);
+                      setSelectedEntry(null);
+                      void loadDirectory(p.path);
+                      placesRef.current?.focus();
+                    }}
+                  >
+                    <FolderRoot size={13} />
+                    <span>{p.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {visibleDevices.length > 0 && (
               <div className="ws-fd-places-group">
                 <div className="ws-fd-places-label">Partitions</div>
-                {visibleDevices.map((dev) => {
+                {visibleDevices.map((dev, i) => {
                   const mp = dev.mountpoint || '';
                   const active = Boolean(mp && (currentDir === mp || currentDir.startsWith(mp + '/')));
+                  const gi = deviceOffset + i;
+                  const kb = navFocus === 'sidebar' && sidebarIdx === gi;
                   return (
                     <button
                       key={dev.name}
                       type="button"
-                      className={`ws-fd-place-btn ${active ? 'active' : ''}`}
+                      tabIndex={-1}
+                      data-kb={kb ? '1' : undefined}
+                      className={`ws-fd-place-btn ${active ? 'active' : ''} ${kb ? 'kb-focus' : ''}`}
                       title={`${dev.label || dev.name} (${dev.size})${mp ? ` → ${mp}` : ' (click to mount)'}`}
-                      onClick={() => void handlePartitionClick(dev)}
+                      onClick={() => {
+                        setNavFocus('sidebar');
+                        setSidebarIdx(gi);
+                        void handlePartitionClick(dev);
+                        placesRef.current?.focus();
+                      }}
                     >
                       <HardDrive size={13} />
                       <span className="ws-fd-place-text">{dev.label || dev.name}</span>
@@ -826,7 +1021,13 @@ export const WorkspaceFileDialog: React.FC = () => {
           </aside>
 
           {/* Center directory listing with expandable folders */}
-          <div className="ws-fd-list">
+          <div
+            className="ws-fd-list"
+            ref={listRef}
+            tabIndex={0}
+            onFocus={() => setNavFocus('list')}
+            onKeyDown={handleNav}
+          >
             {loading ? (
               <div className="ws-file-empty">
                 <Loader2 size={16} className="spin" />

@@ -15,7 +15,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { DiffData, storeActions, useStore } from '../store';
-import { registerMonacoThemes } from '../utils/monacoThemes';
+import { registerMonacoThemes, monacoEditorFontFamily } from '../utils/monacoThemes';
 import { registerCustomLanguages, languageForPath } from '../utils/monacoLanguages';
 
 interface DiffPreviewModalProps {
@@ -166,7 +166,7 @@ export const DiffPreviewModal: React.FC<DiffPreviewModalProps> = ({ diffs, onClo
                         minimap: { enabled: false },
                         scrollBeyondLastLine: false,
                         fontSize: 12,
-                        fontFamily: 'var(--font-mono)',
+                        fontFamily: monacoEditorFontFamily(store.editorFontFamily),
                         lineNumbersMinChars: 3,
                         automaticLayout: true,
                         smoothScrolling: true,

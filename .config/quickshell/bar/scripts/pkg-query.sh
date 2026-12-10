@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # ── pkg-query.sh ─────────────────────────────────────────────────────────────
 # Read-only package listing / search for the launcher Packages tab.
-# Emits a single JSON array on stdout:
-#   [{name,version,source,description,repo,installed,icon}, ...]
+# "installed" emits one JSON array; "search" streams one NDJSON array per backend
+# as it finishes (native -> aur -> flatpak) so local hits paint before the
+# network ones. Record shape:
+#   [{name,version,source,description,repo,installed,icon,size}, ...]
 #   source: "native" | "aur" | "flatpak"
+#   size:   human-readable install size (native/flatpak) or download size (repo
+#           search); "" when the backend can't supply one (e.g. live-AUR hits)
 #
 #   pkg-query.sh installed        -> explicit native pkgs + installed flatpak apps
 #   pkg-query.sh search <query>   -> merged native + AUR + Flathub matches
@@ -22,6 +26,7 @@ query = sys.argv[2] if len(sys.argv) > 2 else ""
 HAVE_PACMAN  = shutil.which("pacman") is not None
 AUR_HELPER   = "paru" if shutil.which("paru") else ("yay" if shutil.which("yay") else None)
 HAVE_FLATPAK = shutil.which("flatpak") is not None
+HAVE_EXPAC   = shutil.which("expac") is not None
 PER_SOURCE = 150      # search: cap each backend so none is starved by another
 INSTALLED_LIMIT = 6000  # installed view: effectively all (ListView virtualises)
 
@@ -34,6 +39,43 @@ def run(cmd, timeout=25):
         return ""
 
 
+def human_size(nbytes):
+    """Bytes -> '6.45 MiB' (1024-based, matching expac -H M). '' on bad input."""
+    try:
+        n = float(nbytes)
+    except Exception:
+        return ""
+    if n < 0:
+        return ""
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB", "PiB"):
+        if n < 1024.0 or unit == "PiB":
+            return f"{int(n)} B" if unit == "B" else f"{n:.2f} {unit}"
+        n /= 1024.0
+    return ""
+
+
+def flatpak_size(v):
+    """flatpak's size column is bytes; humanise it, pass anything else through."""
+    v = (v or "").strip()
+    return human_size(v) if v.isdigit() else v
+
+
+def installed_size_map():
+    """name -> installed size (human) for the local DB via expac %m. {} if absent.
+    One subprocess over the whole DB, run only during the (persisted) installed
+    scan, so it costs nothing per keystroke."""
+    m = {}
+    if not HAVE_EXPAC:
+        return m
+    for line in run(["expac", "-H", "M", "%m\t%n"]).splitlines():
+        cols = line.split("\t")
+        if len(cols) == 2:
+            sz = cols[0].strip()
+            if sz and sz != "(null)":
+                m[cols[1].strip()] = sz
+    return m
+
+
 # ── installed sets ───────────────────────────────────────────────────────────
 # The browsable `installed` view is explicit-only (pacman -Qe): the packages
 # you directly asked for, not their pulled-in dependencies. A separate, broader
@@ -44,6 +86,7 @@ def native_installed():
     recs = []
     if not HAVE_PACMAN:
         return recs
+    sizes = installed_size_map()
     # pacman -Qe -> "name version  description"
     for line in run(["pacman", "-Qe"]).splitlines():
         m = re.match(r"^(\S+)\s+(\S+)\s*(.*)$", line)
@@ -51,7 +94,8 @@ def native_installed():
             continue
         name, ver, desc = m.group(1), m.group(2), m.group(3).strip()
         recs.append({"name": name, "version": ver, "source": "native",
-                     "description": desc, "repo": "", "installed": True, "icon": ""})
+                     "description": desc, "repo": "", "installed": True,
+                     "icon": "", "size": sizes.get(name, "")})
     return recs
 
 
@@ -71,7 +115,7 @@ def flatpak_installed():
     if not HAVE_FLATPAK:
         return recs, ids
     out = run(["flatpak", "list", "--app",
-               "--columns=name,application,version,description"])
+               "--columns=name,application,version,description,size"])
     for line in out.splitlines():
         cols = line.split("\t")
         if len(cols) < 2:
@@ -79,48 +123,85 @@ def flatpak_installed():
         name, appid = cols[0].strip(), cols[1].strip()
         ver = cols[2].strip() if len(cols) > 2 else ""
         desc = cols[3].strip() if len(cols) > 3 else ""
+        size = flatpak_size(cols[4]) if len(cols) > 4 else ""
         if not appid:
             continue
         ids.add(appid)
         recs.append({"name": name or appid, "version": ver, "source": "flatpak",
                      "description": desc, "repo": "flathub", "installed": True,
-                     "icon": appid})
+                     "icon": appid, "size": size})
     return recs, ids
 
 
 # ── search parser ────────────────────────────────────────────────────────────
-# paru/yay -Ss searches the sync repos AND the AUR in one pass, so a single
-# helper call replaces the old pacman -Ss + paru -Ss pair (and drops the
-# duplicate native hits). Falls back to pacman -Ss (native only) with no helper.
-# Each "repo/name version [extra]" line is tagged native, except the "aur/"
-# prefix; the description rides on the following indented line.
-def search_pkgs(q, inst_names):
-    nat, aur = [], []
-    if not q:
-        return nat, aur
-    if AUR_HELPER:
-        tool = AUR_HELPER
-    elif HAVE_PACMAN:
-        tool = "pacman"
-    else:
-        return nat, aur
-    cur = None
-    for line in run([tool, "-Ss", q]).splitlines():
+# Native and live-AUR are searched as two independent backends so the local
+# results are never gated behind the AUR network round-trip:
+#   • search_native -> one expac -S pass over the sync DBs (repos + Chaotic-Aur;
+#                       on-disk, ~1s) giving name/version/size/desc in one read
+#   • search_aur    -> paru/yay -Ss --aur (live AUR only; network, streamed later)
+# search_aur parses paru's "repo/name version [flags]" + indented-description
+# blocks via parse_search; search_native filters expac's TSV and de-dupes by name.
+# A package present in both (e.g. brave-bin in Chaotic-Aur AND the AUR) is
+# de-duped by name in the UI, keeping the native/binary row.
+def parse_search(out, inst_names, force_source):
+    """Parse a `-Ss` block: "repo/name version [flags]" then an indented
+    description. force_source tags every record ("native"/"aur"); None keeps the
+    repo-prefix heuristic. Shared by the native and AUR search paths."""
+    recs, cur = [], None
+    for line in out.splitlines():
         m = re.match(r"^(\S+)/(\S+)\s+(\S+)\s*(.*)$", line)
         if m:
             if cur:
-                (aur if cur["source"] == "aur" else nat).append(cur)
+                recs.append(cur)
             repo, name, ver, rest = m.groups()
             cur = {"name": name, "version": ver,
-                   "source": "aur" if repo == "aur" else "native",
+                   "source": force_source or ("aur" if repo == "aur" else "native"),
                    "description": "", "repo": repo,
                    "installed": ("installed" in rest) or (name in inst_names),
-                   "icon": ""}
+                   "icon": "", "size": ""}
         elif cur is not None and line.strip():
             cur["description"] = (cur["description"] + " " + line.strip()).strip()
     if cur:
-        (aur if cur["source"] == "aur" else nat).append(cur)
-    return nat, aur
+        recs.append(cur)
+    return recs
+
+
+def search_native(q, inst_names):
+    """Repo + Chaotic-Aur matches from a SINGLE expac -S pass over the on-disk sync
+    DBs (no network): name/version/download-size/description arrive together, so
+    sizes cost no extra DB parse and native leads the stream. Live AUR is NOT
+    searched here. Falls back to pacman -Ss (no sizes) when expac is unavailable."""
+    if not q:
+        return []
+    if HAVE_EXPAC:
+        ql = q.lower()
+        recs, seen = [], set()
+        for line in run(["expac", "-S", "-H", "M", "%n\t%v\t%k\t%d"]).splitlines():
+            cols = line.split("\t")
+            if len(cols) < 4:
+                continue
+            name, ver, size, desc = cols[0], cols[1], cols[2], cols[3]
+            if name in seen:            # same pkg in >1 sync repo -> keep first hit
+                continue
+            if ql not in name.lower() and ql not in desc.lower():
+                continue
+            seen.add(name)
+            recs.append({"name": name, "version": ver, "source": "native",
+                         "description": desc, "repo": "",
+                         "installed": name in inst_names,
+                         "icon": "", "size": size})
+        return recs
+    if HAVE_PACMAN:
+        return parse_search(run(["pacman", "-Ss", q]), inst_names, "native")
+    return []
+
+
+def search_aur(q, inst_names):
+    """Live-AUR matches only (paru/yay --aur), streamed as its own backend so it
+    never blocks the native results. No sizes: AUR isn't in the sync DB."""
+    if not q or not AUR_HELPER:
+        return []
+    return parse_search(run([AUR_HELPER, "-Ss", "--aur", q]), inst_names, "aur")
 
 
 def search_flatpak(q, fp_ids):
@@ -139,7 +220,7 @@ def search_flatpak(q, fp_ids):
             continue
         recs.append({"name": name or appid, "version": ver, "source": "flatpak",
                      "description": desc, "repo": "flathub",
-                     "installed": appid in fp_ids, "icon": appid})
+                     "installed": appid in fp_ids, "icon": appid, "size": ""})
     return recs
 
 
@@ -153,29 +234,35 @@ def main():
         sys.stdout.write(json.dumps(out))
         return
 
-    # Search: stream one NDJSON line per backend as it completes, so the fast
-    # native/AUR hits (paru/yay, ~3s) render before the slow Flathub query (~8s)
-    # lands. Each line is a JSON array of records; the reader merges, de-dupes
-    # and sorts them. Backends run concurrently so total is max(both), not sum.
+    # Search: stream one NDJSON line per backend as it completes. native (pacman
+    # -Ss: repos + Chaotic-Aur, a local DB read) lands almost instantly; live-AUR
+    # (paru/yay --aur) and Flathub follow over the network. Each line is a JSON
+    # array; the reader merges, de-dupes (by name, native wins) and sorts. All
+    # three run concurrently so total latency is max(...), not the sum.
     inst_names = all_installed_names()
     write_lock = threading.Lock()
 
     def emit(recs):
+        if not recs:
+            return
         with write_lock:
             sys.stdout.write(json.dumps(recs) + "\n")
             sys.stdout.flush()
 
-    def pkgs_task():
-        nat, aur = search_pkgs(query, inst_names)
-        emit(nat[:PER_SOURCE] + aur[:PER_SOURCE])
+    def native_task():
+        emit(search_native(query, inst_names)[:PER_SOURCE])
+
+    def aur_task():
+        emit(search_aur(query, inst_names)[:PER_SOURCE])
 
     def fp_task():
         emit(search_flatpak(query, f_ids)[:PER_SOURCE])
 
-    t1 = threading.Thread(target=pkgs_task)
-    t2 = threading.Thread(target=fp_task)
-    t1.start(); t2.start()
-    t1.join(); t2.join()
+    threads = [threading.Thread(target=t) for t in (native_task, aur_task, fp_task)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
 
 
 main()

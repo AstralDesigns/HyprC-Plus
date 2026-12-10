@@ -29,7 +29,7 @@ QtObject {
     readonly property string _home: StandardPaths.writableLocation(StandardPaths.HomeLocation).toString().replace(/^file:\/\//, "")
     readonly property string indexPath: _home + "/.local/share/hyprcandy/pkg-index.json"
 
-    // Parsed installed records: [{name,version,source,description,repo,installed,icon}]
+    // Parsed installed records: [{name,version,source,description,repo,installed,icon,size}]
     property var installed: []
     property bool loaded: false
     property bool scanning: false

@@ -502,14 +502,36 @@ ShellRoot {
     Behavior on memUsage { NumberAnimation { duration:900; easing.type:Easing.OutCubic } }
     Behavior on tempC    { NumberAnimation { duration:900; easing.type:Easing.OutCubic } }
     property var _prevCpu: null
+    // CPU-die temperature sensor scorer (parity with bar/SystemMonitorPopup.qml).
+    // Scores thermal_zone type / hwmon chip+label so the minimal lockscreen dial
+    // still picks the right sensor across Intel/AMD/ARM/Apple instead of any zone.
+    function _cpuTempScore(src, label) {
+        const s=(src||"").toLowerCase(), lb=(label||"").toLowerCase()
+        if(s==="coretemp"||s==="amdcpu"||s==="zenpower"||s==="k10temp"||s==="cpu_thermal"||s==="socinfo"){
+            if(lb.includes("package")||lb.includes("physical")||lb==="tctl"||lb==="tdie") return 100
+            if(lb.includes("core")) return 90
+            return 88 }
+        if(s==="applesmc"){ if(lb.startsWith("tc")||lb.startsWith("pc")||lb.startsWith("cc")) return 94; return -1 }
+        if(s==="x86_pkg_temp") return 96
+        if(s.includes("cpu")||s.includes("pkg")||s.includes("soc")) return 86
+        if(s==="acpitz") return 40
+        return -1
+    }
     Process {
         id:sysProc; property var _b:[]
         command:["bash","-c",
-            "head -1 /proc/stat; " +
+            "IFS= read -r l < /proc/stat && echo \"$l\"; " +
             "grep -E '^(MemTotal|MemAvailable):' /proc/meminfo; " +
             "for z in /sys/class/thermal/thermal_zone*/; do " +
-            "  t=$(cat \"$z/temp\" 2>/dev/null); y=$(cat \"$z/type\" 2>/dev/null); " +
-            "  [ -n \"$t\" ]&&echo \"$y:$t\"; done"]
+            "  tf=\"${z}temp\"; [ -f \"$tf\" ] || continue; t=$(<\"$tf\"); [ -n \"$t\" ] || continue; " +
+            "  y=$(<\"${z}type\"); [ -n \"$y\" ] && echo \"ZONE:$y|$t\"; done; " +
+            "for h in /sys/class/hwmon/hwmon*/; do " +
+            "  nf=\"${h}name\"; [ -f \"$nf\" ] || continue; cn=$(<\"$nf\"); [ -n \"$cn\" ] || continue; " +
+            "  for t in ${h}temp*_input; do " +
+            "    [ -e \"$t\" ] || continue; v=$(<\"$t\"); [ -n \"$v\" ] || continue; " +
+            "    b=${t##*/}; b=${b%_input}; lf=\"${h}${b}_label\"; lb=\"\"; [ -f \"$lf\" ] && lb=$(<\"$lf\"); [ -n \"$lb\" ] || lb=\"$b\"; " +
+            "    echo \"HWMON:$cn|$lb|$v\"; " +
+            "  done; done"]
         stdout: SplitParser { splitMarker:"\n"; onRead: function(l){sysProc._b.push(l.trim())} }
         onRunningChanged: if(running) _b=[]
         onExited: function(){
@@ -520,20 +542,16 @@ ShellRoot {
                 root._prevCpu=cur }
             let mi={}; for(const l of lines){ const mm=l.match(/^(\w+):\s*(\d+)\s*kB/); if(mm) mi[mm[1]]=parseInt(mm[2])*1024 }
             if(mi.MemTotal&&mi.MemAvailable) root.memUsage=(mi.MemTotal-mi.MemAvailable)/mi.MemTotal
-            let found=false
+            let best=0, bv=0
             for(const l of lines){
-                const tm=l.match(/^([^:]+):(\d+)$/)
-                if(!tm) continue
-                const v=parseInt(tm[2])/1000, type=tm[1].toLowerCase()
-                if(v>0&&v<120&&(type.includes("x86")||type.includes("pkg"))){
-                    root.tempC=v; root.tempOk=true; found=true; break }
+                let sc=-1, v=0
+                if(l.startsWith("ZONE:")){ const a=l.slice(5).split("|"); v=parseInt(a[1])/1000; sc=root._cpuTempScore(a[0],"") }
+                else if(l.startsWith("HWMON:")){ const a=l.slice(6).split("|"); v=parseInt(a[2])/1000; sc=root._cpuTempScore(a[0],a[1]) }
+                else continue
+                if(!(v>0&&v<150)) continue
+                if(sc>best){ best=sc; bv=v }
             }
-            if(!found) for(const l of lines){
-                const tm=l.match(/^([^:]+):(\d+)$/)
-                if(!tm) continue
-                const v=parseInt(tm[2])/1000
-                if(v>20&&v<120){ root.tempC=v; root.tempOk=true; break }
-            }
+            if(best>0&&bv>0){ root.tempC=bv; root.tempOk=true } else { root.tempOk=false }
         }
     }
     Timer { interval:1500; repeat:true; running:true; onTriggered:if(!sysProc.running) sysProc.running=true
@@ -594,9 +612,9 @@ ShellRoot {
     Process {
         id: batProc
         command: ["bash", "-c",
-            "if ! ls /sys/class/power_supply/BAT* >/dev/null 2>&1; then echo '0'; exit 0; fi; " +
-            "CAP=$(cat /sys/class/power_supply/BAT*/capacity 2>/dev/null | head -1); " +
-            "STA=$(cat /sys/class/power_supply/BAT*/status 2>/dev/null | head -1); " +
+            "bats=(/sys/class/power_supply/BAT*); [ -e \"${bats[0]}\" ] || { echo '0'; exit 0; }; " +
+            "d=\"${bats[0]}/\"; CAP=\"\"; [ -f \"${d}capacity\" ] && CAP=$(<\"${d}capacity\"); " +
+            "STA=\"\"; [ -f \"${d}status\" ] && STA=$(<\"${d}status\"); " +
             "echo \"1 ${CAP:-100} ${STA:-Unknown}\""]
         stdout: SplitParser {
             splitMarker: "\n"
