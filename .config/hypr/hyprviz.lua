@@ -32,11 +32,6 @@ hl.on("hyprland.start", function()
 end)
 
 -- Environment variables
---hl.env("PATH", "$PATH:/usr/local/bin:/usr/bin:/bin:/home/$USERNAME/.cargo/bin")
---hl.env("AQ_NO_MODIFIERS", "1")
---hl.env("AQ_DRM_DEVICES", "/dev/dri/card1")
---hl.env("AQ_MGPU_NO_DIRECT", "1")
---hl.env("WLR_DRM_NO_ATOMIC", "1")
 hl.env("XCURSOR_THEME", "geared-brass-32x")
 hl.env("XCURSOR_SIZE", "18")
 hl.env("HYPRCURSOR_THEME", "geared-brass-32x")
