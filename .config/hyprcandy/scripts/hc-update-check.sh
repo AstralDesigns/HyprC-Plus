@@ -2,8 +2,8 @@
 # hc-update-check.sh — the bar's HyprCandy Plus update probe (hourly + on demand).
 #
 # It pulls upstream into ~/.HCUpdates (the STORE) and reports whether that pull
-# advanced the store. Applying is a separate step: the popup's HC+ button runs
-# Candy_Update.sh, which copies the store over ~/.hyprcandy. So "HC+ updates
+# advanced the store. Applying is a separate step: the popup's HC button runs
+# Candy_Update.sh, which copies the store over ~/.hyprcandy. So "HC updates
 # available" here means exactly "the store holds commits the home tree has not
 # been synced with yet" — and creating the store is not this script's job either.
 # bar/UpdatesPopup.qml clones ~/.HCUpdates as soon as the machine has a network,
@@ -41,7 +41,7 @@ pending_before=0
 saved_tip() {
     local t=""
     [ -f "$STATE_FILE" ] && t=$(head -n1 "$STATE_FILE" 2>/dev/null)
-    [ -z "$t" ] && t="HC+ files changed — 󰇚 to sync."
+    [ -z "$t" ] && t="HC files changed — 󰇚 to sync."
     printf '%s' "$t"
 }
 
@@ -63,7 +63,7 @@ if command -v flock >/dev/null 2>&1 && touch "$LOCK" 2>/dev/null; then
 fi
 
 # ── Store absent: say nothing ─────────────────────────────────────────────────
-# This used to emit "HC+ store not found — 󰇚 to set up and sync dotfiles." and
+# This used to emit "HC store not found — 󰇚 to set up and sync dotfiles." and
 # write that into the state file. Two things killed it: the store is cloned by
 # bar/UpdatesPopup.qml on network, so there is no setup left for a user to do, and
 # the tip was sticky — write_state persisted it, so a machine that got its clone
@@ -83,7 +83,7 @@ fi
 # prompting for a setup it no longer needs, and could never read "up to date". The
 # tip only means anything while the store is missing, so it is dropped now that the
 # store is known to be a repo, along with the pending flag read from it.
-if [ -f "$STATE_FILE" ] && grep -qF 'HC+ store not found' "$STATE_FILE"; then
+if [ -f "$STATE_FILE" ] && grep -qF 'HC store not found' "$STATE_FILE"; then
     rm -f "$STATE_FILE"
     pending_before=0
 fi
@@ -132,7 +132,7 @@ if [ -f "$HC_STORE/.git/shallow" ] && command -v flock >/dev/null 2>&1 &&
     if [ "$pending_before" -eq 1 ]; then
         emit "true" "$(saved_tip)"
     else
-        emit "false" "HC+ store history sync in progress"
+        emit "false" "HC store history sync in progress"
     fi
     exit 0
 fi
@@ -170,7 +170,7 @@ elif [ $pull_exit -ne 0 ] || [ -z "$new_head" ]; then
         emit "true" "$(saved_tip)"
         exit 0
     else
-        emit "false" "HC+ check failed: ${pull_out//$'\n'/ }"
+        emit "false" "HC check failed: ${pull_out//$'\n'/ }"
         exit 0
     fi
 fi
@@ -180,15 +180,15 @@ if [ "$changed" -eq 1 ]; then
     # until the apply chain clears the state.
     n=$(git -C "$HC_STORE" rev-list --count "${old_head}..${new_head}" 2>/dev/null)
     if [ -n "$n" ] && [ "$n" -gt 0 ] 2>/dev/null; then
-        tip="HC+ files changed (${n} commit$([ "$n" -gt 1 ] && echo s)) — 󰇚 to sync."
+        tip="HC files changed (${n} commit$([ "$n" -gt 1 ] && echo s)) — 󰇚 to sync."
     else
-        tip="HC+ files changed — 󰇚 to sync."
+        tip="HC files changed — 󰇚 to sync."
     fi
     write_state "$tip"
     # Notify on the transition only, or the hourly poll would repeat the same
     # toast for every hour the update sits unapplied.
     if [ "$pending_before" -eq 0 ] && command -v notify-send >/dev/null 2>&1; then
-        notify-send " HC+ Updates" "New updates available" >/dev/null 2>&1 || true
+        notify-send " HC Updates" "New updates available" >/dev/null 2>&1 || true
     fi
     emit "true" "$tip"
     exit 0

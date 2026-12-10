@@ -45,7 +45,7 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     implicitHeight: (screen ? screen.height : 1080)
 
-    // ── HC+ store bootstrap, on network ──────────────────────────────────────
+    // ── HC store bootstrap, on network ──────────────────────────────────────
     // ~/.HCUpdates is the HyprC-Plus clone the update flow reads from, and it is
     // no longer shipped: the ISO used to rsync the maintainer's own mirror into
     // /etc/skel, which is how a damaged or stale store could reach every
@@ -105,8 +105,8 @@ PanelWindow {
 
     // ── Tracks whether Candy_Update.sh is alive in the OS, even across QS reloads ──
     property bool _hcScriptRunning: false
-    // True while any phase of the HC+ update is active: launcher, script, agent build, hcproxy setup, state cleanup, recolor, or probe
-    readonly property bool _hcBusy: _hcUpdateProc.running || _hcScriptRunning || _hcAgentBuildProc.running || _hcProxySetupProc.running || _hcStateClearProc.running || _hcReColorProc.running || _hcSentinelCheckProc.running
+    // True while any phase of the HC update is active: launcher, script, agent build, hcproxy setup, state cleanup, recolor, or probe
+    readonly property bool _hcBusy: _hcUpdateProc.running || _hcScriptRunning || _hcProxySetupProc.running || _hcStateClearProc.running || _hcReColorProc.running || _hcSentinelCheckProc.running
 
     // On every QS load (including reloads mid-update), probe the sentinel files
     // and process table so recovery and state transitions happen seamlessly.
@@ -455,7 +455,7 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 Text {
-                    text: (UpdatesPopupState.hcHasUpdates || _hcBusy) ? "HC+ Updates Available" : "HC+ Is Up To Date"
+                    text: (UpdatesPopupState.hcHasUpdates || _hcBusy) ? "HC Updates Available" : "HC Is Up To Date"
                     color: (UpdatesPopupState.hcHasUpdates || _hcBusy) ? Theme. cOnSurf : Theme. cOnSurf
                     font.family:    Config.labelFont
                     font.pixelSize: Config.labelFontSize + 1
@@ -526,7 +526,7 @@ PanelWindow {
                 Text {
                     anchors.centerIn: parent
                     // Show "Running" whenever any phase of update or workspace setup is active
-                    text:  _hcBusy ? "󰑓  Running …" : (UpdatesPopupState.updateBlocked ? "󰑓  Syncing …" : "󰇚 HC+ Updates")
+                    text:  _hcBusy ? "󰑓  Running …" : (UpdatesPopupState.updateBlocked ? "󰑓  Syncing …" : "󰇚 HC Updates")
                     color: Theme.cSurfaceTint
                     font.family:    Config.labelFont
                     font.pixelSize: 13
@@ -554,7 +554,7 @@ PanelWindow {
     //   pkexec-wrapper  live ISO — polkit can never authenticate the empty-password
     //                   live user, so the image routes elevation through sudo
     //                   (NOPASSWD %wheel, baked g_wheel);
-    //   pkexec          installed host with hyprpolkitagent (what the HC+ chain uses);
+    //   pkexec          installed host with hyprpolkitagent (what the HC chain uses);
     //   sudo -n         last resort, never a prompt the popup cannot show.
     // The ISO's root-owned /usr/local/lib/hyprcandy/pacman-sync.sh is preferred
     // over the stowed user-side copy: same code, but not a user-writable file
@@ -584,9 +584,11 @@ PanelWindow {
     }
 
     // ── System update process ─────────────────────────────────────────────────
-    // Still launches kitty (system-update.sh is interactive / pacman-driven).
-    // If you also want system updates to survive QS reloads, apply the same
-    // setsid + pgrep pattern used for HC below.
+    // Launches system-update.sh in a kitty as the USER. The script is now fully
+    // non-interactive (the cache-clear and reboot prompts are gone), so the run
+    // streams and the window closes itself on completion. Privilege comes from the
+    // image's baked NOPASSWD %wheel, which paru's internal `sudo pacman` uses
+    // silently — no polkit dialog. onExited closes the popup and rescans.
     Process {
         id: _sysUpdateProc
         command: [
@@ -606,35 +608,35 @@ PanelWindow {
     }
 
     // ── HC update launcher ────────────────────────────────────────────────────
-    // Self-healing chain: the store dir (~/.HCUpdates) used to be created only
-    // by install.sh (`cp -r ~/.hyprcandy`), so ISO-built and first-run machines
-    // had none and the bare `cd ~/.HCUpdates` aborted the whole chain instantly
-    // - which also skipped the agent build, hcproxy setup and state cleanup.
-    // The sentinel dir is now created if missing, the store is cloned on demand
-    // (origin = GitHub, so later pulls are real), and a failed `pull` is
-    // tolerated: Candy_Update.sh re-checks/re-clones the store itself, so a
-    // transient network hiccup must not strand the rest of the chain.
-    // The whole chain now runs inside { ... } > /tmp/hc-update-chain.log, because
-    // only the pkexec step used to be redirected: a failed `git clone` (which
-    // deletes its own partial destination, so the store visibly "appears then
-    // vanishes") left no trace anywhere — the popup just never progressed. Read
-    // that file for the pre-root steps and /tmp/candy-update.log for the script.
+    // Runs in a visible kitty so the whole HC+ update streams live: the
+    // self-healing store refresh (mkdir/touch sentinel, clone ~/.HCUpdates on
+    // demand, tolerate a failed `pull`), the fresh candyinstall clone, then
+    // `pkexec bash Candy_Update.sh`. The pre-root steps still run as the USER so
+    // the store dir stays user-owned (a root-owned ~/.HCUpdates poisons every
+    // later user-side `git pull`); only Candy_Update.sh elevates.
+    // Completion is driven by the pgrep + sentinel path below (which survives a
+    // Quickshell reload), not by the window: the kitty wrapper's own cmdline
+    // contains "candyinstall/Candy_Update.sh", so pgrep tracks the whole chain
+    // from spawn to finish. No log redirect anymore — the terminal is the log.
     Process {
         id: _hcUpdateProc
         command: [
-            "bash", "-ic",
-            "{ " +
+            "kitty",
+            "--class", "floating-installer",
+            "--title", "   HC+ Update",
+            "-e", "bash", "-ic",
             "mkdir -p \"" + Quickshell.env("HOME") + "/.config/hyprcandy\" && " +
             "touch \"" + Quickshell.env("HOME") + "/.config/hyprcandy/.hc-update-sentinel\" \"" +
                          Quickshell.env("HOME") + "/.config/hyprcandy/.hc-agent-build-pending\" && " +
+            "echo ':: Refreshing the HyprCandy+ store…' && " +
             "( [ -d ~/.HCUpdates/.git ] || git clone https://github.com/AstralDesigns/HyprC-Plus.git ~/.HCUpdates ) && " +
             "git -C ~/.HCUpdates pull ; " +
             "rm -rf ~/.hyprcandy/candyinstall && " +
             "git clone --depth 1 https://github.com/AstralDesigns/candyinstall.git ~/.hyprcandy/candyinstall && " +
             "cd ~/.hyprcandy/candyinstall && " +
             "chmod +x Candy_Update.sh && " +
-            "pkexec bash ~/.hyprcandy/candyinstall/Candy_Update.sh > /tmp/candy-update.log 2>&1" +
-            " ; } > /tmp/hc-update-chain.log 2>&1"
+            "echo ':: Running Candy_Update.sh (elevated)…' && " +
+            "pkexec bash ~/.hyprcandy/candyinstall/Candy_Update.sh"
         ]
         running: false
         onRunningChanged: {
@@ -647,11 +649,12 @@ PanelWindow {
             running = false
             _hcScriptRunning = false
             if (code === 0) {
-                if (!_hcAgentBuildProc.running)
-                    _hcAgentBuildProc.running = true
-                // Recolor fires here too (was last, after state cleanup) so
-                // themes refresh as soon as the new files land, in parallel
-                // with the build/setup chain.
+                // No agent-app rebuild anymore (the release ships a prebuilt
+                // dist): drop straight into the hcproxy refresh, with recolor in
+                // parallel. The pgrep/sentinel path below mirrors this for the
+                // reload case.
+                if (!_hcProxySetupProc.running)
+                    _hcProxySetupProc.running = true
                 if (!_hcReColorProc.running)
                     _hcReColorProc.running = true
             }
@@ -699,10 +702,11 @@ PanelWindow {
                 // Only clear state if script was previously running or sentinel was detected
                 if (_hcScriptRunning) {
                     _hcScriptRunning = false
-                    if (!_hcAgentBuildProc.running)
-                        _hcAgentBuildProc.running = true
-                    // Mirror _hcUpdateProc.onExited: recolor alongside the
-                    // build/setup chain entry point.
+                    // Mirror _hcUpdateProc.onExited: no agent build anymore
+                    // (prebuilt dist shipped), so go straight to the hcproxy
+                    // refresh with recolor alongside.
+                    if (!_hcProxySetupProc.running)
+                        _hcProxySetupProc.running = true
                     if (!_hcReColorProc.running)
                         _hcReColorProc.running = true
                 }
@@ -724,25 +728,11 @@ PanelWindow {
         }
     }
 
-    // ── Agentic workspace builder — runs after HC+ update if workspace isn't built ──
-    // Delegates to hc-agent-build.sh which sources nvm/PATH properly so npm
-    // and python3 are found in Quickshell's non-interactive process environment.
-    // Always triggers _hcStateClearProc on exit regardless of build outcome.
-    Process {
-        id: _hcAgentBuildProc
-        command: [
-            "bash", "--login", "-c",
-            "exec bash \"" + Quickshell.env("HOME") + "/.hyprcandy/GJS/hyprcandydock/agent-app/hc-agent-build.sh\""
-        ]
-        running: false
-        onExited: {
-            running = false
-            if (!_hcProxySetupProc.running)
-                _hcProxySetupProc.running = true
-        }
-    }
+    // (The agent-app build step was removed: HyprCandy+ now ships a prebuilt
+    //  agent-app dist, so no npm build runs after an update — Candy_Update.sh
+    //  rsync-merges the dist straight into ~/.hyprcandy.)
 
-    // ── hcproxy setup/refresh — runs after the agent build, before cleanup ───
+    // ── hcproxy setup/refresh — runs after the HC update, before cleanup ─────
     // Candy_Update.sh overwrites quickshell (incl. the launcher's proxy flag)
     // but knows nothing about hcproxy. 'setup' performs the FULL first-time
     // install on devices that predate hcproxy (no unit + no ~/.mitmproxy —
@@ -750,7 +740,7 @@ PanelWindow {
     // 'repair' (idempotent unit + flag refresh) once hcproxy exists. Sends
     // its own "setup in progress" notify — completion notice stays with
     // the cleanup proc's notify.sh.
-    // The agent-app 'pm build' already ran just above via hc-agent-build.sh.
+    // (No agent build step precedes it anymore — the prebuilt dist ships in the release.)
     Process {
         id: _hcProxySetupProc
         command: [
@@ -783,7 +773,7 @@ PanelWindow {
         }
     }
 
-    // ── Sentinel writer — marks that an HC+ update was launched ──────────────
+    // ── Sentinel writer — marks that an HC update was launched ──────────────
     // Written before the QS reload so the post-reload pgrep check knows a
     // completed update needs cleanup, even though _hcScriptRunning resets.
     Process {

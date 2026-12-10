@@ -192,46 +192,18 @@ ensure_cargo_path() {
   print_status "Added cargo bin to PATH in $rc"
 }
 
-clean_cache() {
-    echo
-    print_warning "Clearing the cache frees disk space but requires redownloading if you need to downgrade later."
-    echo -e "${YELLOW}󰩺 Would you like to clear your $aur_helper package cache? (n/Y)${NC}"
-    read -r clean_choice
-    case "$clean_choice" in
-        [nN][oO]|[nN])
-            print_status "Cache cleaning skipped."
-            ;;
-        *)
-            if [ -n "$aur_helper" ]; then
-                print_status "󰩺 Cleaning $aur_helper cache..."
-                $aur_helper -Scc
-                print_status "󰸞 $aur_helper cache cleared."
-            fi
-            ;;
-    esac
-}
-
-prompt_reboot() {
-    echo
-    print_warning "A reboot is recommended to ensure all changes take effect properly."
-    echo
-    echo -e "${YELLOW}󰜉 Would you like to reboot now? (n/Y)${NC}"
-    read -r reboot_choice
-    case "$reboot_choice" in
-        [nN][oO]|[nN])
-            print_status "Reboot skipped. Please reboot manually when convenient."
-            ;;
-        *)
-            print_status "󰜉 Rebooting system..."
-            sudo reboot
-            ;;
-    esac
-}
+# Cache clearing and the reboot prompt are intentionally gone. The System Updates
+# button (UpdatesPopup.qml) now runs this end-to-end and closes the window on
+# completion, so any interactive `read` here would leave the kitty hanging open
+# waiting on input that never comes. CachyOS raises its own reboot-required
+# notification when an update needs a restart, and the user reboots from the
+# start menu whenever they like; package-cache hygiene is left to an explicit
+# `pacman -Scc` when the user actually wants it.
 
 # Trigger upgrade (legacy — via waybar/kitty self-spawn)
 if [ "$1" == "up" ]; then
   trap 'pkill -RTMIN+20 waybar' EXIT
-  export -f prompt_reboot print_warning print_status clean_cache
+  export -f print_warning print_status
   export YELLOW NC aur_helper
   command="
     $0 upgrade
@@ -255,8 +227,6 @@ if [ "$1" == "up" ]; then
     fi
     hyprctl reload
     if pkg_installed flatpak; then flatpak update; fi
-    clean_cache
-    prompt_reboot
     "
   kitty --title "   System Update" sh -c "${command}"
 fi
@@ -410,7 +380,13 @@ if [ "$1" == "run" ]; then
       if [ -n "$broken_pkgs" ]; then
           print_warning "Found broken packages: $broken_pkgs"
           print_status "Rebuilding them now..."
-          ${aur_helper} -S --rebuild $broken_pkgs
+          # --noconfirm so the run never stalls on a [Y/n] with the window held
+          # open (and --skipreview for paru so no $EDITOR pops mid-automation).
+          if [ "$aur_helper" = "paru" ]; then
+              PAGER=cat PARU_PAGER=cat paru -S --noconfirm --skipreview --rebuild $broken_pkgs
+          else
+              PAGER=cat ${aur_helper} -S --noconfirm --rebuild $broken_pkgs
+          fi
       else
           print_status "No packages require rebuilding."
       fi
@@ -419,8 +395,6 @@ if [ "$1" == "run" ]; then
   hyprctl reload
   if pkg_installed flatpak; then flatpak update; fi
 
-  clean_cache
-  prompt_reboot
   exit 0
 fi
 
