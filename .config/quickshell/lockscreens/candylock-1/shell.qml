@@ -343,6 +343,8 @@ ShellRoot {
         root.weatherIcon = root._wxCond(root._wxCode, root._wxIsDay, root._wxHumidity)
         root.weatherCondStr = root._wxCondStr(root._wxCode, root._wxIsDay, root._wxHumidity)
         if (root._wxTempC === 0 && root._wxCode === 0 && root._wxHumidity === 0) {
+            root.weatherIcon = "󰖐"
+            root.weatherCondStr = "No data"
             root.weatherTemp = "--°"
             root.weatherFeels = "--"
             root.weatherWind = "--"
@@ -387,6 +389,9 @@ ShellRoot {
                     if (p[1] === "connected" && p[2] && p[2].trim() !== "") { on = true; break }
                 }
                 root._wxOnline = on
+                // Offline: clear the card immediately so a resume with no link shows
+                // the no-data state instead of the pre-sleep reading.
+                if (!on) root._wxShowEmpty()
             }
         }
     }
@@ -398,8 +403,18 @@ ShellRoot {
     // 2500 ms lets a fresh association finish DHCP/DNS before the fetch.
     Timer { id: wxNetFetchTimer; interval: 2500; running: root._wxOnline; repeat: false; onTriggered: root._wxRefresh() }
 
+    // No-data state shown whenever a fresh reading isn't available (offline, fetch
+    // failed, or no location). Cached weather is intentionally never displayed — a
+    // stale reading would misrepresent current conditions. Zeroing the source values
+    // lets _updateWeatherDisplay() render the single shared empty state.
+    function _wxShowEmpty() {
+        root._wxTempC = 0; root._wxFeelsC = 0; root._wxWindKmh = 0
+        root._wxHumidity = 0; root._wxPrec = 0; root._wxCode = 0; root._wxIsDay = 1
+        root._updateWeatherDisplay()
+    }
+
     function _wxRefresh() {
-        if (!root._wxOnline) { wxCacheProc.running = true; return }
+        if (!root._wxOnline) { root._wxShowEmpty(); return }
         if (!wxUnitProc.running) wxUnitProc.running = true
     }
 
@@ -429,7 +444,7 @@ ShellRoot {
         stdout: StdioCollector {
             onStreamFinished: {
                 const t = this.text.trim()
-                if (!t || t === "FETCH") { if (root._wxOnline) wxIpinfoProc.running = true; else wxCacheProc.running = true; return }
+                if (!t || t === "FETCH") { if (root._wxOnline) wxIpinfoProc.running = true; else root._wxShowEmpty(); return }
                 const p   = t.split(",")
                 const lat = parseFloat(p[0])
                 const lon = parseFloat(p[1])
@@ -440,7 +455,7 @@ ShellRoot {
                 } else if (root._wxOnline) {
                     wxIpinfoProc.running = true
                 } else {
-                    wxCacheProc.running = true
+                    root._wxShowEmpty()
                 }
             }
         }
@@ -482,8 +497,8 @@ ShellRoot {
                 "&forecast_days=7&timezone=auto&models=best_match"
         }
         function _doFetch() {
-            if (!root._wxOnline) { wxCacheProc.running = true; return }
-            if (_lat === 0 && _lon === 0) { wxCacheProc.running = true; return }
+            if (!root._wxOnline) { root._wxShowEmpty(); return }
+            if (_lat === 0 && _lon === 0) { root._wxShowEmpty(); return }
             command = ["bash", "-c",
                 "curl -sf --max-time 12 \"$1\" | tee \"$2\"",
                 "--", _buildUrl(), root._weatherCache]
@@ -495,25 +510,13 @@ ShellRoot {
                     const d = JSON.parse(this.text)
                     if (d && d.current) { root._applyWeather(d); return }
                 } catch(e) {}
-                wxCacheProc.running = true
+                root._wxShowEmpty()
             }
         }
     }
 
-    // Step 3c — disk cache fallback
-    Process {
-        id: wxCacheProc
-        command: ["bash", "-c", "cat \"$1\" 2>/dev/null", "--", root._weatherCache]
-        running: false
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const d = JSON.parse(this.text)
-                    if (d && d.current) root._applyWeather(d)
-                } catch(e) {}
-            }
-        }
-    }
+    // (the fetch above still tees its response to the disk cache for the bar and
+    //  popups to reuse, but the lockscreen no longer reads it back for display)
 
     // Apply parsed open-meteo response — mirrors WeatherPopupState.applyData()
     function _applyWeather(d) {
@@ -539,13 +542,12 @@ ShellRoot {
     }
 
     // Kick the pipeline on startup and every 300 s (matches Config.weatherInterval).
-    // Also read the on-disk cache immediately so the weather card is populated from
-    // the last-known reading on frame 0 (while the transition overlay is still up),
-    // before the live open-meteo fetch lands and refreshes it.
+    // On frame 0 probe connectivity: wxNetProc resolves _wxOnline, the reconnect
+    // timer refetches promptly once online, and an offline machine simply shows the
+    // no-data state rather than a stale cached reading.
     Component.onCompleted: {
         if (root._preview) Quickshell.watchFiles = false   // preview = UI-only: no live-reload respawn
-        wxCacheProc.running = true
-        wxNetProc.running   = true
+        wxNetProc.running = true
     }
     Timer { interval: 300000; repeat: true; running: true; onTriggered: root._wxRefresh() }
 

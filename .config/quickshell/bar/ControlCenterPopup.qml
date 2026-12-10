@@ -1865,7 +1865,7 @@ PanelWindow {
                                         CCToggle { label:"Notifications";    value:Config.tipNotifications;    onToggled:function(v){Config.tipNotifications=v} }
                                         CCToggle { label:"Media Player";     value:Config.tipMedia;            onToggled:function(v){Config.tipMedia=v} }
                                         CCToggle { label:"Weather";          value:Config.tipWeather;          onToggled:function(v){Config.tipWeather=v} }
-                                        CCToggle { label:"Battery";          value:Config.tipBattery;          onToggled:function(v){Config.tipBattery=v} }
+                                        CCToggle { label:"Sys-Monitor/Bat";  value:Config.tipBattery;          onToggled:function(v){Config.tipBattery=v} }
                                         CCToggle { label:"Clock";            value:Config.tipClock;            onToggled:function(v){Config.tipClock=v} }
                                         CCToggle { label:"Date";             value:Config.tipDate;             onToggled:function(v){Config.tipDate=v} }
                                         CCToggle { label:"Wallpaper";        value:Config.tipWallpaper;        onToggled:function(v){Config.tipWallpaper=v} }
