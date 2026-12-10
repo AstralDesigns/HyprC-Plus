@@ -354,6 +354,47 @@ ShellRoot {
         root.weatherPrec  = (root._wxPrec || 0) + " mm"
     }
 
+    // ── Network detection (self-contained; mirrors bar/NetworkState + WeatherPopupState) ──
+    // The lockscreen is a separate Quickshell process and cannot reach the bar's
+    // NetworkState singleton, so it runs its own nmcli connectivity poll. Both
+    // weather endpoints (ipinfo.io, api.open-meteo.com) are WAN calls: this lets
+    // the pipeline skip them while offline (render the on-disk cache instead) and,
+    // crucially, refetch on an offline -> online edge — the wake-from-sleep/hibernate
+    // case — instead of waiting out the 300 s poll.
+    property bool _wxOnline: false
+    Process {
+        id: wxNetProc
+        command: ["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "device"]
+        running: false
+        // nmcli missing/errored: stay optimistic so weather still attempts a fetch
+        // (a curl failure already falls through to the cache).
+        onExited: function(code, status) { if (code !== 0) root._wxOnline = true }
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const text = this.text
+                if (!text || text.trim() === "") return
+                let on = false
+                for (const ln of text.split("\n")) {
+                    const p = ln.split(":")
+                    if (p[1] === "connected" && p[2] && p[2].trim() !== "") { on = true; break }
+                }
+                root._wxOnline = on
+            }
+        }
+    }
+    // Poll connectivity so a link that returns after resume flips _wxOnline.
+    Timer { interval: 15000; repeat: true; running: true; onTriggered: if (!wxNetProc.running) wxNetProc.running = true }
+    // Bound to _wxOnline: `running` is a binding, so every false -> true flip
+    // restarts it (boot, reconnect, resume). A non-repeat auto-stop is a C++ write
+    // that leaves the binding intact, so it never re-fires until the next edge.
+    // 2500 ms lets a fresh association finish DHCP/DNS before the fetch.
+    Timer { id: wxNetFetchTimer; interval: 2500; running: root._wxOnline; repeat: false; onTriggered: root._wxRefresh() }
+
+    function _wxRefresh() {
+        if (!root._wxOnline) { wxCacheProc.running = true; return }
+        if (!wxUnitProc.running) wxUnitProc.running = true
+    }
+
     // Step 1 — read unit preference
     Process {
         id: wxUnitProc
@@ -380,7 +421,7 @@ ShellRoot {
         stdout: StdioCollector {
             onStreamFinished: {
                 const t = this.text.trim()
-                if (!t || t === "FETCH") { wxIpinfoProc.running = true; return }
+                if (!t || t === "FETCH") { if (root._wxOnline) wxIpinfoProc.running = true; else wxCacheProc.running = true; return }
                 const p   = t.split(",")
                 const lat = parseFloat(p[0])
                 const lon = parseFloat(p[1])
@@ -388,8 +429,10 @@ ShellRoot {
                     wxFetchProc._lat = lat
                     wxFetchProc._lon = lon
                     wxFetchProc._doFetch()
-                } else {
+                } else if (root._wxOnline) {
                     wxIpinfoProc.running = true
+                } else {
+                    wxCacheProc.running = true
                 }
             }
         }
@@ -431,6 +474,7 @@ ShellRoot {
                 "&forecast_days=7&timezone=auto&models=best_match"
         }
         function _doFetch() {
+            if (!root._wxOnline) { wxCacheProc.running = true; return }
             if (_lat === 0 && _lon === 0) { wxCacheProc.running = true; return }
             command = ["bash", "-c",
                 "curl -sf --max-time 12 \"$1\" | tee \"$2\"",
@@ -492,9 +536,9 @@ ShellRoot {
     // before the live open-meteo fetch lands and refreshes it.
     Component.onCompleted: {
         wxCacheProc.running = true
-        wxUnitProc.running  = true
+        wxNetProc.running   = true
     }
-    Timer { interval: 300000; repeat: true; running: true; onTriggered: if (!wxUnitProc.running) wxUnitProc.running = true }
+    Timer { interval: 300000; repeat: true; running: true; onTriggered: root._wxRefresh() }
 
     // ── System monitor ────────────────────────────────────────────────────────
     property real cpuUsage:0; property real memUsage:0; property real tempC:0; property bool tempOk:false
