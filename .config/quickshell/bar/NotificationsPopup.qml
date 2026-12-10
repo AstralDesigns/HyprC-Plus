@@ -119,16 +119,18 @@ Item {
                         }
                     }
 
-                    // Card surface
+                    // Card surface — static backdrop frame (the ring showing in
+                    // the margins around the inner panel). Hover deliberately
+                    // does NOT touch this rect: the dim/highlight is applied only
+                    // to the inner floating panel below, so the whole toast no
+                    // longer darkens when the pointer enters it.
                     Rectangle {
                         anchors.fill:parent; radius:parent._radius
-                        color: _hov ? Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.80)
-                            : Qt.rgba(Theme.cInversePrimary.r, Theme.cInversePrimary.g, Theme.cInversePrimary.b, 0.80)
+                        color: Qt.rgba(Theme.cInversePrimary.r, Theme.cInversePrimary.g, Theme.cInversePrimary.b, 0.80)
                         border.width:1
                         border.color: notif.urgency>=2 ? Qt.rgba(Theme.cErr.r,Theme.cErr.g,Theme.cErr.b,0.6)
                             : notif.category==="bt" ? Qt.rgba(Theme.cPrimary.r,Theme.cPrimary.g,Theme.cPrimary.b,0.5)
                             : Qt.rgba(Theme.cOutVar.r,Theme.cOutVar.g,Theme.cOutVar.b,0.38)
-                        Behavior on color { ColorAnimation { duration:100 } }
                     }
 
                     // Inner floating panel — OnSecondary 0.50 / 0.80 on hover.

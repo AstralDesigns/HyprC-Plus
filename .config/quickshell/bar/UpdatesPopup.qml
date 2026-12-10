@@ -543,6 +543,77 @@ PanelWindow {
                     }
                 }
             }
+
+            // ════════════════════════════════════════════════════════════
+            // Section separator
+            // ════════════════════════════════════════════════════════════
+            Rectangle {
+                width: parent.width; height: 1
+                color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.16)
+            }
+
+            // ════════════════════════════════════════════════════════════
+            // SECTION 3 — Clear Package Cache
+            // ════════════════════════════════════════════════════════════
+
+            Row {
+                spacing: 6
+                anchors.horizontalCenter: parent.horizontalCenter
+                Text {
+                    text: "\u{ED6E}"   // nf broom (broom_ball)
+                    color: Theme.cOnSurf
+                    font.family:    Config.fontFamily
+                    font.pixelSize: Config.fontSize + 2
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Text {
+                    text: "Clear Package Cache"
+                    color: Theme.cOnSurf
+                    font.family:    Config.labelFont
+                    font.pixelSize: Config.labelFontSize + 1
+                    font.weight:    Font.Medium
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+
+            Text {
+                width: parent.width
+                text: "Free disk space by removing downloaded packages from the pacman cache. Redownload a package if you ever need to downgrade it. (Optional)"
+                color: Theme.cOnSurfVar
+                font.family:    Config.labelFont
+                font.pixelSize: Config.labelFontSize
+                wrapMode: Text.WordWrap
+                lineHeight: 1.4
+                horizontalAlignment: Text.AlignHCenter
+            }
+
+            Rectangle {
+                width:  parent.width
+                height: 36
+                radius: 10
+                color: cacheCleanHover.containsMouse
+                    ? Qt.rgba(Theme.cInversePrimary.r, Theme.cInversePrimary.g, Theme.cInversePrimary.b, 0.35)
+                    : Qt.rgba(Theme.cWc7.r, Theme.cWc7.g, Theme.cWc7.b, 0.35)
+                border.width: 1
+            	border.color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g, Theme.cScrim.b, 0.85)
+                clip: true
+                Behavior on color  { ColorAnimation   { duration: 120 } }
+                Text {
+                    anchors.centerIn: parent
+                    text: _cacheCleanProc.running ? "󰑓  Clearing …" : "\u{ED6E}  Clear Cache"
+                    color: Theme.cSurfaceTint
+                    font.family:    Config.labelFont
+                    font.pixelSize: 13
+                }
+                MouseArea {
+                    id: cacheCleanHover
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: !_cacheCleanProc.running && !_sysUpdateProc.running && !_hcBusy && !UpdatesPopupState.updateBlocked
+                    cursorShape:  enabled ? Qt.PointingHandCursor : Qt.BusyCursor
+                    onClicked: if (enabled) _cacheCleanProc.running = true
+                }
+            }
             } // Column col
         } // Rectangle card
     } // Rectangle popRect
@@ -607,6 +678,21 @@ PanelWindow {
         }
     }
 
+    // ── Clear package cache process ────────────────────────────────────────
+    // One-shot, elevated cache purge launched straight from the popup (no kitty):
+    // pkexec shows the polkit dialog, `pacman -Scc --noconfirm` empties
+    // /var/cache/pacman/pkg. The button drives its own Clear→Running→Clear cycle
+    // off _cacheCleanProc.running; output goes to a log so a bad state is debuggable.
+    Process {
+        id: _cacheCleanProc
+        command: ["bash", "-c", "pkexec pacman -Scc --noconfirm > /tmp/hc-cache-clean.log 2>&1"]
+        running: false
+        onExited: {
+            running = false
+            UpdatesPopupState.requestRescan()
+        }
+    }
+
     // ── HC update launcher ────────────────────────────────────────────────────
     // Runs in a visible kitty so the whole HC+ update streams live: the
     // self-healing store refresh (mkdir/touch sentinel, clone ~/.HCUpdates on
@@ -628,11 +714,11 @@ PanelWindow {
             "mkdir -p \"" + Quickshell.env("HOME") + "/.config/hyprcandy\" && " +
             "touch \"" + Quickshell.env("HOME") + "/.config/hyprcandy/.hc-update-sentinel\" \"" +
                          Quickshell.env("HOME") + "/.config/hyprcandy/.hc-agent-build-pending\" && " +
-            "echo ':: Refreshing the HyprCandy+ store…' && " +
-            "( [ -d ~/.HCUpdates/.git ] || git clone https://github.com/AstralDesigns/HyprC-Plus.git ~/.HCUpdates ) && " +
-            "git -C ~/.HCUpdates pull ; " +
+            "echo ':: Syncing to latest updates…' && " +
+            "( [ -d ~/.HCUpdates/.git ] || git clone --quiet https://github.com/AstralDesigns/HyprC-Plus.git ~/.HCUpdates ) >/dev/null 2>&1 && " +
+            "git -C ~/.HCUpdates pull >/dev/null 2>&1 ; " +
             "rm -rf ~/.hyprcandy/candyinstall && " +
-            "git clone --depth 1 https://github.com/AstralDesigns/candyinstall.git ~/.hyprcandy/candyinstall && " +
+            "git clone --quiet --depth 1 https://github.com/AstralDesigns/candyinstall.git ~/.hyprcandy/candyinstall >/dev/null 2>&1 && " +
             "cd ~/.hyprcandy/candyinstall && " +
             "chmod +x Candy_Update.sh && " +
             "echo ':: Running Candy_Update.sh (elevated)…' && " +
@@ -769,6 +855,9 @@ PanelWindow {
         running: false
         onExited: {
             running = false
+            // End of the HC+ chain — hide the popup (mirrors the System Updates
+            // proc closing on kitty exit) and rescan for post-update state.
+            UpdatesPopupState.close()
             UpdatesPopupState.requestRescan()
         }
     }

@@ -208,11 +208,11 @@ if [ "$1" == "up" ]; then
   command="
     $0 upgrade
     if [ "$aur_helper" = "paru" ]; then
-    PAGER=cat PARU_PAGER=cat paru -Syu --skipreview --noconfirm
-  else
-    PAGER=cat ${aur_helper} -Syu --noconfirm
-  fi
-    command -v cargo >/dev/null && cargo install-update -a
+      PAGER=cat PARU_PAGER=cat paru -Syu --skipreview --noconfirm
+    else
+      PAGER=cat ${aur_helper} -Syu --noconfirm
+    fi
+    echo
     if command -v checkrebuild >/dev/null; then
         echo
         print_status \"Checking for packages requiring a rebuild...\"
@@ -225,6 +225,8 @@ if [ "$1" == "up" ]; then
             print_status \"No packages require rebuilding.\"
         fi
     fi
+    echo
+    command -v cargo >/dev/null && cargo install-update -a
     hyprctl reload
     if pkg_installed flatpak; then flatpak update; fi
     "
@@ -349,12 +351,18 @@ if [ "$1" == "run" ]; then
     :
   fi
 
+  echo
+
   [ -d "$HOME/.cargo/bin" ] && case ":$PATH:" in *":$HOME/.cargo/bin:"*) ;; *) export PATH="$HOME/.cargo/bin:$PATH" ;; esac
   if command -v cargo >/dev/null && command -v cargo-install-update >/dev/null; then
     cargo install-update -a || print_warning "cargo install-update failed (continuing)"
   fi
 
+  echo
+
   ensure_cargo_path
+
+  echo
 
   # Keep the agent runtime venv's pip + declared packages current (skipped if
   # the runtime isn't installed). requirements.txt has no version pins, so
@@ -372,6 +380,8 @@ if [ "$1" == "run" ]; then
           "$agent_py" -m pip install --upgrade -r "$agent_reqs"
       fi
   fi
+
+  echo
 
   if command -v checkrebuild >/dev/null; then
       echo
