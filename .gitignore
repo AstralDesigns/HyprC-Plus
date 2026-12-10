@@ -7,7 +7,7 @@
 # Dependency + build trees: never meaningful to commit, and collapsing them
 # keeps `git status` (and the editor's untracked badges) fast and relevant.
 **/node_modules/
-**/dist/
+#**/dist/
 
 # Runtime logs: personal artifacts (contain the original developer's HOME
 # paths), never part of a clean store — ignore so they never get committed.

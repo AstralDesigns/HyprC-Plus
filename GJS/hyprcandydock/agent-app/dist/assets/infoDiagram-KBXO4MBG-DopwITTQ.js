@@ -1,0 +1,2 @@
+import{_ as a,d as s,U as o,e as i}from"./index-BAKGaoe3.js";import{p as g}from"./cynefin-EF2NZ3EQ-Dd6M7XUl.js";var d={parse:a(async r=>{const e=await g("info",r);s.debug(e)},"parse")},p={version:"12.3.0"},v=a(()=>p.version,"getVersion"),m={getVersion:v},c=a((r,e,n)=>{s.debug(`rendering info diagram
+`+r);const t=o(e);i(t,100,400,!0),t.append("g").append("text").attr("x",100).attr("y",40).attr("class","version").attr("font-size",32).style("text-anchor","middle").text(`v${n}`)},"draw"),f={draw:c},_={parser:d,db:m,renderer:f};export{_ as diagram};
