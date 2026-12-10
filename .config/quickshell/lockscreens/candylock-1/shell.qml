@@ -587,7 +587,7 @@ ShellRoot {
         }
     }
     Timer {
-        interval: 2000; repeat: true; running: true; triggeredOnStart: true
+        interval: 5000; repeat: true; running: true; triggeredOnStart: true
         onTriggered: { if (!volReadProc.running) volReadProc.running = true }
     }
 
@@ -636,7 +636,7 @@ ShellRoot {
         }
     }
     Timer {
-        interval: 2000; repeat: true; running: true; triggeredOnStart: true
+        interval: 5000; repeat: true; running: true; triggeredOnStart: true
         onTriggered: { if (!batProc.running) batProc.running = true }
     }
 
