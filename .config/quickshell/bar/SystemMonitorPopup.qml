@@ -377,7 +377,7 @@ Item {
     }
 
     Timer {
-        interval: 5000; repeat: true; triggeredOnStart: true
+        interval: 2000; repeat: true; triggeredOnStart: true
         running: scope._active
         onTriggered: if (!sysProc.running) sysProc.running = true
     }

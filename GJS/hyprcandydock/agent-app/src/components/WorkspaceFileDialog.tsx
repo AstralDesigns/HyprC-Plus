@@ -618,6 +618,17 @@ export const WorkspaceFileDialog: React.FC = () => {
   // Shared by the sidebar and list containers. Left/Right hop regions,
   // Up/Down move the cursor, Enter acts (load place / expand folder / open file).
   const handleNav = (e: React.KeyboardEvent) => {
+    // Type-to-filter: while navigating (list/sidebar owns focus), a printable
+    // keystroke jumps to the filter field and seeds it, so users never need to
+    // click it first. Control keys (arrows/Enter/Backspace/Tab/Escape, length>1)
+    // fall through to the nav handling below. Path editing stays gated behind
+    // the explicit 'Type path' button and is unaffected here.
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      filterInputRef.current?.focus();
+      setFilterText((prev) => prev + e.key);
+      return;
+    }
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
       const dir = e.key === 'ArrowDown' ? 1 : -1;
@@ -658,8 +669,16 @@ export const WorkspaceFileDialog: React.FC = () => {
         return;
       }
       if (entry.isDir) {
-        if (isDirMode) confirm();
-        else void toggleExpand(entry);
+        if (isDirMode) {
+          confirm();
+          return;
+        }
+        // Enter navigates into the folder (like double-click) rather than
+        // expanding the inline tree, so later filter typing is scoped to the
+        // new folder. The row chevron still expands a folder in place.
+        setSelectedEntry(null);
+        setFilterText('');
+        void loadDirectory(entry.path);
       } else if (!isDirMode) {
         // selectedEntry already === entry (the keyboard cursor), so act on it
         // directly instead of via confirm() which reads the pre-update closure.
@@ -818,6 +837,9 @@ export const WorkspaceFileDialog: React.FC = () => {
               setNavHistory((h) => h.slice(0, -1));
               setSelectedEntry(null);
               void loadDirectory(prev, false);
+              // Keep keyboard nav alive after a path change: focus the filter so
+              // the first ArrowDown starts walking the central list.
+              filterInputRef.current?.focus();
             }}
           >
             <ArrowLeft size={13} />
@@ -830,6 +852,7 @@ export const WorkspaceFileDialog: React.FC = () => {
             onClick={() => {
               setSelectedEntry(null);
               void loadDirectory(parentOf(currentDir));
+              filterInputRef.current?.focus();
             }}
           >
             <ArrowUp size={13} />
@@ -849,6 +872,7 @@ export const WorkspaceFileDialog: React.FC = () => {
                   setEditingPath(false);
                   setSelectedEntry(null);
                   void loadDirectory(pathInput);
+                  filterInputRef.current?.focus();
                 } else if (e.key === 'Escape') {
                   e.stopPropagation();
                   setPathInput(currentDir);
@@ -879,6 +903,10 @@ export const WorkspaceFileDialog: React.FC = () => {
                     onClick={() => {
                       setSelectedEntry(null);
                       void loadDirectory(b.path);
+                      // Keep keyboard nav alive after jumping to a path segment:
+                      // focus the filter so the first ArrowDown starts walking
+                      // the central list, exactly like when it holds focus on open.
+                      filterInputRef.current?.focus();
                     }}
                   >
                     {b.label === '/' ? '/' : b.label}

@@ -1760,8 +1760,8 @@ PanelWindow {
                                             visible: ccWin._weatherGeoResults.length === 0
                                                   && !ccWin._weatherGeoSearching
                                             text: "Type a city, town or district and press Enter/Return"
-                                	    color: Theme.cOnSurf
-            				    opacity: 0.65
+                                	        color: Theme.cOnSurf
+            				                opacity: 0.65
                                             font.family: Config.labelFont; font.pixelSize: 10
                                             wrapMode: Text.Wrap; Layout.fillWidth: true
                                         }
@@ -1778,7 +1778,16 @@ PanelWindow {
                                         CCSection { text: "Mode & Position" }
                                         CCSegmented {
                                             label: "Bar Mode"
-                                            options: ["bar", "fixed", "island", "shell", "tri"]
+                                            // Frontend labels only — keys remain the real Config.barMode values.
+                                            // "fixed" is a fixed shell -> shown as "shell"; "shell" combines a
+                                            // fixed shell + tri arms -> shown as "combo". Ordered alphabetically.
+                                            options: [
+                                                { key: "bar",    label: "bar"    },
+                                                { key: "shell",  label: "combo"  },
+                                                { key: "island", label: "island" },
+                                                { key: "fixed",  label: "shell"  },
+                                                { key: "tri",    label: "tri"    }
+                                            ]
                                             current: Config.barMode
                                             onPicked: function(v) { Config.barMode = v }
                                         }
@@ -1797,10 +1806,10 @@ PanelWindow {
 
                                         CCSection { text: "Corner Radius" }
                                         // bar / island — single rect corners
-                                        CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell" && Config.barMode !== "fixed"; label:"Top-Left";     from:0;to:90; value:Config.barTopLeftRadius;     onMoved:function(v){Config.barTopLeftRadius=v} }
-                                        CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell" && Config.barMode !== "fixed"; label:"Top-Right";    from:0;to:90; value:Config.barTopRightRadius;    onMoved:function(v){Config.barTopRightRadius=v} }
-                                        CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell" && Config.barMode !== "fixed"; label:"Bottom-Left";  from:0;to:90; value:Config.barBottomLeftRadius;  onMoved:function(v){Config.barBottomLeftRadius=v} }
-                                        CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell" && Config.barMode !== "fixed"; label:"Bottom-Right"; from:0;to:90; value:Config.barBottomRightRadius; onMoved:function(v){Config.barBottomRightRadius=v} }
+                                        CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell" && Config.barMode !== "fixed" && Config.barMode !== "island"; label:"Top-Left";     from:0;to:90; value:Config.barTopLeftRadius;     onMoved:function(v){Config.barTopLeftRadius=v} }
+                                        CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell" && Config.barMode !== "fixed" && Config.barMode !== "island"; label:"Top-Right";    from:0;to:90; value:Config.barTopRightRadius;    onMoved:function(v){Config.barTopRightRadius=v} }
+                                        CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell" && Config.barMode !== "fixed" && Config.barMode !== "island"; label:"Bottom-Left";  from:0;to:90; value:Config.barBottomLeftRadius;  onMoved:function(v){Config.barBottomLeftRadius=v} }
+                                        CCSlider { visible: Config.barMode !== "tri" && Config.barMode !== "shell" && Config.barMode !== "fixed" && Config.barMode !== "island"; label:"Bottom-Right"; from:0;to:90; value:Config.barBottomRightRadius; onMoved:function(v){Config.barBottomRightRadius=v} }
                                         // tri — per-segment corners (left uses bar*Radius)
                                         CCSlider { visible: Config.barMode === "tri" || Config.barMode === "shell"; label:"L.Top-Left";     from:0;to:90; value:Config.barTopLeftRadius;          onMoved:function(v){Config.barTopLeftRadius=v} }
                                         CCSlider { visible: Config.barMode === "tri" || Config.barMode === "shell"; label:"L.Top-Right";    from:0;to:90; value:Config.triLeftTopRightRadius;    onMoved:function(v){Config.triLeftTopRightRadius=v} }
@@ -11985,6 +11994,12 @@ PanelWindow {
         property string current: ""
         signal picked(string v)
 
+        // Accept plain strings or {key,label} records: key is the emitted/compared
+        // value, label is display-only (defaults to key). Keeps every existing
+        // string-array call site working while allowing frontend relabeling.
+        function _keyOf(o) { return (o && typeof o === "object") ? String(o.key ?? o.label ?? "") : String(o) }
+        function _labelOf(o) { return (o && typeof o === "object") ? String(o.label ?? o.key ?? "") : String(o) }
+
         Layout.fillWidth: true; spacing: 8
 
         Text {
@@ -12008,8 +12023,10 @@ PanelWindow {
                 Repeater {
                     model: options
                     delegate: Rectangle {
-                        required property string modelData
-                        property bool _isCurrent: _sgRoot.current === modelData
+                        required property var modelData
+                        readonly property string _key: _sgRoot._keyOf(modelData)
+                        readonly property string _label: _sgRoot._labelOf(modelData)
+                        property bool _isCurrent: _sgRoot.current === _key
                         width: (parent.width - (options.length - 1) * 2) / options.length
                         height: parent.height; radius: 7
                         color: _isCurrent
@@ -12022,13 +12039,13 @@ PanelWindow {
 
                         Text {
                             anchors.centerIn: parent
-                            text: modelData; color: _isCurrent ? Theme.cOnSecondary : Theme.cPrimary
+                            text: _label; color: _isCurrent ? Theme.cOnSecondary : Theme.cPrimary
                             font.family: Config.labelFont; font.pixelSize: 12
                             font.weight: _isCurrent === true ? 600 : 400
                         }
                         MouseArea {
                             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                            onClicked: _sgRoot.picked(modelData)
+                            onClicked: _sgRoot.picked(_key)
                         }
                         Behavior on color { ColorAnimation { duration: 120 } }
                     }
