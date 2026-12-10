@@ -35,7 +35,11 @@ int main(void) {
 
     struct pam_conv pc = {conv, NULL};
     pam_handle_t *ph = NULL;
-    if (pam_start("hyprlock", user, &pc, &ph) != PAM_SUCCESS) return 1;
+    // Service is "login", NOT "hyprlock": Arch's /etc/pam.d/hyprlock is just
+    // "auth include login", so this is behaviour-identical, while "login" ships
+    // with the always-present shadow package and survives hyprlock being
+    // uninstalled -- the lockscreen no longer depends on hyprlock at all.
+    if (pam_start("login", user, &pc, &ph) != PAM_SUCCESS) return 1;
 
     int ok = pam_authenticate(ph, 0);
     pam_end(ph, ok);

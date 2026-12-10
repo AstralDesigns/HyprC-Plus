@@ -403,6 +403,50 @@ ShellRoot {
         if (!wxUnitProc.running) wxUnitProc.running = true
     }
 
+    // ── Wake-from-sleep/hibernate kick ────────────────────────────────────
+    // The whole lockscreen process (and the 15 s connectivity timer above) is
+    // frozen across suspend, so wxNetFetchTimer can never observe an
+    // offline -> online edge on its own and the card keeps the pre-sleep
+    // reading. Two complementary triggers force a fresh probe + fetch on wake:
+    //   1. login1 PrepareForSleep[false] — the precise signal the bar's
+    //      LauncherWindow already uses (gdbus monitor streams it); and
+    //   2. a wall-clock jump detector — a 5 s tick seeing a >15 s gap means the
+    //      process was frozen, which also covers hibernate restore where a
+    //      cached D-Bus socket may have missed the signal.
+    function _wxOnWake() {
+        // Assume the link returned so the pipeline attempts a live fetch; if the
+        // re-probe disagrees or curl fails, the existing offline/cache paths cope.
+        root._wxOnline = true
+        if (!wxNetProc.running) wxNetProc.running = true
+        if (!wxUnitProc.running) wxUnitProc.running = true
+    }
+    Process {
+        id: wxResumeWatch
+        running: true
+        command: ["bash", "-c",
+            "gdbus monitor --system --dest org.freedesktop.login1 " +
+            "--object-path /org/freedesktop/login1 2>/dev/null"]
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: function(line) {
+                if (line.indexOf("PrepareForSleep[false]") > -1)
+                    wxResumeTimer.restart()
+            }
+        }
+    }
+    // Short settle delay so DHCP/DNS/wi-fi re-association finishes before fetching.
+    Timer { id: wxResumeTimer; interval: 3000; onTriggered: root._wxOnWake() }
+    property real _wxClockLast: Date.now()
+    Timer {
+        interval: 5000; repeat: true; running: true
+        onTriggered: {
+            const now = Date.now()
+            if (root._wxClockLast > 0 && now - root._wxClockLast > 15000)
+                root._wxOnWake()
+            root._wxClockLast = now
+        }
+    }
+
     // Step 1 — read unit preference
     Process {
         id: wxUnitProc
