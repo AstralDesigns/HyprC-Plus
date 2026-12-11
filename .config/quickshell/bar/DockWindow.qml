@@ -1123,10 +1123,10 @@ PanelWindow {
             // isRight keys off dockOuterLeft (mapped dock.width) — NOT originX
             // (contentThickness, which can under-read the width) and NOT absX
             // (button-centre ≈ dock middle), both of which pulled the card back
-            // over the dock. Gaps are tuned per side: isLeft sits ~flush (-2),
-            // isRight clears the dock by ~11px (18, since dockOuterLeft still
+            // over the dock. Gaps are tuned per side: isLeft sits ~flush (-1),
+            // isRight clears the dock by ~11px (16, since dockOuterLeft still
             // lands a few px inside the visible panel edge).
-            left: Math.round(dock.isLeft ? dock.originX + dock.width - 2
+            left: Math.round(dock.isLeft ? dock.originX + dock.width - 1
                 : dock.isRight ? Math.max(4, dock.dockOuterLeft - menuCard.implicitWidth - 16)
                 : Math.max(4, Math.min(menuWin.absX - menuCard.implicitWidth / 2,
                                        dock.scrW - menuCard.implicitWidth - 4)))
@@ -1574,8 +1574,8 @@ PanelWindow {
         // never offset by the top strut).
         anchors { top: true; left: true }
         margins {
-            left: Math.round(dock.isLeft  ? dock.originX + dock.width - 2
-                : dock.isRight ? Math.max(4, dock.dockOuterLeft - tipCard.implicitWidth - 18)
+            left: Math.round(dock.isLeft  ? dock.originX + dock.width - 1
+                : dock.isRight ? Math.max(4, dock.dockOuterLeft - tipCard.implicitWidth - 16)
                 : Math.max(4, Math.min(dock._tipSX - tipCard.implicitWidth / 2,
                                        dock.scrW - tipCard.implicitWidth - 4)))
             top: Math.round(dock.isTop    ? dock.originY + dock.height + 8
