@@ -1070,6 +1070,42 @@ PanelWindow {
         else if (dock._ahEnabled && !dock._ahHidden && !_dockHover.hovered) _ahHideTimer.restart()
     }
 
+    // ── Launcher reveal coordination ────────────────────────────────────
+    // When any launcher IPC opens the app launcher, a dock that is currently
+    // hidden (toggle-dock keybind / right-click "Hide Dock" => _manualHidden,
+    // or auto-hide => _ahHidden) is revealed for the launcher session and
+    // restored to that exact prior hidden reason when the launcher closes. A
+    // dock that was already visible is left untouched in both toggles.
+    property bool _revealByLauncher: false
+    property bool _preLauncherManual: false
+    property bool _preLauncherAh: false
+    Connections {
+        target: HCCLauncherState
+        function onOpened() {
+            // Only the dock on the monitor that raised the launcher.
+            if (Hyprland.monitorFor(dock.screen)?.id !== Hyprland.focusedMonitor?.id) return
+            if (dock.visible) return                 // already shown -> leave as-is
+            dock._preLauncherManual = dock._manualHidden
+            dock._preLauncherAh = dock._ahEnabled && !dock._manualHidden
+            dock._revealByLauncher = true
+            dock._manualHidden = false
+            dock._ahHidden = false
+            dock.visible = true
+        }
+        function onClosed() {
+            if (!dock._revealByLauncher) return
+            dock._revealByLauncher = false
+            if (dock._preLauncherManual) {
+                dock._manualHidden = true
+                dock.visible = false
+            } else if (dock._preLauncherAh) {
+                dock._ahHidden = true                // on_AhHiddenChanged -> exit anim -> hide
+            }
+            dock._preLauncherManual = false
+            dock._preLauncherAh = false
+        }
+    }
+
     // Menu auto-dismiss: close once the pointer has left both the dock and
     // the menu surface for 400 ms (layer surfaces get no outside-click).
     Timer {

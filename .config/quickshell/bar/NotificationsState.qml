@@ -55,6 +55,24 @@ Item {
         ns.history = []
     }
 
+    // Opening any island panel clears the *transient* toasts, so a freshly
+    // revealed popup is never buried under a stack of notices. Prompts
+    // (Bluetooth pair/file) and critical notifications stay — they aren't
+    // transient, mirroring the auto-dismiss keep-rule further down. This is
+    // one-directional on purpose: toasts never announce to FusedPopups (only
+    // historyVisible does), so opening a popup removes toasts but a toast
+    // arriving — including one that lands *while* a popup is open — never
+    // closes a panel and keeps its standard show/auto-dismiss flow.
+    function dismissTransientToasts() {
+        if (ns.notifications.length === 0) return
+        const kept = ns.notifications.filter(function(n) { return n.isPrompt || n.urgency >= 2 })
+        if (kept.length !== ns.notifications.length) ns.notifications = kept
+    }
+    Connections {
+        target: FusedPopups
+        function onClosedByFusion(id) { ns.dismissTransientToasts() }
+    }
+
     function invokeAction(notif, key) {
         if (!notif._daemonId) return
         actionInvokerProc._nid = notif._daemonId

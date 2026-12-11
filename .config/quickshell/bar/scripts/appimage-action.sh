@@ -100,9 +100,37 @@ def do_chmod(p, on):
         out("err chmod: %s" % e)
 
 
+def _slug_entries(base):
+    # Every entry this tool created for a slug: the canonical
+    # `appimage-<slug>.desktop` plus any legacy `-N` duplicates.
+    for d in desktop_dirs():
+        if not os.path.isdir(d):
+            continue
+        try:
+            fns = os.listdir(d)
+        except Exception:
+            continue
+        for fn in fns:
+            if not fn.endswith(".desktop"):
+                continue
+            stem = fn[:-len(".desktop")]
+            if stem == base or stem.startswith(base + "-"):
+                yield os.path.join(d, fn)
+
+
+def _rm(fp):
+    try:
+        os.remove(fp)
+        return 1
+    except Exception:
+        return 0
+
+
 def do_integrate(p, nm, vr):
     disp = nm or os.path.basename(p)
-    icon = slug(disp)  # themed guess; generic fallback resolved by the icon theme
+    s = slug(disp)
+    icon = s  # themed guess; generic fallback resolved by the icon theme
+    base = "appimage-%s" % s
     body = (
         "[Desktop Entry]\n"
         "Type=Application\n"
@@ -114,20 +142,18 @@ def do_integrate(p, nm, vr):
         "Terminal=false\n"
         "Categories=Application;\n"
         "StartupWMClass=%s\n"
-        "X-AppImage-Version=%s\n" % (disp, disp, p, icon, slug(disp), vr or "")
+        "X-AppImage-Version=%s\n" % (disp, disp, p, icon, s, vr or "")
     )
     try:
         os.makedirs(APPS, exist_ok=True)
-        base = "appimage-%s" % slug(disp)
+        # Replace every prior entry for this slug first. The old loop only
+        # bumped a `-N` suffix when the stored Exec didn't match, so a
+        # relocated/re-added AppImage stacked duplicate icons and left the
+        # stale-path orphan behind forever. Keying cleanup on the slug makes
+        # re-setup idempotent: exactly one canonical entry, always current.
+        for fp in list(_slug_entries(base)):
+            _rm(fp)
         fp = os.path.join(APPS, base + ".desktop")
-        n = 1
-        while os.path.exists(fp):
-            try:
-                if os.path.realpath(_exec_of(fp)) == os.path.realpath(p):
-                    break
-            except Exception:
-                pass
-            fp = os.path.join(APPS, "%s-%d.desktop" % (base, n)); n += 1
         with open(fp, "w", encoding="utf-8") as f:
             f.write(body)
         os.chmod(fp, 0o644)
@@ -145,14 +171,36 @@ def _exec_of(fp):
     return ""
 
 
-def do_unintegrate(p):
+def do_unintegrate(p, nm=""):
     rp = os.path.realpath(p)
+    disp = nm or os.path.basename(p)
+    base = "appimage-%s" % slug(disp)
     removed = 0
+    # 1) every entry this tool created for the slug (canonical + -N dupes).
+    for fp in list(_slug_entries(base)):
+        removed += _rm(fp)
+    # 2) any entry whose Exec points exactly at this file (foreign-named).
     for fp in linked_desktops(rp):
+        removed += _rm(fp)
+    # 3) orphan sweep: drop appimage-*.desktop whose Exec target no longer
+    #    exists (relocated/deleted AppImages leave dead icons behind).
+    for d in desktop_dirs():
+        if not os.path.isdir(d):
+            continue
         try:
-            os.remove(fp); removed += 1
+            fns = os.listdir(d)
         except Exception:
-            pass
+            continue
+        for fn in fns:
+            if not (fn.startswith("appimage-") and fn.endswith(".desktop")):
+                continue
+            fp = os.path.join(d, fn)
+            try:
+                tok = _exec_of(fp)
+            except Exception:
+                tok = ""
+            if tok and not os.path.exists(tok):
+                removed += _rm(fp)
     if removed:
         subprocess.run(["update-desktop-database", APPS],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -182,7 +230,7 @@ if verb == "launch":       do_launch(path)
 elif verb == "chmod-on":   do_chmod(path, True)
 elif verb == "chmod-off":  do_chmod(path, False)
 elif verb == "integrate":  do_integrate(path, name, ver)
-elif verb == "unintegrate":do_unintegrate(path)
+elif verb == "unintegrate":do_unintegrate(path, name)
 elif verb == "move":       do_move(path)
 else:                      out("err unknown verb")
 PY

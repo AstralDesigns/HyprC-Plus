@@ -105,6 +105,10 @@ PanelWindow {
     property string _borderREntryVal:    ""
     property string _currentLayout:      ""   // "scrolling" | "dwindle" | "master" | "monocle"
 
+    // Game-mode mirror of the ALT+G hyprviz.lua keybind: true = eye-candy off
+    // (animations/blur/shadow disabled). Seeded from live Hyprland config on open.
+    property bool   _gameMode:           false
+
     // ── Hyprland slider real-number backing (used by CCSlider; seeded from
     //    hyprcandy-bar.conf [hyprland] on open, or Config.hyprDefault* if unset) ──
     property real _hyprOpacSlider:    -1   // -1 = not yet loaded from state file
@@ -321,6 +325,7 @@ PanelWindow {
                 _layoutReader.running = true
                 _hyprStateReader.running = true
                 _xrayStatusReader.running = true
+                _gameModeReader.running   = true
                 ccWin._maybereVerify()
             }
         }
@@ -338,6 +343,7 @@ PanelWindow {
         _hyprStateReader.running   = true
         _winBgAlphaReader.running  = true
         _xrayStatusReader.running  = true
+        _gameModeReader.running    = true
         // Seed from persisted value immediately; reader overrides only on first-ever launch
         if (ccAppearanceSettings.winBgAlpha > 0)
             ccWin._winBgAlpha = ccAppearanceSettings.winBgAlpha
@@ -352,6 +358,40 @@ PanelWindow {
             splitMarker: "\n"
             onRead: function(l) { const t = l.trim(); if (t === "on" || t === "off") ccWin._xrayOn = (t === "on") }
         }
+    }
+
+    // Game-mode state reader: mirrors the ALT+G keybind by reading the live
+    // animations:enabled bool (false => game-mode is active). Top-level so it
+    // re-syncs on every CC open even if the keybind flipped state meanwhile.
+    Process {
+        id: _gameModeReader
+        command: ["bash", "-c", "hyprctl getoption animations:enabled -j 2>/dev/null"]
+        running: false
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: function(l) {
+                if (l.indexOf('"bool": true') > -1)       ccWin._gameMode = false
+                else if (l.indexOf('"bool": false') > -1) ccWin._gameMode = true
+            }
+        }
+    }
+    // Game-mode writer: ON disables animations/blur/shadow, OFF restores them
+    // (same three keywords as the hyprviz.lua hl.config block).
+    Process {
+        id: _gameModeProc
+        running: false
+        onExited: running = false
+    }
+    // Live sync while the CC is open: re-read animations:enabled on a short poll
+    // so pressing the ALT+G keybind with the popup already visible flips the
+    // pill without closing/reopening. Only runs while the CC is shown, so no
+    // cost when it's hidden.
+    Timer {
+        id: _gameModePoll
+        interval: 600
+        repeat: true
+        running: ControlCenterState.visible && LicenseState.activated
+        onTriggered: if (!_gameModeReader.running) _gameModeReader.running = true
     }
 
     // Read hyprland config values
@@ -2981,8 +3021,8 @@ PanelWindow {
 
                                     CCSection { text: "Shape" }
                                     CCSlider { label:"Icon Size"; from:18;to:60;stepSize:2; value:Config.dockIconSize; onMoved:function(v){Config.dockIconSize=v} }
-                                    CCSlider { label:"Start Icon ×"; from:0.5;to:1.5;stepSize:0.05;decimals:2; value:Config.dockStartIconScale; onMoved:function(v){Config.dockStartIconScale=v} }
-                                    CCSlider { label:"Trash Icon ×"; from:0.5;to:1.5;stepSize:0.05;decimals:2; value:Config.dockTrashIconScale; onMoved:function(v){Config.dockTrashIconScale=v} }
+                                    //CCSlider { label:"Start Icon ×"; from:0.5;to:1.5;stepSize:0.05;decimals:2; value:Config.dockStartIconScale; onMoved:function(v){Config.dockStartIconScale=v} }
+                                    //CCSlider { label:"Trash Icon ×"; from:0.5;to:1.5;stepSize:0.05;decimals:2; value:Config.dockTrashIconScale; onMoved:function(v){Config.dockTrashIconScale=v} }
                                     CCSlider { label:"Spacing"; from:0;to:30;stepSize:1; value:Config.dockButtonSpacing; onMoved:function(v){Config.dockButtonSpacing=v} }
                                     CCSlider { label:"Padding"; from:7;to:20;stepSize:1; value:Config.dockInnerPadding; onMoved:function(v){Config.dockInnerPadding=v} }
 
@@ -3153,6 +3193,33 @@ PanelWindow {
                             CCSlider { label:"Label Radius"; from:0;  to:20;  stepSize:1;
                                        value:Config.desktopLabelRadius;
                                        onMoved:function(v){ Config.desktopLabelRadius=v } }
+
+                            // ── Game-mode (mirrors the ALT+G hyprviz.lua keybind) ──
+                            CCSection { text: "Game-Mode" }
+                            CCToggle {
+                                id: gameModeToggle
+                                label: "Toggle game-mode"
+                                value: ccWin._gameMode
+                                onToggled: function(v) {
+                                    ccWin._gameMode = v
+                                    // Re-assert the external binding (the component
+                                    // broke it with an imperative `value = !value`), so
+                                    // later keybind/poll changes keep driving the pill.
+                                    gameModeToggle.value = Qt.binding(function() { return ccWin._gameMode })
+                                    // game-mode ON -> eye-candy disabled. Uses the same
+                                    // hl.config() Lua API as the keybind via hyprctl eval
+                                    // (this build rejects `hyprctl keyword`).
+                                    const en = v ? "false" : "true"
+                                    _gameModeProc.command = ["hyprctl", "eval",
+                                        "hl.config({animations={enabled=" + en +
+                                        "},decoration={blur={enabled=" + en +
+                                        "},shadow={enabled=" + en + "}}})"]
+                                    _gameModeProc.running = false
+                                    _gameModeProc.running = true
+
+                                    Quickshell.execDetached(["notify-send", "Game-mode", v ? "Activated" : "Deactivated", "-t", "2000"])
+                                }
+                            }
 
 
                             // ── Layout switcher ───────────────────────────────────

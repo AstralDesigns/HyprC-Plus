@@ -48,7 +48,14 @@ PanelWindow {
 
     exclusionMode: ExclusionMode.Ignore
 
-    implicitHeight: Math.max(menuRect.implicitHeight, subPopRect.visible ? subPopRect.implicitHeight : 0) + 8
+    // Full-screen-height surface (mirrors SysTrayPopup) so a submenu anchored
+    // lower down never spills past the surface's input region. The old
+    // max(main,sub)+8 sizing ignored the submenu's _subAnchorY offset, so the
+    // lower rows of a leftward submenu (easyeffects presets, etc.) rendered
+    // outside the surface: hover reached the top rows but button presses on
+    // the overflowed ones were dropped. The transparent backdrop still handles
+    // dismiss, so the extra surface area is invisible and harmless.
+    implicitHeight: (screen ? screen.height : 1080)
 
     // ── Dismiss on click outside ───────────────────────────────────────────
     MouseArea {
@@ -67,7 +74,14 @@ PanelWindow {
         id: subPopRect
 
         visible: subMenuOpener.menu !== null && subMenuOpener.children.count > 0
-        y: menuRect.y + _subAnchorY
+        // Top-aligned with the hovered row, then clamped inside the surface so
+        // every submenu row stays within the clickable input region (a tall
+        // submenu near the bar edge would otherwise spill off-screen).
+        readonly property real _clampedY: Math.min(
+            Math.max(8, menuRect.y + _subAnchorY),
+            Math.max(8, win.height - implicitHeight - 8)
+        )
+        y: _clampedY
 
         // Open to the left of the main menu; clamp so it never goes off the left edge
         readonly property real _rawX: menuRect.x - implicitWidth - 6
@@ -181,7 +195,7 @@ PanelWindow {
                             hoverEnabled: true
                             enabled:      subEntryRoot.modelData.enabled
                             onClicked: {
-                                subEntryRoot.modelData.sendTriggered()
+                                subEntryRoot.modelData.triggered()
                                 subMenuOpener.menu = null
                                 Qt.callLater(function() { TrayMenuState.close() })
                             }
@@ -338,11 +352,15 @@ PanelWindow {
                             enabled:      entryRoot.modelData.enabled
                             onEntered: {
                                 if (entryRoot.modelData.hasChildren) {
-                                    // Ask the app to publish this submenu's layout,
-                                    // then point the sub-opener at the child handle
-                                    // (DBusMenuItem exposes menuHandle, not menu).
-                                    entryRoot.modelData.sendOpened()
-                                    subMenuOpener.menu = entryRoot.modelData.menuHandle
+                                    // Ask the app to publish this submenu's layout
+                                    // (the public `opened` signal is connected to the
+                                    // private sendOpened slot), then point the sub-opener
+                                    // at the hovered entry itself. A QsMenuEntry IS a
+                                    // QsMenuHandle (menu() returns itself), so its own
+                                    // children are the submenu. `menuHandle` is the
+                                    // DBusMenu ROOT (a plain QObject, not a handle).
+                                    entryRoot.modelData.opened()
+                                    subMenuOpener.menu = entryRoot.modelData
                                     subPopRect._subAnchorY = entryRoot.mapToItem(menuRect, 0, 0).y
                                 } else {
                                     subMenuOpener.menu = null
@@ -350,7 +368,7 @@ PanelWindow {
                             }
                             onClicked: {
                                 if (!entryRoot.modelData.hasChildren) {
-                                    entryRoot.modelData.sendTriggered()
+                                    entryRoot.modelData.triggered()
                                     Qt.callLater(function() { TrayMenuState.close() })
                                 }
                             }
