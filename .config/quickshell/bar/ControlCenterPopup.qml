@@ -3705,6 +3705,8 @@ PanelWindow {
                             Layout.fillWidth: true
                             Layout.margins: 14
                             spacing: 6
+                            // Seed the Settings sliders from the hook on each CC open.
+                            Component.onCompleted: _matugenValReader.running = true
 
                             // ── Color Generation toggle ────────────────────────────
                             CCSection { text: "󰔎 Color Generation" }
@@ -3906,6 +3908,91 @@ PanelWindow {
                                         ccThemeSettings.currentTheme = "scheme-smart"
                                     }
                                 }
+                            }
+
+                            // ── Settings: matugen contrast / lightness ──────────────
+                            // Apply rewrites the two flags on the `matugen image`
+                            // line of wallpaper_integration.sh (scoped so the wal
+                            // line's own --contrast is untouched), then runs the
+                            // hook to regenerate the palette live.
+                            CCSection {
+                                text: "Settings"
+                                actionText: "✔ Apply"
+                                onActionClicked: {
+                                    const c = _contrastSlider.value.toFixed(2)
+                                    const l = _lightnessSlider.value.toFixed(2)
+                                    // No backreferences in the replacement (a bare
+                                    // \1 before a digit reads as \10); rewrite the
+                                    // whole flag token instead.
+                                    _themeSettingsSedProc.command = [
+                                        "sed", "-i", "-E",
+                                        "/matugen image/ { s/--contrast -?[0-9.]+/--contrast " + c
+                                            + "/; s/--lightness-dark -?[0-9.]+/--lightness-dark " + l + "/; }",
+                                        Quickshell.env("HOME") + "/.config/hyprcandy/hooks/wallpaper_integration.sh"
+                                    ]
+                                    _themeSettingsSedProc.running = false
+                                    _themeSettingsSedProc.running = true
+                                }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 2
+                                text: "Tune the matugen palette generator"
+                                color: Theme.cOnSurf
+                                opacity: 0.65
+                                font.family: Config.labelFont
+                                font.pixelSize: 11
+                                wrapMode: Text.Wrap
+                            }
+                            CCSlider {
+                                id: _contrastSlider
+                                label: "Contrast"
+                                from: -1; to: 1; stepSize: 0.01; decimals: 2
+                                value: 0.15
+                            }
+                            CCSlider {
+                                id: _lightnessSlider
+                                label: "Lightness"
+                                from: -1; to: 1; stepSize: 0.01; decimals: 2
+                                value: -0.1
+                            }
+
+                            // Seed the sliders from the hook's current matugen values.
+                            Process {
+                                id: _matugenValReader
+                                running: false
+                                command: ["bash", "-c",
+                                    'f="$HOME/.config/hyprcandy/hooks/wallpaper_integration.sh"; ' +
+                                    'line=$(sed -n "/matugen image/p" "$f" | head -n1); ' +
+                                    'c=$(printf "%s" "$line" | grep -oP "(?<=--contrast )-?[0-9.]+"); ' +
+                                    'l=$(printf "%s" "$line" | grep -oP "(?<=--lightness-dark )-?[0-9.]+"); ' +
+                                    'if [ -z "$c" ]; then c=0.15; fi; if [ -z "$l" ]; then l=-0.1; fi; ' +
+                                    'echo "CONTRAST $c"; echo "LIGHTNESS $l"']
+                                stdout: SplitParser {
+                                    splitMarker: "\n"
+                                    onRead: function(line) {
+                                        const t = line.trim().split(/\s+/)
+                                        if (t.length < 2) return
+                                        const v = parseFloat(t[1])
+                                        if (isNaN(v)) return
+                                        const cl = Math.max(-1, Math.min(1, v))
+                                        if (t[0] === "CONTRAST") _contrastSlider.value = cl
+                                        else if (t[0] === "LIGHTNESS") _lightnessSlider.value = cl
+                                    }
+                                }
+                            }
+                            // sed writer -> chain into a live palette regeneration,
+                            // then re-read so the sliders reflect what landed.
+                            Process {
+                                id: _themeSettingsSedProc
+                                running: false
+                                onExited: { running = false; _themeSettingsRunProc.running = true }
+                            }
+                            Process {
+                                id: _themeSettingsRunProc
+                                command: [Quickshell.env("HOME") + "/.config/hyprcandy/hooks/wallpaper_integration.sh"]
+                                running: false
+                                onExited: { running = false; _matugenValReader.running = true }
                             }
 
                             Item { height:10 }
@@ -11822,7 +11909,12 @@ PanelWindow {
     }
 
     component CCSection: RowLayout {
+        id: _ccsec
         property alias text: _sh.text
+        // Optional trailing action pill (e.g. "Apply"). Empty -> hidden, so
+        // every existing CCSection call site is unaffected.
+        property string actionText: ""
+        signal actionClicked()
         Layout.fillWidth: true
         Layout.topMargin: 12
         Layout.bottomMargin: 4
@@ -11838,6 +11930,11 @@ PanelWindow {
         Rectangle {
             Layout.fillWidth: true; height: 2
             color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.16)
+        }
+        CCPillBtn {
+            visible: _ccsec.actionText !== ""
+            text: _ccsec.actionText
+            onClicked: _ccsec.actionClicked()
         }
     }
 
