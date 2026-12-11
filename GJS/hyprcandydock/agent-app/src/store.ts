@@ -370,6 +370,13 @@ export interface AppState {
     host?: string;
     error?: string;
   } | null;
+  /** In-flight / just-finished Ollama weight pulls, keyed by model tag. Held in
+   *  the global store (NOT component state) so a pull keeps tracking across a
+   *  ModelManager hide/show: the user can close the popup, keep working, and
+   *  re-open to the current percentage — or the installed state once done. The
+   *  backend task runs independently, so this is purely the UI's live mirror.
+   *  Transient: never persisted (task ids die with the runtime process). */
+  ollamaPulls: Record<string, { taskId: string; percent: number; status: string; error?: string; done: boolean }>;
   aiSettings: {
     openrouter: {
       temperature: number;
@@ -525,6 +532,7 @@ function loadInitialState(): AppState {
     ollamaCompletionsModel: 'qwen2.5-coder:7b',
     ollamaAutoStart: false,
     ollamaStatus: null,
+    ollamaPulls: {},
     aiSettings: {
       openrouter: {
         temperature: 0.2,
@@ -683,9 +691,17 @@ function sanitizePersisted(defaultState: AppState, defSession: Session, parsed: 
     byokProvider: typeof parsed.byokProvider === 'string' && parsed.byokProvider ? parsed.byokProvider : 'openrouter',
     byokModel: typeof parsed.byokModel === 'string' && parsed.byokModel ? parsed.byokModel : 'openrouter/free',
     cloudModel: typeof parsed.cloudModel === 'string' ? parsed.cloudModel : defaultState.cloudModel,
-    completionsProvider: ['openrouter'].includes(parsed.completionsProvider)
-      ? parsed.completionsProvider
-      : 'openrouter',
+    // Respect the user's persisted completions backend. Only fall back to the
+    // default (openrouter) on a genuinely first-ever launch where the key is
+    // absent. Previously this coerced any non-openrouter value — including an
+    // explicit null "off" or a local 'ollama' choice — back to 'openrouter',
+    // which (a) re-enabled OpenRouter completions on every new session and (b)
+    // left the OpenRouter provider wearing the preserved Ollama model id
+    // (completionsModel is kept verbatim below), so it also looked "active" with
+    // the wrong model even though the user's last choice was something else.
+    completionsProvider: typeof parsed.completionsProvider === 'string'
+      ? (['openrouter', 'ollama', 'cerebras', 'groq'].includes(parsed.completionsProvider) ? parsed.completionsProvider : null)
+      : (parsed.completionsProvider === null ? null : defaultState.completionsProvider),
     completionsModel: typeof parsed.completionsModel === 'string' ? parsed.completionsModel : '',
     inlineCompletionsEnabled: typeof parsed.inlineCompletionsEnabled === 'boolean' ? parsed.inlineCompletionsEnabled : false,
     jumpSuggestionsEnabled: typeof parsed.jumpSuggestionsEnabled === 'boolean' ? parsed.jumpSuggestionsEnabled : false,
@@ -694,6 +710,9 @@ function sanitizePersisted(defaultState: AppState, defSession: Session, parsed: 
     ollamaCompletionsModel: typeof parsed.ollamaCompletionsModel === 'string' && parsed.ollamaCompletionsModel ? parsed.ollamaCompletionsModel : 'qwen2.5-coder:7b',
     ollamaAutoStart: typeof parsed.ollamaAutoStart === 'boolean' ? parsed.ollamaAutoStart : false,
     ollamaStatus: null,
+    // Pulls are transient and tied to live runtime task ids; a fresh session (or
+    // a runtime restart) always starts with none in flight.
+    ollamaPulls: {},
     aiSettings: {
       openrouter: {
         temperature: typeof parsed.aiSettings?.openrouter?.temperature === 'number' ? parsed.aiSettings.openrouter.temperature : 0.2,

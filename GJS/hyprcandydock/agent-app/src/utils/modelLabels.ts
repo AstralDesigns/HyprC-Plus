@@ -77,3 +77,16 @@ export function hasActiveAgentConfig(store: any): boolean {
   }
   return !!store.activeModel;
 }
+
+/**
+ * True when an inference provider/backend has been chosen, regardless of whether
+ * a concrete model is still selected. Lets the Header distinguish "pick a model"
+ * (provider set, e.g. Ollama, but its active model was deleted) from "pick an
+ * agent/backend" (nothing configured yet).
+ */
+export function isAgentProviderActive(store: any): boolean {
+  if (store.activeBackendCategory === 'local') return true;
+  if (store.byokProvider) return true;
+  if (store.inferenceMode === 'cloud') return true;
+  return false;
+}

@@ -10,9 +10,12 @@ import { AISettingsPanel } from './AISettingsPanel';
 import { OllamaModelView } from './OllamaModelView';
 
 // ── LICENSE GATE ──────────────────────────────────────────────────────────────
-// The Agents tab (and the agentic chat panel) is gated behind a Gumroad
-// "HyprCandy Workspace" membership license, verified live via the local Python
-// runtime (/api/license/verify). Inline completions are never gated.
+// The Agents tab's Cloud (OpenRouter) backend — and the agentic chat panel when
+// it is pointed at a cloud provider — is gated behind a Gumroad "HyprCandy
+// Workspace" membership license, verified live via the local Python runtime
+// (/api/license/verify). Local Ollama agents run straight from the machine and
+// are NOT gated, so neither is the gate applied to OllamaModelView. Inline code
+// completions (Completions tab) are never gated.
 
 // ── HIDE_PROVIDERS: Add provider IDs here to hide them from the UI ────────────
 // e.g. ["openrouter", "groq"]

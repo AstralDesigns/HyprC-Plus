@@ -105,6 +105,42 @@ function joinPath(dir: string, name: string): string {
   return clean ? `${clean}/${name}` : `/${name}`;
 }
 
+// Sidebar "Places" + "System" data. Defined at module scope so the rendered
+// buttons and the initial keyboard-cursor index (open effect below) share one
+// source and can't drift apart.
+const USER_PLACE_DEFS: Array<{ label: string; sub: string }> = [
+  { label: 'Home', sub: '' },
+  { label: 'Desktop', sub: 'Desktop' },
+  { label: 'Documents', sub: 'Documents' },
+  { label: 'Downloads', sub: 'Downloads' },
+  { label: 'Music', sub: 'Music' },
+  { label: 'Pictures', sub: 'Pictures' },
+  { label: 'Videos', sub: 'Videos' },
+];
+const SYSTEM_PLACE_DEFS: Array<{ label: string; path: string }> = [
+  { label: 'Root (/)', path: '/' },
+  { label: '/etc', path: '/etc' },
+  { label: '/usr', path: '/usr' },
+  { label: '/tmp', path: '/tmp' },
+  { label: '/mnt', path: '/mnt' },
+];
+const USER_PLACE_ICONS: React.ReactNode[] = [
+  <Home size={13} />,
+  <Monitor size={13} />,
+  <FileText size={13} />,
+  <Download size={13} />,
+  <Music size={13} />,
+  <ImageIcon size={13} />,
+  <Film size={13} />,
+];
+const placePath = (home: string, sub: string): string => (sub ? joinPath(home, sub) : home);
+// Ordered sidebar place paths (Places then System) — used to map a directory to
+// its sidebar row so the panel can open with the current folder focused.
+const allPlacePaths = (home: string): string[] => [
+  ...USER_PLACE_DEFS.map((p) => placePath(home, p.sub)),
+  ...SYSTEM_PLACE_DEFS.map((p) => p.path),
+];
+
 function formatSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '';
   if (bytes < 1024) return `${bytes} B`;
@@ -223,13 +259,22 @@ export const WorkspaceFileDialog: React.FC = () => {
     });
   }, [devices]);
 
+  // Directory loads are async host round-trips that can resolve out of order.
+  // Without a guard, the initial (cold, slow) load of the start folder can finish
+  // AFTER a newer sidebar click and clobber it — which reads as "the first click
+  // snaps back to Home and I have to click again." loadSeqRef stamps each request
+  // with a generation; only the latest one's result is allowed to mutate state.
+  const loadSeqRef = useRef(0);
+
   const loadDirectory = useCallback(async (targetDir: string, pushHistory = true) => {
     const dir = (targetDir || '').trim() || '/';
     const home = getWorkspaceHomeDir();
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError('');
     try {
       const items = await bridge.listDirectory(dir);
+      if (seq !== loadSeqRef.current) return; // superseded by a newer navigation
       const sorted = sortEntries(items, dir);
       setCurrentDir((prev) => {
         if (pushHistory && prev && prev !== dir) {
@@ -241,11 +286,13 @@ export const WorkspaceFileDialog: React.FC = () => {
       setEntries(sorted);
       setExpanded({});
     } catch (e: any) {
+      if (seq !== loadSeqRef.current) return; // superseded — drop the stale error too
       const msg = String(e?.message || e || 'Failed to list directory');
       const isMissing = msg.includes('ENOENT') || msg.includes('No such file or directory');
       if (isMissing && dir !== home && dir !== '/') {
         try {
           const fallbackItems = await bridge.listDirectory(home);
+          if (seq !== loadSeqRef.current) return;
           setCurrentDir(home);
           setPathInput(home);
           setEntries(sortEntries(fallbackItems, home));
@@ -256,7 +303,9 @@ export const WorkspaceFileDialog: React.FC = () => {
       }
       setError(msg);
     } finally {
-      setLoading(false);
+      // Only clear the spinner if this is still the newest request; a superseded
+      // load must not blank the loading state of the one now in flight.
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
 
@@ -283,7 +332,13 @@ export const WorkspaceFileDialog: React.FC = () => {
     setNavHistory([]);
     setSelectedEntry(null);
     setNavFocus('list');
-    setSidebarIdx(0);
+    // Pre-position the sidebar keyboard cursor on the folder we actually open to
+    // (Home when the start path isn't one of the pinned places), so the panel
+    // doesn't launch with nothing focused in the sidebar.
+    {
+      const placeIdx = allPlacePaths(home).indexOf(startDir);
+      setSidebarIdx(placeIdx >= 0 ? placeIdx : 0);
+    }
     setFilterText('');
     setFilterKind('all');
     setFilterMenuOpen(false);
@@ -298,6 +353,13 @@ export const WorkspaceFileDialog: React.FC = () => {
       if (opts.save) {
         nameInputRef.current?.focus();
         nameInputRef.current?.select();
+      } else if (opts.directory) {
+        // Folder picker (Copy to / Move to): give the sidebar initial focus so the
+        // current place is highlighted on open and the first pointer interaction
+        // isn't consumed merely establishing focus — that read as "first click
+        // jumps to Home, second click works."
+        setNavFocus('sidebar');
+        placesRef.current?.focus();
       } else {
         // Auto-focus the filter field like the Sidebar search, so typing filters
         // immediately; ArrowDown / Tab hands focus to the file list for nav.
@@ -550,23 +612,13 @@ export const WorkspaceFileDialog: React.FC = () => {
     return out;
   })();
 
-  const userPlaces = [
-    { label: 'Home', path: homeDir, icon: <Home size={13} /> },
-    { label: 'Desktop', path: joinPath(homeDir, 'Desktop'), icon: <Monitor size={13} /> },
-    { label: 'Documents', path: joinPath(homeDir, 'Documents'), icon: <FileText size={13} /> },
-    { label: 'Downloads', path: joinPath(homeDir, 'Downloads'), icon: <Download size={13} /> },
-    { label: 'Music', path: joinPath(homeDir, 'Music'), icon: <Music size={13} /> },
-    { label: 'Pictures', path: joinPath(homeDir, 'Pictures'), icon: <ImageIcon size={13} /> },
-    { label: 'Videos', path: joinPath(homeDir, 'Videos'), icon: <Film size={13} /> },
-  ];
+  const userPlaces = USER_PLACE_DEFS.map((p, i) => ({
+    label: p.label,
+    path: placePath(homeDir, p.sub),
+    icon: USER_PLACE_ICONS[i],
+  }));
 
-  const systemPlaces = [
-    { label: 'Root (/)', path: '/' },
-    { label: '/etc', path: '/etc' },
-    { label: '/usr', path: '/usr' },
-    { label: '/tmp', path: '/tmp' },
-    { label: '/mnt', path: '/mnt' },
-  ];
+  const systemPlaces = SYSTEM_PLACE_DEFS.map((p) => ({ label: p.label, path: p.path }));
 
   // ---- Keyboard navigation model -------------------------------------------
   // One flat list of every sidebar target (Places + System + Partitions) so
@@ -937,7 +989,7 @@ export const WorkspaceFileDialog: React.FC = () => {
             value={filterText}
             placeholder="Filter..."
             spellCheck={false}
-            autoFocus={!isSave}
+            autoFocus={!isSave && !opts.directory}
             onChange={(e) => setFilterText(e.target.value)}
             onKeyDown={(e) => {
               // Hand focus from the filter field into the file list on ArrowDown,
@@ -973,7 +1025,8 @@ export const WorkspaceFileDialog: React.FC = () => {
                     tabIndex={-1}
                     data-kb={kb ? '1' : undefined}
                     className={`ws-fd-place-btn ${currentDir === p.path ? 'active' : ''} ${kb ? 'kb-focus' : ''}`}
-                    onClick={() => {
+                    onPointerDown={(e) => {
+                      if (e.button !== 0) return;
                       setNavFocus('sidebar');
                       setSidebarIdx(i);
                       setSelectedEntry(null);
@@ -1000,7 +1053,8 @@ export const WorkspaceFileDialog: React.FC = () => {
                     tabIndex={-1}
                     data-kb={kb ? '1' : undefined}
                     className={`ws-fd-place-btn ${currentDir === p.path ? 'active' : ''} ${kb ? 'kb-focus' : ''}`}
-                    onClick={() => {
+                    onPointerDown={(e) => {
+                      if (e.button !== 0) return;
                       setNavFocus('sidebar');
                       setSidebarIdx(gi);
                       setSelectedEntry(null);
@@ -1031,7 +1085,8 @@ export const WorkspaceFileDialog: React.FC = () => {
                       data-kb={kb ? '1' : undefined}
                       className={`ws-fd-place-btn ${active ? 'active' : ''} ${kb ? 'kb-focus' : ''}`}
                       title={`${dev.label || dev.name} (${dev.size})${mp ? ` → ${mp}` : ' (click to mount)'}`}
-                      onClick={() => {
+                      onPointerDown={(e) => {
+                        if (e.button !== 0) return;
                         setNavFocus('sidebar');
                         setSidebarIdx(gi);
                         void handlePartitionClick(dev);

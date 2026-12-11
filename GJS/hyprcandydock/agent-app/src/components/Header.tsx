@@ -31,7 +31,7 @@ import {
   Redo2,
 } from 'lucide-react';
 import { useStore, setStore, storeActions, PRESET_MODELS, FilePane } from '../store';
-import { hasActiveAgentConfig } from '../utils/modelLabels';
+import { hasActiveAgentConfig, isAgentProviderActive } from '../utils/modelLabels';
 import { fileStatusClass, fileStatusLetter } from '../utils/gitStatus';
 import { FileIcon } from '../utils/fileIcons';
 import { RenameDialog } from './RenameDialog';
@@ -485,7 +485,15 @@ export const Header: React.FC = () => {
         {/* Agent state chip — launches ModelManager popup */}
         {(() => {
           const hasAgent = hasActiveAgentConfig(store);
-          const agentStateLabel = store.agentRunning ? 'Agent busy' : hasAgent ? 'Agent idle' : 'Select an agent';
+          // Provider chosen but no valid model (e.g. the active Ollama model was
+          // deleted) -> prompt to select a model; nothing configured -> select an agent.
+          const agentStateLabel = store.agentRunning
+            ? 'Agent busy'
+            : hasAgent
+              ? 'Agent idle'
+              : isAgentProviderActive(store)
+                ? 'Select a model'
+                : 'Select an agent';
           return (
             <button
               type="button"

@@ -61,10 +61,10 @@ const LockedGate: React.FC = () => {
       </div>
 
       <p style={{ fontSize: '12.5px', lineHeight: 1.55, color: 'var(--text-muted)', maxWidth: '320px', margin: 0 }}>
-        Your 2-week free trial has ended. Agentic chat — local Ollama or
-        OpenRouter BYOK — needs a HyprCandy Workspace membership ($2/mo,
-        UI-only; you never pay extra on tokens). Free inline completions still
-        work on the Completions tab.
+        Your 2-week free trial has ended. Cloud (OpenRouter) agentic chat needs a
+        HyprCandy Workspace membership ($2/mo, UI-only; you never pay extra on
+        tokens). Local Ollama agents and free inline completions stay unlocked —
+        switch to the <strong>Local (Ollama)</strong> backend in the model manager.
       </p>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', maxWidth: '260px', marginTop: '4px' }}>
@@ -302,8 +302,11 @@ export const ChatPanel: React.FC = () => {
 
       </div>
 
-      {/* Locked (trial expired & no validated Agents license) */}
-      {!hasAgentsAccess(store) ? (
+      {/* Locked: trial expired & no validated Agents license AND the chat is
+          pointed at a cloud/OpenRouter backend. Local Ollama agents run straight
+          from the machine, so they are intentionally NOT gated — the Gumroad
+          membership applies only to the Agents tab's Cloud (OpenRouter) backend. */}
+      {!hasAgentsAccess(store) && store.activeBackendCategory !== 'local' && store.byokProvider !== 'ollama' ? (
         <LockedGate />
       ) : (
         <>

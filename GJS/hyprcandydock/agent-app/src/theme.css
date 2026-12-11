@@ -1666,6 +1666,17 @@ textarea {
   align-items: center;
   justify-content: flex-start;
   flex-shrink: 0;
+  /* Positioning context for the sessions (Quest) dropdown so it can be sized to
+     the panel width instead of a fixed 240px that overflows a narrow panel and
+     gets clipped by .chat-panel-inner { overflow: hidden }. */
+  position: relative;
+}
+
+/* The dropdown is a DOM child of .relative-wrap (kept for click-outside ref),
+   but we want it anchored to the header box, not the button — neutralise the
+   generic .relative-wrap positioning within the chat header only. */
+.chat-panel-header .relative-wrap {
+  position: static;
 }
 
 .chat-header-actions {
@@ -1752,8 +1763,12 @@ textarea {
 .chat-sessions-dropdown-popup {
   position: absolute;
   top: calc(100% + 4px);
-  left: 0;
-  min-width: 240px;
+  left: 8px;
+  /* Fluid width that always respects the panel's right edge: fill the header
+     (minus 8px insets) but never exceed 320px on wide panels. Replaces the old
+     `min-width: 240px` which forced overflow/clipping when the panel was narrow. */
+  width: min(calc(100% - 16px), 320px);
+  min-width: 0;
   max-height: min(320px, 70vh);
   background: var(--matugen-on-secondary, #1d343c);
   border: 1px solid var(--border-glass);

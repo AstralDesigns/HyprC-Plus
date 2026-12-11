@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Download, Trash2, Search, RefreshCw, Check,
   HardDrive, Cpu, AlertCircle, Server, Power, Sparkles,
@@ -140,6 +141,60 @@ const OLLAMA_LIBRARY_MODELS: LibraryModel[] = [
   },
 ];
 
+// ── Background pull tracking ─────────────────────────────────────────────────
+// Ollama weight pulls run as independent runtime tasks (task_id). The progress
+// lives in the global store (store.ollamaPulls) and this module-level poller
+// drives it, so a pull keeps advancing even after the ModelManager unmounts and
+// the popup is hidden. Re-opening the view re-reads the same store slice, so it
+// shows the live percentage (or, once done + refetched, the installed state).
+// Keyed by model tag so a given tag never has two concurrent pollers.
+const activePullTimers = new Map<string, ReturnType<typeof setInterval>>();
+
+function clearPullEntry(target: string, taskId: string) {
+  setStore(prev => {
+    const cur = prev.ollamaPulls[target];
+    if (!cur || (taskId && cur.taskId !== taskId)) return prev;
+    const next = { ...prev.ollamaPulls };
+    delete next[target];
+    return { ollamaPulls: next };
+  });
+}
+
+function startPullPolling(target: string, taskId: string) {
+  if (activePullTimers.has(target)) return;
+  const timer = setInterval(async () => {
+    try {
+      const r = await bridge.getOllamaPullStatus(taskId);
+      setStore(prev => {
+        const cur = prev.ollamaPulls[target];
+        if (!cur || cur.taskId !== taskId) return prev;
+        const percent = r?.percent ?? cur.percent;
+        const status = r?.status ?? cur.status;
+        const done = !!r?.done;
+        if (cur.percent === percent && cur.status === status && cur.error === r?.error && cur.done === done) return prev;
+        return { ollamaPulls: { ...prev.ollamaPulls, [target]: { taskId, percent, status, error: r?.error, done } } };
+      });
+      if (r?.done) {
+        clearInterval(timer);
+        activePullTimers.delete(target);
+        // Leave the completed entry briefly so the card can flip to installed,
+        // then drop it (fetchModels refreshes the downloaded list on the watcher).
+        setTimeout(() => clearPullEntry(target, taskId), 2500);
+      }
+    } catch (err: any) {
+      clearInterval(timer);
+      activePullTimers.delete(target);
+      setStore(prev => {
+        const cur = prev.ollamaPulls[target];
+        if (!cur || cur.taskId !== taskId) return prev;
+        return { ollamaPulls: { ...prev.ollamaPulls, [target]: { ...cur, done: true, status: 'Failed', error: err?.message || 'Error checking pull' } } };
+      });
+      setTimeout(() => clearPullEntry(target, taskId), 4000);
+    }
+  }, 1000);
+  activePullTimers.set(target, timer);
+}
+
 export const OllamaModelView: React.FC<{ mode: 'completions' | 'agents' }> = ({ mode }) => {
   const [store] = useStore();
   const status = store.ollamaStatus;
@@ -151,8 +206,8 @@ export const OllamaModelView: React.FC<{ mode: 'completions' | 'agents' }> = ({ 
   const [loadingModels, setLoadingModels] = useState(false);
   const [search, setSearch] = useState('');
   const [customPullInput, setCustomPullInput] = useState('');
-  const [pullingTags, setPullingTags] = useState<Record<string, { percent: number; status: string; error?: string }>>({});
   const [deletingModel, setDeletingModel] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [libraryModels, setLibraryModels] = useState<LibraryModel[]>(OLLAMA_LIBRARY_MODELS);
   const [loadingLibrary, setLoadingLibrary] = useState(false);
 
@@ -220,6 +275,18 @@ export const OllamaModelView: React.FC<{ mode: 'completions' | 'agents' }> = ({ 
     return () => clearTimeout(timer);
   }, [search, fetchLibrary]);
 
+  // When a background pull finishes while this view is mounted, refresh the
+  // downloaded list so the card flips from "pulling" to "installed" without the
+  // user having to reopen the popup. (If it finished while hidden, the mount
+  // fetchModels above already covers it on the next open.)
+  const donePullSignature = useMemo(
+    () => Object.entries(store.ollamaPulls).filter(([, v]) => v.done).map(([k]) => k).sort().join('|'),
+    [store.ollamaPulls],
+  );
+  useEffect(() => {
+    if (donePullSignature) fetchModels();
+  }, [donePullSignature, fetchModels]);
+
   // ollama-service.sh writes exactly one status word to stdout and puts every explanation on
   // stderr, which the runtime hands back as "error". That text is the difference between a port
   // clash saying "sudo systemctl stop ollama" and saying nothing at all, so it is kept short
@@ -282,71 +349,64 @@ export const OllamaModelView: React.FC<{ mode: 'completions' | 'agents' }> = ({ 
   const handlePull = async (modelTag: string) => {
     const target = modelTag.trim();
     if (!target) return;
+    // Already in flight for this tag — don't spawn a second task/poller.
+    if (store.ollamaPulls[target] && !store.ollamaPulls[target].done) return;
 
-    setPullingTags(p => ({
-      ...p,
-      [target]: { percent: 0, status: 'Starting pull…' },
+    setStore(prev => ({
+      ollamaPulls: { ...prev.ollamaPulls, [target]: { taskId: '', percent: 0, status: 'Starting pull…', done: false } },
     }));
 
     try {
       const res = await bridge.pullOllamaModel(target);
       if (!res?.task_id) throw new Error('No task ID returned for download');
-
       const taskId = res.task_id;
-      const poll = setInterval(async () => {
-        try {
-          const pollRes = await bridge.getOllamaPullStatus(taskId);
-          setPullingTags(p => ({
-            ...p,
-            [target]: {
-              percent: pollRes.percent || 0,
-              status: pollRes.status || 'Downloading…',
-              error: pollRes.error,
-            },
-          }));
-
-          if (pollRes.done) {
-            clearInterval(poll);
-            if (!pollRes.error) {
-              setCustomPullInput('');
-              fetchModels();
-              setTimeout(() => {
-                setPullingTags(p => {
-                  const next = { ...p };
-                  delete next[target];
-                  return next;
-                });
-              }, 2000);
-            }
-          }
-        } catch (err: any) {
-          clearInterval(poll);
-          setPullingTags(p => ({
-            ...p,
-            [target]: { percent: 0, status: 'Failed', error: err?.message || 'Error checking pull' },
-          }));
-        }
-      }, 1000);
-    } catch (e: any) {
-      setPullingTags(p => ({
-        ...p,
-        [target]: { percent: 0, status: 'Failed', error: e?.message || 'Failed to start pull' },
+      setStore(prev => ({
+        ollamaPulls: { ...prev.ollamaPulls, [target]: { taskId, percent: 0, status: 'Downloading…', done: false } },
       }));
+      // Polling is driven module-level so it survives this component unmounting
+      // (ModelManager hidden) and keeps advancing in the background.
+      startPullPolling(target, taskId);
+      setCustomPullInput('');
+    } catch (e: any) {
+      setStore(prev => ({
+        ollamaPulls: { ...prev.ollamaPulls, [target]: { taskId: '', percent: 0, status: 'Failed', error: e?.message || 'Failed to start pull', done: true } },
+      }));
+      setTimeout(() => clearPullEntry(target, ''), 4000);
     }
   };
 
-  const handleDelete = async (modelName: string) => {
-    if (!window.confirm(`Remove local model weights for "${modelName}"?`)) return;
+  const handleDelete = (modelName: string) => {
+    // Open the themed in-app confirmation instead of window.confirm (QtWebEngine
+    // can't reliably show native dialogs).
+    setConfirmDelete(modelName);
+  };
+
+  const performDelete = async (modelName: string) => {
+    setConfirmDelete(null);
     setDeletingModel(modelName);
     try {
       const res = await bridge.deleteOllamaModel(modelName);
       if (res?.status === 'ok') {
+        // If the deleted weights were the active selection, drop them from the
+        // store so the Composer model chip and the Header agent-state indicator
+        // fall back to the "no model selected" prompt instead of naming a model
+        // that no longer exists. Compare normalised tags (case + :latest).
+        const norm = (s?: string) => (s || '').replace(/:latest$/, '').trim().toLowerCase();
+        const del = norm(modelName);
+        const patch: Record<string, unknown> = {};
+        if (del) {
+          if (norm(store.byokModel) === del) patch.byokModel = '';
+          if (norm(store.ollamaModel) === del) patch.ollamaModel = '';
+          if (norm(store.completionsModel) === del) patch.completionsModel = '';
+          if (norm(store.ollamaCompletionsModel) === del) patch.ollamaCompletionsModel = '';
+        }
+        if (Object.keys(patch).length > 0) setStore(patch);
         fetchModels();
       } else {
-        alert(`Failed to delete model: ${res?.error || 'Unknown error'}`);
+        setServiceError(`Failed to delete model: ${res?.error || 'Unknown error'}`);
       }
     } catch (e: any) {
-      alert(`Error deleting model: ${e?.message || String(e)}`);
+      setServiceError(`Error deleting model: ${e?.message || String(e)}`);
     } finally {
       setDeletingModel(null);
     }
@@ -414,24 +474,24 @@ export const OllamaModelView: React.FC<{ mode: 'completions' | 'agents' }> = ({ 
     }> = [];
 
     // Add actively pulling tags
-    for (const [tag, pullInfo] of Object.entries(pullingTags)) {
+    for (const [tag, pullInfo] of Object.entries(store.ollamaPulls)) {
       list.push({ type: 'pulling', tag, pullInfo });
     }
 
     // Add downloaded models
     for (const m of downloadedModels) {
-      if (!pullingTags[m.name]) {
+      if (!store.ollamaPulls[m.name]) {
         list.push({ type: 'downloaded', tag: m.name, item: m });
       }
     }
 
     if (!q) return list;
     return list.filter(m => m.tag.toLowerCase().includes(q) || m.item?.details?.family?.toLowerCase().includes(q));
-  }, [downloadedModels, pullingTags, q]);
+  }, [downloadedModels, store.ollamaPulls, q]);
 
   // Catalog Section: Library models that are not yet downloaded or pulling
   const catalogModels = useMemo(() => {
-    const list = libraryModels.filter(m => !downloadedTagMap.has(m.id) && !pullingTags[m.id]);
+    const list = libraryModels.filter(m => !downloadedTagMap.has(m.id) && !store.ollamaPulls[m.id]);
     if (!q) return list;
     return list.filter(m =>
       m.id.toLowerCase().includes(q) ||
@@ -441,9 +501,10 @@ export const OllamaModelView: React.FC<{ mode: 'completions' | 'agents' }> = ({ 
       m.category.toLowerCase().includes(q) ||
       (m.tags && m.tags.some(t => t.toLowerCase().includes(q)))
     );
-  }, [libraryModels, downloadedTagMap, pullingTags, q]);
+  }, [libraryModels, downloadedTagMap, store.ollamaPulls, q]);
 
   return (
+    <>
     <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
       {/* ── 1. Ollama Daemon Status & Interactive Service Switch ─────────── */}
       <div style={{
@@ -874,5 +935,29 @@ export const OllamaModelView: React.FC<{ mode: 'completions' | 'agents' }> = ({ 
         </div>
       </div>
     </div>
+      {confirmDelete && createPortal(
+        <div className="agent-dialog-overlay" onPointerDown={() => setConfirmDelete(null)}>
+          <div className="agent-dialog" onPointerDown={(e) => e.stopPropagation()}>
+            <div className="agent-dialog-title">Remove model weights?</div>
+            <div className="agent-dialog-body">
+              <span className="agent-dialog-name">{confirmDelete}</span>
+              <span className="agent-dialog-hint">This deletes the downloaded weights for this model from disk. You can pull it again later.</span>
+            </div>
+            <div className="agent-dialog-actions">
+              <button type="button" className="agent-dialog-btn" onClick={() => setConfirmDelete(null)}>Cancel</button>
+              <button
+                type="button"
+                className="agent-dialog-btn danger"
+                disabled={deletingModel === confirmDelete}
+                onClick={() => void performDelete(confirmDelete)}
+              >
+                {deletingModel === confirmDelete ? 'Removing…' : 'Remove'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
   );
 };
