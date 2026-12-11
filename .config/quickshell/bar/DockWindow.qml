@@ -61,6 +61,14 @@ PanelWindow {
         : isBottom ? dock.scrH - dock._currH - Config.dockMargin
         : Math.round((dock.scrH - dock._currH) / 2)
 
+    // Perpendicular outer edges of the island, taken from the settled mapped
+    // size (dock.width/height) so left and right are symmetric. isLeft hangs
+    // overlays off `originX + dock.width`; isRight must use the matching
+    // `scrW - dock.width - dockMargin` (its left edge). originX keys off
+    // contentThickness, which can under-read the mapped width and would push
+    // right-side tooltips/menus back over the dock.
+    readonly property real dockOuterLeft: dock.scrW - dock.width - Config.dockMargin
+
     anchors {
         top:    isTop    || isLeft || isRight
         bottom: isBottom
@@ -1089,7 +1097,9 @@ PanelWindow {
         WlrLayershell.namespace: "hyprcandy-dock-menu"
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-        exclusionMode: ExclusionMode.Ignore
+        // See tipWin: vertical overlays must share the dock's work-area space or
+        // the menu sits one bar-height too high; horizontal keeps Ignore.
+        exclusionMode: dock.isHorizontal ? ExclusionMode.Ignore : ExclusionMode.Normal
         exclusiveZone: 0
 
         // Anchor-point in screen coords (dock is compact + centred, so its
@@ -1109,8 +1119,15 @@ PanelWindow {
         // sizing margins off them leaves stale values and floats the menu far
         // from the dock, so use the card's implicit size (evaluated now).
         margins {
-            left: Math.round(dock.isLeft ? dock.originX + dock.width + 6
-                : dock.isRight ? Math.max(4, menuWin.absX - menuCard.implicitWidth - 6)
+            // Perpendicular offset hangs the menu just past the dock's OUTER edge.
+            // isRight keys off dockOuterLeft (mapped dock.width) — NOT originX
+            // (contentThickness, which can under-read the width) and NOT absX
+            // (button-centre ≈ dock middle), both of which pulled the card back
+            // over the dock. Gaps are tuned per side: isLeft sits ~flush (-2),
+            // isRight clears the dock by ~11px (18, since dockOuterLeft still
+            // lands a few px inside the visible panel edge).
+            left: Math.round(dock.isLeft ? dock.originX + dock.width - 2
+                : dock.isRight ? Math.max(4, dock.dockOuterLeft - menuCard.implicitWidth - 16)
                 : Math.max(4, Math.min(menuWin.absX - menuCard.implicitWidth / 2,
                                        dock.scrW - menuCard.implicitWidth - 4)))
             top: Math.round(dock.isTop ? dock.originY + dock.height + 6
@@ -1390,7 +1407,9 @@ PanelWindow {
         WlrLayershell.namespace: "hyprcandy-dock-menu"
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-        exclusionMode: ExclusionMode.Ignore
+        // Hangs off menuWin's work-area position, so it must share the same
+        // space or it inherits the same vertical offset (vertical docks only).
+        exclusionMode: dock.isHorizontal ? ExclusionMode.Ignore : ExclusionMode.Normal
         exclusiveZone: 0
     
         implicitWidth: sideCard.implicitWidth
@@ -1535,15 +1554,28 @@ PanelWindow {
         WlrLayershell.namespace: "hyprcandy-dock-tip"
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-        exclusionMode: ExclusionMode.Ignore
+        // The dock reserves space (ExclusionMode.Auto) so Hyprland places it
+        // inside the work area — pushed below the top bar's reserved strip. A
+        // fully Ignore overlay is positioned from the MONITOR origin instead, so
+        // for the vertical (left/right) dock it lands one bar-height too high
+        // relative to the icons. Normal + exclusiveZone 0 keeps it in the same
+        // work-area coordinate space as the dock (so originY lines up) without
+        // reserving any space. Horizontal docks keep Ignore (their length axis is
+        // X, which the top strut never offsets, so they were already aligned).
+        exclusionMode: dock.isHorizontal ? ExclusionMode.Ignore : ExclusionMode.Normal
         exclusiveZone: 0
     
         implicitWidth: tipCard.implicitWidth
         implicitHeight: tipCard.implicitHeight
+        // Vertical overlays are Normal so they share the dock's work area (fixes
+        // the bar-height Y offset); Normal still positions X from the monitor
+        // origin like Ignore, so keep the baseline originX+dock.width perpendicular
+        // offset and the top/left anchors. Horizontal keeps Ignore (length axis X is
+        // never offset by the top strut).
         anchors { top: true; left: true }
         margins {
-            left: Math.round(dock.isLeft  ? dock.originX + dock.width + 8
-                : dock.isRight ? Math.max(4, dock.originX - tipCard.implicitWidth - 8)
+            left: Math.round(dock.isLeft  ? dock.originX + dock.width - 2
+                : dock.isRight ? Math.max(4, dock.dockOuterLeft - tipCard.implicitWidth - 18)
                 : Math.max(4, Math.min(dock._tipSX - tipCard.implicitWidth / 2,
                                        dock.scrW - tipCard.implicitWidth - 4)))
             top: Math.round(dock.isTop    ? dock.originY + dock.height + 8
@@ -1804,9 +1836,13 @@ PanelWindow {
 
         Image {
             id: icon
-            anchors.centerIn: vertical ? undefined : parent
-            anchors.top: vertical ? parent.top : undefined
-            anchors.horizontalCenter: vertical ? parent.horizontalCenter : undefined
+            // Centre the icon in its button slot on BOTH axes. The vertical
+            // (left/right) dock previously top-anchored it, pushing all the
+            // dockPadding slack to the bottom edge — which made the gap to the
+            // start badge read smaller and the gap to the trash badge larger
+            // than the even spacing between app icons. Centring gives the same
+            // symmetric padding the horizontal dock already had.
+            anchors.centerIn: parent
             width: btn.iconSize
             height: btn.iconSize
             fillMode: Image.PreserveAspectFit
