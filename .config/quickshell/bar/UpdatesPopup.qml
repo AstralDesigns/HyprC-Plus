@@ -567,7 +567,7 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 Text {
-                    text: "Clear Package Cache"
+                    text: "Clear Pacman Cache"
                     color: Theme.cOnSurf
                     font.family:    Config.labelFont
                     font.pixelSize: Config.labelFontSize + 1
@@ -576,9 +576,17 @@ PanelWindow {
                 }
             }
 
+            // ════════════════════════════════════════════════════════════
+            // Section separator
+            // ════════════════════════════════════════════════════════════
+            Rectangle {
+                width: parent.width; height: 1
+                color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.16)
+            }
+
             Text {
                 width: parent.width
-                text: "Free disk space by removing downloaded packages from the pacman cache. Redownload a package if you ever need to downgrade it. (Optional)"
+                text: "Frees disk space. Redownload a package if you ever need to downgrade it. (Optional)"
                 color: Theme.cOnSurfVar
                 font.family:    Config.labelFont
                 font.pixelSize: Config.labelFontSize
