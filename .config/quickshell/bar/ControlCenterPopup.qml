@@ -6682,8 +6682,8 @@ PanelWindow {
                                 spacing: 8
 
                                 SysChip { glyph: "";  label: "Shell"; value: sysInfoRoot.info.SHELL || "—"
-                                    interactive: true
-                                    onClicked: if (!shellSwitchProc.running) shellSwitchProc.running = true
+                                    showChange: true
+                                    onChangeRequested: if (!shellSwitchProc.running) shellSwitchProc.running = true
                                 }
 
                                 // Display chips — one per monitor (name + resolution@hz)
@@ -11754,8 +11754,11 @@ PanelWindow {
         property string glyph: ""
         property string label: ""
         property string value: ""
-        signal clicked()
-        property bool interactive: false
+        // Chips are passive facts — no whole-chip hover/click. The only
+        // interactive affordance is the optional inline "change" toggle
+        // (currently just the Shell chip), which emits changeRequested().
+        property bool showChange: false
+        signal changeRequested()
 
         implicitWidth: _chipRow.implicitWidth + 24
         implicitHeight: 34
@@ -11787,14 +11790,34 @@ PanelWindow {
                 font.pixelSize: 11
                 color: Theme.cOnSurf
             }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            enabled: _chip.interactive
-            hoverEnabled: _chip.interactive
-            cursorShape: Qt.PointingHandCursor
-            onClicked: _chip.clicked()
+            // Inline "change" toggle — sits right after the value. cSurfaceTint
+            // bg / cOnSecondary text at rest, swapping to cOnSecondary bg /
+            // cSurfaceTint text on hover. Clicking runs the shell-switch script.
+            Rectangle {
+                visible: _chip.showChange
+                Layout.preferredWidth: _changeLbl.implicitWidth + 18
+                Layout.preferredHeight: 22
+                radius: 99
+                color: _changeMa.containsMouse ? Theme.cOnSecondary : Theme.cSurfaceTint
+                Behavior on color { ColorAnimation { duration: 120 } }
+                Text {
+                    id: _changeLbl
+                    anchors.centerIn: parent
+                    text: "change"
+                    font.family: Config.labelFont
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                    color: _changeMa.containsMouse ? Theme.cSurfaceTint : Theme.cOnSecondary
+                    Behavior on color { ColorAnimation { duration: 120 } }
+                }
+                MouseArea {
+                    id: _changeMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: _chip.changeRequested()
+                }
+            }
         }
     }
 

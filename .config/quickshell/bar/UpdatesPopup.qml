@@ -714,14 +714,14 @@ PanelWindow {
             "mkdir -p \"" + Quickshell.env("HOME") + "/.config/hyprcandy\" && " +
             "touch \"" + Quickshell.env("HOME") + "/.config/hyprcandy/.hc-update-sentinel\" \"" +
                          Quickshell.env("HOME") + "/.config/hyprcandy/.hc-agent-build-pending\" && " +
-            "echo ':: Syncing to latest updates…' && " +
+            "echo ':: Fetching latest updates…' && " +
             "( [ -d ~/.HCUpdates/.git ] || git clone --quiet https://github.com/AstralDesigns/HyprC-Plus.git ~/.HCUpdates ) >/dev/null 2>&1 && " +
             "git -C ~/.HCUpdates pull >/dev/null 2>&1 ; " +
             "rm -rf ~/.hyprcandy/candyinstall && " +
             "git clone --quiet --depth 1 https://github.com/AstralDesigns/candyinstall.git ~/.hyprcandy/candyinstall >/dev/null 2>&1 && " +
             "cd ~/.hyprcandy/candyinstall && " +
             "chmod +x Candy_Update.sh && " +
-            "echo ':: Running Candy_Update.sh (elevated)…' && " +
+            "echo ':: Starting sync…' && " +
             "pkexec bash ~/.hyprcandy/candyinstall/Candy_Update.sh"
         ]
         running: false
