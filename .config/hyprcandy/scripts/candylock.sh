@@ -35,6 +35,12 @@ candylock_notif_acquire
 
 cleanup() {
     rm -f /tmp/qs-candylock-trans.lock 2>/dev/null || true
+    # Clear logind's LockedHint on exit. before_sleep_cmd (`loginctl lock-session`)
+    # sets it on every suspend, but unlocking candylock only releases the
+    # compositor's ext-session-lock — not the logind hint. A stale hint keeps
+    # hypridle believing the session is still locked after resume, so it never
+    # re-arms its idle timers cleanly; releasing it here keeps lock state correct.
+    loginctl unlock-session >/dev/null 2>&1 || true
     candylock_notif_release
 }
 trap cleanup EXIT INT TERM
