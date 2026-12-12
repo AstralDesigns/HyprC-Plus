@@ -9634,8 +9634,12 @@ PanelWindow {
                     _wpDoScan()
                 }
             } else {
-                _wpSidebarPath = Quickshell.env("HOME") + "/Pictures"
-                _wpCurrentDir  = ""
+                // First-time desktop: no folder chosen yet -> seed the picker with the
+                // default Wallhaven folder so the gallery is populated out of the box
+                // (the scan persists it as wallpaperDir, until the user picks another).
+                _wpSidebarPath = _parentOf(_wpDefaultDir)
+                _wpCurrentDir  = _wpDefaultDir
+                _wpDoScan()
             }
             if (_wpSidebarOpen) _wpScanSidebarDirs(_wpSidebarPath)
         }
@@ -9646,9 +9650,10 @@ PanelWindow {
         // kick the thumbnail pipeline so tiles are ready before the user opens
         // the gallery (mirrors open()'s dir resolution without making it visible).
         Component.onCompleted: {
-            if (LicenseState.activated && wpSettings.wallpaperDir) {
-                _wpSidebarPath = _parentOf(wpSettings.wallpaperDir)
-                _wpCurrentDir  = wpSettings.wallpaperDir
+            if (LicenseState.activated) {
+                const dir = wpSettings.wallpaperDir || _wpDefaultDir
+                _wpSidebarPath = _parentOf(dir)
+                _wpCurrentDir  = dir
                 _wpDoScan()
             }
         }
@@ -9705,6 +9710,9 @@ PanelWindow {
         property string _wpSidebarPath: Quickshell.env("HOME") + "/Pictures"
         property var    _wpSidebarDirs: []
         property string _wpCurrentDir:  ""
+        // First-time default wallpaper / user-icon source folder. Used until the user
+        // picks a specific image dir (after which wpSettings.wallpaperDir takes over).
+        readonly property string _wpDefaultDir: Quickshell.env("HOME") + "/Pictures/Wallhaven"
         property string _wpSearchText:  ""
         // Thumb pipeline
         signal thumbReady(string origPath, string thumbSrc)

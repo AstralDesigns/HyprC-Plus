@@ -246,6 +246,22 @@ Item {
 
             property bool favCollapsed: true
             property bool selectMode: false
+            // Left tab-rail AUTO-collapse: the vertical tab pill folds into a 3px
+            // hotspot strip (tabPill width -> 0) at rest and expands while the pointer
+            // is over the pill or its ON/OFF toggles, folding back a beat after the
+            // pointer leaves. No manual toggle. While folded the apps grid reclaims the
+            // pill's 52px reservation (see card.cols) and fills the freed width.
+            property bool tabRailCollapsed: true
+            Timer {
+                id: tabRailCollapseTimer
+                interval: 260
+                onTriggered: win.tabRailCollapsed = true
+            }
+            function _railEnter() {
+                tabRailCollapseTimer.stop()
+                win.tabRailCollapsed = false
+            }
+            function _railExit() { tabRailCollapseTimer.restart() }
             property var selectedIds: []
             // "Add to:" popup state (selection mode) — adds the selected apps to
             // an existing group / Favorites instead of creating a new group.
@@ -351,13 +367,190 @@ Item {
                 httpCacheMaximumSize: 128 * 1024 * 1024
             }
             property WebEngineProfile webProfile: null
-            // The prototype is creation-time config only and exposes no
-            // signals; hook downloads on the LIVE instance instead. Accept
-            // with Qt's default destination (XDG Downloads + suggested name);
-            // without a handler QML drops the request and Save link no-ops.
+            // ── Downloads · web-notifications · history · permissions ───────
+            // The prototype is creation-time config only and exposes no signals;
+            // hook them on the LIVE instance instead.
+            //  * Downloads: accepted to Qt's default destination (XDG Downloads +
+            //    suggested name) and tracked for the header indicator + dropdown.
+            //  * Site notifications (Notification API): presentNotification routes
+            //    straight into the bar's NotificationsState toasts + history panel
+            //    (the Notifications permission is auto-granted, so no popup).
+            //  * History: visited URLs recorded per navigation for the history
+            //    dropdown (QtWebEngine exposes no QML history model).
+            //  * Permissions: media / geolocation / clipboard surface a themed
+            //    accept/reject card; benign ones auto-resolve.
+            property var  webDownloads: []          // download records (active + finished)
+            property var  _dlActive: []             // live QQuickWebEngineDownloadRequest refs
+            property int  webActiveDownloads: 0
+            property bool webShowDownloads: false
+            property string webDownloadQuery: ""
+            property var  webHistory: []            // { url, title, at } newest-first
+            property bool webShowHistory: false
+            property string webHistoryQuery: ""
+            property var  _pendingPerms: []         // { permission, label, origin }
+
+            function _fmtBytes(b) {
+                if (!b || b <= 0) return ""
+                if (b < 1024) return b + " B"
+                if (b < 1048576) return (b / 1024).toFixed(0) + " KB"
+                if (b < 1073741824) return (b / 1048576).toFixed(1) + " MB"
+                return (b / 1073741824).toFixed(2) + " GB"
+            }
+            function _dlCounts() {
+                let a = 0
+                for (let i = 0; i < win.webDownloads.length; i++)
+                    if (win.webDownloads[i].state === "active") a++
+                win.webActiveDownloads = a
+            }
+            function _dlAdd(download) {
+                const rec = {
+                    id: download.id,
+                    name: download.downloadFileName || download.suggestedFileName || "download",
+                    dir: download.downloadDirectory || "",
+                    url: download.url ? download.url.toString() : "",
+                    total: download.totalBytes, recv: download.receivedBytes,
+                    state: "active", at: Date.now()
+                }
+                win.webDownloads = [rec].concat(win.webDownloads)
+                win._dlActive = win._dlActive.concat([download])
+                win._dlCounts()
+            }
+            function _dlSync(download) {
+                const arr = win.webDownloads.slice()
+                for (let i = 0; i < arr.length; i++) {
+                    if (arr[i].id !== download.id) continue
+                    arr[i].recv = download.receivedBytes
+                    arr[i].total = download.totalBytes
+                    if (download.downloadFileName) arr[i].name = download.downloadFileName
+                    if (download.downloadDirectory) arr[i].dir = download.downloadDirectory
+                    // DownloadState: 0 Requested,1 InProgress,2 Completed,3 Cancelled,4 Interrupted
+                    const st = download.state
+                    if (st === 2) arr[i].state = "done"
+                    else if (st === 3) arr[i].state = "cancelled"
+                    else if (st === 4) arr[i].state = "interrupted"
+                }
+                win.webDownloads = arr
+                win._dlCounts()
+            }
+            // Poll in-flight downloads (no per-download Connections objects). Stops
+            // itself once none remain active (running bound to the count).
+            Timer {
+                id: dlPollTimer
+                interval: 400
+                repeat: true
+                running: win.webActiveDownloads > 0
+                onTriggered: {
+                    const act = []
+                    for (let i = 0; i < win._dlActive.length; i++) {
+                        const d = win._dlActive[i]
+                        if (!d) continue
+                        win._dlSync(d)
+                        if (d.state === 0 || d.state === 1) act.push(d)
+                    }
+                    win._dlActive = act
+                }
+            }
+            function clearFinishedDownloads() {
+                win.webDownloads = win.webDownloads.filter(function (r) { return r.state === "active" })
+                win._dlCounts()
+            }
+            function removeDownload(id) {
+                win.webDownloads = win.webDownloads.filter(function (r) { return r.id !== id })
+                win._dlCounts()
+            }
+            // Reveal a finished download's folder in the default file manager.
+            Process {
+                id: revealProc
+                property string _path: ""
+                command: ["xdg-open", revealProc._path]
+            }
+            function revealDownload(rec) {
+                if (!rec) return
+                const dir = rec.dir || (Quickshell.env("HOME") + "/Downloads")
+                revealProc._path = dir
+                if (!revealProc.running) revealProc.running = true
+            }
+
+            // ── History ───────────────────────────────────────────────────
+            function _histAdd(url, title) {
+                if (!url) return
+                const u = String(url)
+                if (u === "about:blank") return
+                const h = win.webHistory
+                if (h.length && h[0].url === u) {
+                    const hh = h.slice()
+                    hh[0] = { url: u, title: title || hh[0].title || u, at: Date.now() }
+                    win.webHistory = hh
+                    return
+                }
+                let hh2 = [{ url: u, title: title || u, at: Date.now() }].concat(h)
+                if (hh2.length > 200) hh2 = hh2.slice(0, 200)
+                win.webHistory = hh2
+            }
+            function clearWebHistory() { win.webHistory = [] }
+            function removeWebHistory(u) { win.webHistory = win.webHistory.filter(function (r) { return r.url !== u }) }
+
+            // ── Permission handling ───────────────────────────────────────
+            // permissionType enum order (Qt 6.9): 0 Unsupported, 1 MediaAudioCapture,
+            // 2 MediaVideoCapture, 3 MediaAudioVideoCapture, 4 DesktopVideoCapture,
+            // 5 DesktopAudioVideoCapture, 6 MouseLock, 7 Notifications, 8 Geolocation,
+            // 9 ClipboardReadWrite, 10 LocalFontsAccess.
+            // Auto: notifications (routed to our toasts), pointer-lock + local fonts
+            // (in-page, benign). Deny unsupported. Prompt the rest.
+            function _permLabel(t) {
+                switch (t) {
+                case 1: return "your microphone"
+                case 2: return "your camera"
+                case 3: return "your camera and microphone"
+                case 4: return "your screen"
+                case 5: return "your screen and audio"
+                case 6: return "mouse lock"
+                case 7: return "notifications"
+                case 8: return "your location"
+                case 9: return "the clipboard"
+                case 10: return "local fonts"
+                default: return "this feature"
+                }
+            }
+            function _handlePermission(permission) {
+                if (!permission || !permission.isValid) return
+                const t = permission.permissionType
+                if (t === 7 || t === 6 || t === 10) { permission.grant(); return }
+                if (t === 0) { permission.deny(); return }
+                const o = permission.origin
+                const origin = o ? (o.host || o.toString()) : ""
+                win._pendingPerms = win._pendingPerms.concat([
+                    { permission: permission, label: win._permLabel(t), origin: origin }
+                ])
+            }
+            function _resolvePerm(index, allow) {
+                const q = win._pendingPerms
+                if (index < 0 || index >= q.length) return
+                const p = q[index].permission
+                try { if (allow) p.grant(); else p.deny() } catch (_) {}
+                win._pendingPerms = q.filter(function (_, i) { return i !== index })
+            }
+
             Connections {
                 target: win.webProfile
-                function onDownloadRequested(download) { download.accept() }
+                function onDownloadRequested(download) {
+                    download.accept()
+                    win._dlAdd(download)
+                }
+                function onDownloadFinished(download) { win._dlSync(download) }
+                function onPresentNotification(notification) {
+                    const o = notification.origin
+                    const host = o ? (o.host || o.toString()) : ""
+                    NotificationsState.addNotification({
+                        appName: host || "Web",
+                        summary: notification.title || host || "Website notification",
+                        body: notification.message || "",
+                        icon: "web",
+                        category: "web",
+                        urgency: 1,
+                        _sourceUrl: o ? o.toString() : ""
+                    })
+                }
             }
 
             // Build the single shared WebEngine profile on FIRST use, never
@@ -536,15 +729,27 @@ Item {
             // and shared by the tab, the JSON search path and the web preview.
             property bool _everVisible: false
 
-            // ── Collapsible web header (tab strip + nav toolbar) ─────────
-            // The two chrome rows collapse to a thin rounded hotspot so sites get
-            // maximum render space; hovering the hotspot (or double-clicking it)
-            // expands them, and the chevron-up glyph folds them back explicitly.
-            // (No auto-collapse: the native view swallows pointer-exit events.)
+            // ── Auto-collapsing web header (tab strip + nav toolbar) ─────
+            // The two chrome rows fold to a thin rounded hotspot so sites get maximum
+            // render space. Hovering the hotspot or the rows expands them; the header
+            // AUTO-collapses a beat after the pointer leaves (into the page). It stays
+            // open while the URL field has focus or a header dropdown is up. No manual
+            // collapse/pin toggle. (HoverHandler on the rows reports pointer-exit
+            // reliably, unlike the old under-view MouseArea that raced the native grab.)
             property bool webHeaderHover: false
-            property bool webHeaderPinned: false
+            property bool webHeaderKeepFocus: false   // urlInput focused
+            readonly property bool webHeaderKeepOpen: win.webHeaderKeepFocus
+                                                        || win.webShowBookmarks || win.webShowCredentials
+                                                        || win.webShowDownloads || win.webShowHistory
             readonly property bool webHeaderShown: win.tab === "websearch" && win.webEnabled
-                                                     && (win.webHeaderHover || win.webHeaderPinned)
+                                                     && (win.webHeaderHover || win.webHeaderKeepOpen)
+            Timer {
+                id: webHeaderCollapseTimer
+                interval: 320
+                onTriggered: win.webHeaderHover = false
+            }
+            function _webHeaderEnter() { webHeaderCollapseTimer.stop(); win.webHeaderHover = true }
+            function _webHeaderExit() { webHeaderCollapseTimer.restart() }
 
             FileView {
                 id: webStateFile
@@ -1010,6 +1215,7 @@ Item {
             }
             function _onViewUrl(id, url) {
                 const t = win._tabById(id); if (t && url) t.url = url.toString(); win.webRev++
+                if (url) win._histAdd(url.toString(), t ? t.title : "")
             }
             // HTML5 fullscreen (Qt6 API: onFullScreenRequested, not the
             // non-existent featureRequested): when a page (e.g. a YouTube
@@ -2654,7 +2860,16 @@ Item {
             Connections {
                 target: HCCLauncherState
                 function onActiveTabChanged() {
-                    if (win.tab !== HCCLauncherState.activeTab) win.tab = HCCLauncherState.activeTab
+                    if (win.tab === HCCLauncherState.activeTab) return
+                    // An external tab request (keybind / IPC open(tab) / tab-file)
+                    // arriving while the launcher is ALREADY shown must run the same
+                    // switchTab() the tabPill buttons use -- bringing the target tab's
+                    // backend up and re-syncing the shared webview surface. A bare
+                    // `win.tab = ...` left the agent view showing the websearch page
+                    // (syncWebSurface/agentEnsureUp never ran). When still hidden,
+                    // onVisibleChanged owns the boot refresh, so just mirror the tab.
+                    if (win.visible) win.switchTab(HCCLauncherState.activeTab)
+                    else win.tab = HCCLauncherState.activeTab
                 }
             }
             onVisibleChanged: {
@@ -2962,8 +3177,11 @@ Item {
                 opacity: win.visible ? 1.0 : 0.0
                 Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
+                // While the tab-rail auto-collapses the 52px pill reservation is
+                // reclaimed, so the apps grid gains a column and fills the freed width.
                 readonly property int cols: Math.max(2, Math.floor(
-                    (win.cardW - 52 - 24 + 2) / (Config.launcherFixedTileWidth + 2)))
+                    (win.cardW - (win.tabRailCollapsed ? 0 : 52) - 24 + 2)
+                    / (Config.launcherFixedTileWidth + 2)))
 
                 // ── Search row ────────────────────────────────────────────
                 Item {
@@ -3157,9 +3375,11 @@ Item {
                     // Vertical tab pill
                     Rectangle {
                         id: tabPill
-                        width: 52
+                        width: win.tabRailCollapsed ? 0 : 52
                         height: tabCol.implicitHeight + 12
                         radius: 30
+                        clip: true
+                        Behavior on width { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
                         anchors.left: parent.left
                         anchors.leftMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
@@ -3167,9 +3387,10 @@ Item {
                             ? Math.round((searchRow.y + searchRow.height
                                           + Math.round(win.ip / 2) - win.ip) / 2)
                             : 0
-                        color: Qt.rgba(Theme.cInversePrimary.r, Theme.cInversePrimary.g,
-                                       Theme.cInversePrimary.b, 0.75)
-                        border.width: 1
+                        color: win.tabRailCollapsed ? "transparent"
+                               : Qt.rgba(Theme.cInversePrimary.r, Theme.cInversePrimary.g,
+                                         Theme.cInversePrimary.b, 0.75)
+                        border.width: win.tabRailCollapsed ? 0 : 1
                         border.color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g,
                                               Theme.cScrim.b, 0.5)
 
@@ -3212,6 +3433,80 @@ Item {
                         }
                     }
 
+                    // ── 6px transparent left bridge (pill -> listFrame left edge) ──
+                    // A see-through strip spanning the gap between the pill's left edge
+                    // (x=6) and the listFrame's left edge (x=0) so the pill reads as
+                    // anchored to the frame. The shared rail hover zone already spans this
+                    // area, so it needs no handler of its own -- purely structural, shown
+                    // only while the pill is expanded (the collapsed strip owns x=0..6).
+                    Item {
+                        id: tabPillLeftBridge
+                        visible: !win.tabRailCollapsed
+                        anchors.right: tabPill.left
+                        anchors.verticalCenter: tabPill.verticalCenter
+                        width: 6
+                        height: tabPill.height
+                    }
+
+                    // ── Collapsed tab-rail hotspot: a 4px vertical strip ──────
+                    // The folded pill's replacement, set FLUSH against the listFrame's
+                    // LEFT edge (leftMargin 0) so it is the outermost thing the cursor
+                    // meets. 4px wide, 2px radius, Theme.cSurfaceTint. Hover or tap to
+                    // re-expand. The agent/websearch ON/OFF toggles fold with the pill
+                    // and share this single sidebar hotspot.
+                    Rectangle {
+                        id: tabRailHotspot
+                        width: 4
+                        height: tabPill.height
+                        radius: 20
+                        visible: win.tabRailCollapsed
+                        anchors.left: parent.left
+                        anchors.leftMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.verticalCenterOffset: win.immersiveTab
+                            ? Math.round((searchRow.y + searchRow.height
+                                          + Math.round(win.ip / 2) - win.ip) / 2)
+                            : 0
+                        color: railZoneHover.hovered ? Theme.cSurfaceTint
+                               : Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g,
+                                         Theme.cSurfaceTint.b, 0.6)
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                    }
+
+                    // ── Single left-edge hover zone (drives auto-collapse) ──────
+                    // ONE passive HoverHandler FLUSH against the listFrame LEFT edge
+                    // (leftMargin 0, same as the strip) whose RIGHT edge tracks the tab
+                    // pill's right edge (tabPill.width + 6 == tabPill.right, since the pill
+                    // sits at x=6). That leaves it the SAME margin from the content as the
+                    // pill itself (pageArea starts at tabPill.right + 4) and stops the zone
+                    // ever overlapping the content -- the old +10 overhang reached 6px into
+                    // the content, which is what made expand/collapse fight. Present in BOTH
+                    // states so the strip and pill share one seamless region: the right
+                    // (content-facing) edge is the ONLY boundary that folds the rail back.
+                    // HoverHandler never blocks the tab buttons or the toggles underneath.
+                    Item {
+                        id: tabRailHoverZone
+                        anchors.left: parent.left
+                        anchors.leftMargin: 0
+                        anchors.verticalCenter: tabPill.verticalCenter
+                        anchors.verticalCenterOffset: win.immersiveTab
+                            ? Math.round((searchRow.y + searchRow.height
+                                          + Math.round(win.ip / 2) - win.ip) / 2)
+                            : 0
+                        width: tabPill.width + (win.tabRailCollapsed ? 12 : 10)
+                        height: tabPill.height + 20
+                        HoverHandler {
+                            id: railZoneHover
+                            // blocking:false -> the zone sits on top of the pill (declared
+                            // after it) purely to drive auto-collapse, but passes hover
+                            // through to the tab buttons / toggles underneath. Without this
+                            // its default exclusive grab shadows each button's own tabHover,
+                            // so the pill's hover-through highlight looks dead.
+                            blocking: false
+                            onHoveredChanged: hovered ? win._railEnter() : win._railExit()
+                        }
+                    }
+
                     // ── Workspace ON/OFF circular toggle (tab-rail top) ──
                     // GJS's manual workspace start/stop button, ported: ON
                     // reveals the workspace + warms the Python runtime, OFF
@@ -3223,7 +3518,7 @@ Item {
                         width: 40
                         height: 40
                         radius: 20
-                        visible: win.tab === "agent"
+                        visible: win.tab === "agent" && !win.tabRailCollapsed
                         anchors.horizontalCenter: tabPill.horizontalCenter
                         anchors.bottom: tabPill.top
                         anchors.bottomMargin: 10
@@ -3250,6 +3545,10 @@ Item {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: win.agentToggleWorkspace()
                         }
+                        // Hovering the toggle keeps the auto-collapsing rail open.
+                        HoverHandler {
+                            onHoveredChanged: hovered ? win._railEnter() : win._railExit()
+                        }
                     }
 
                     // ── Web-search ON/OFF circular toggle (tab-rail top) ──
@@ -3263,7 +3562,7 @@ Item {
                         width: 40
                         height: 40
                         radius: 20
-                        visible: win.tab === "websearch"
+                        visible: win.tab === "websearch" && !win.tabRailCollapsed
                         anchors.horizontalCenter: tabPill.horizontalCenter
                         anchors.bottom: tabPill.top
                         anchors.bottomMargin: 10
@@ -3289,6 +3588,10 @@ Item {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
                             onClicked: win.webToggleEnabled()
+                        }
+                        // Hovering the toggle keeps the auto-collapsing rail open.
+                        HoverHandler {
+                            onHoveredChanged: hovered ? win._railEnter() : win._railExit()
                         }
                     }
 
@@ -3632,7 +3935,13 @@ Item {
                     Item {
                         id: pageArea
                         anchors.left: tabPill.right
-                        anchors.leftMargin: 4
+                        // Uniform 6px gutters on both sides. The hotspot strip is 6px wide
+                        // (x=0..6) and the pill sits at x=6 (tabPill.right is 6 collapsed,
+                        // 58 expanded), so a constant +6 leftMargin puts the content 6px
+                        // clear of the strip's right edge when collapsed and 6px clear of
+                        // the pill's right edge when expanded -- matching the 6px right
+                        // margin off the listFrame edge in both states.
+                        anchors.leftMargin: 6
                         anchors.right: parent.right
                         anchors.rightMargin: 6
                         anchors.top: launcherSubRow.bottom
@@ -3645,7 +3954,9 @@ Item {
                             id: appsFlick
                             anchors.top: parent.top
                             anchors.left: parent.left
+                            anchors.leftMargin: 6
                             anchors.right: parent.right
+                            anchors.rightMargin: 6
                             anchors.bottom: parent.bottom
                             visible: win.tab === "launcher" && win.subTab === "apps"
                             contentHeight: appsCol.implicitHeight
@@ -3679,6 +3990,7 @@ Item {
                                                 required property var modelData
                                                 rec: modelData
                                                 groupCtx: ""
+                                                fillWidth: (appsFlick.width - (card.cols - 1) * 2) / card.cols
                                             }
                                         }
                                     }
@@ -3705,6 +4017,7 @@ Item {
                                             rec: modelData
                                             groupCtx: ""
                                             keyboardFocused: win.focusIdx === index
+                                            fillWidth: (appsFlick.width - (card.cols - 1) * 2) / card.cols
                                         }
                                     }
                                 }
@@ -4120,6 +4433,30 @@ Item {
                                 border.width: 0
                                 border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.22)
 
+                                // ── Single content-sided header hover surface ──────
+                                // ONE top-anchored band whose lower edge tracks the web
+                                // body, so revealing never leaves a dead seam the cursor
+                                // can straddle. The old design had THREE separate hover
+                                // regions (collapsed 6px handle MouseArea + tab-strip
+                                // HoverHandler + nav-toolbar HoverHandler); on reveal the
+                                // handle was replaced by rows with a top margin, so the
+                                // pointer fell into a gap, folded the header straight back,
+                                // and re-entered the handle -- an expand/collapse cancel-out.
+                                // Its top sits at the web frame (not the launcher edge, so
+                                // the launcher's own top inset never triggers it) and it is
+                                // a plain Item + passive HoverHandler, so every click, drag
+                                // and the scrollable tab strip underneath still work.
+                                Item {
+                                    id: webHeaderHoverZone
+                                    z: 300
+                                    visible: win.tab === "websearch" && win.webEnabled
+                                    anchors { top: parent.top; left: parent.left; right: parent.right }
+                                    height: win.webFullscreenTabId >= 0 ? 0 : Math.max(18, webBody.y)
+                                    HoverHandler {
+                                        onHoveredChanged: hovered ? win._webHeaderEnter() : win._webHeaderExit()
+                                    }
+                                }
+
                                 ColumnLayout {
                                     anchors.fill: parent
                                     anchors.margins: 0
@@ -4141,13 +4478,9 @@ Item {
                                         Layout.preferredHeight: 6
                                         radius: 3
                                         color: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.55)
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onEntered: win.webHeaderHover = true
-                                            onDoubleClicked: win.webHeaderPinned = !win.webHeaderPinned
-                                        }
+                                        // Hover is owned by webHeaderHoverZone (the single
+                                        // content-sided band above the chrome); this handle
+                                        // is purely the visual affordance now.
                                     }
 
                                     // ── Tab strip (websearch only) ───────────────
@@ -4163,7 +4496,25 @@ Item {
                                         Layout.rightMargin: 8
                                         Layout.topMargin: 8
                                         spacing: 4
-                                        Repeater {
+                                        // Hover owned by webHeaderHoverZone (single region).
+                                        // Scrollable tab area: once the tabs are wider than
+                                        // the header they keep their full size and scroll
+                                        // horizontally (mouse wheel / trackpad / drag) behind a
+                                        // slim themed scrollbar instead of being squeezed. The
+                                        // "+" new-tab button stays pinned at the right edge.
+                                        Flickable {
+                                            id: tabFlick
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: 28
+                                            contentWidth: Math.max(width, tabRow.implicitWidth)
+                                            contentHeight: height
+                                            boundsBehavior: Flickable.StopAtBounds
+                                            clip: true
+                                            RowLayout {
+                                                id: tabRow
+                                                height: tabFlick.height
+                                                spacing: 4
+                                                Repeater {
                                             model: (win.webRev, win.webTabs)
                                             delegate: Rectangle {
                                                 required property int index
@@ -4227,6 +4578,21 @@ Item {
                                                 }
                                             }
                                         }
+                                            }
+                                            WheelHandler {
+                                                acceptedModifiers: Qt.NoModifier
+                                                onWheel: function (event) {
+                                                    var dy = event.angleDelta.y
+                                                    var dx = event.angleDelta.x
+                                                    var d = (dx !== 0 && (dy === 0 || Math.abs(dx) > Math.abs(dy))) ? dx : dy
+                                                    if (d === 0) return
+                                                    var maxX = Math.max(0, tabFlick.contentWidth - tabFlick.width)
+                                                    tabFlick.contentX = Math.max(0, Math.min(maxX, tabFlick.contentX - d))
+                                                    event.accepted = true
+                                                }
+                                            }
+                                            ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
+                                        }
                                         // New tab.
                                         Rectangle {
                                             Layout.preferredWidth: 28; Layout.preferredHeight: 28; radius: 8
@@ -4235,32 +4601,6 @@ Item {
                                             border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.18)
                                             Text { anchors.centerIn: parent; text: "\u{F0415}"; font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.cOnSurf }
                                             MouseArea { anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.webNewTab("") }
-                                        }
-                                        Item { Layout.fillWidth: true }
-
-                                        // ── Collapse-header toggle (chevron-up) ──────────
-                                        // The single explicit way to fold the chrome: the
-                                        // native WebEngineView swallows hover so auto-collapse
-                                        // on pointer-exit never worked reliably anyway. Fold
-                                        // here, re-expand via the reveal hotspot above.
-                                        Rectangle {
-                                            Layout.preferredWidth: 28; Layout.preferredHeight: 28; radius: 8
-                                            color: collapseMa.containsMouse
-                                                   ? Qt.rgba(Theme.cSurfHi.r, Theme.cSurfHi.g, Theme.cSurfHi.b, 0.70)
-                                                   : "transparent"
-                                            border.width: 1
-                                            border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.18)
-                                            Text { anchors.centerIn: parent; text: "\u{F0143}"; font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.cOnSurf }
-                                            MouseArea {
-                                                id: collapseMa
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    win.webHeaderPinned = false
-                                                    win.webHeaderHover = false
-                                                }
-                                            }
                                         }
                                     }
 
@@ -4279,6 +4619,7 @@ Item {
                                         Layout.topMargin: 10
                                         Layout.bottomMargin: 2
                                         spacing: 6
+                                        // Hover owned by webHeaderHoverZone (single region).
                                         WebNavBtn { glyphSize: 19; glyph: "\u{2302}"; tint: Theme.cOnSurf; tip: "Home"; handler: function () { win.webNavigateActive(win.searxBase) } }
                                         WebNavBtn { glyph: "\u{F0453}"; tint: Theme.cOnSurf; tip: "Reload"; handler: function () { if (win.activeView) win.activeView.reload() } }
                                         WebNavBtn {
@@ -4330,6 +4671,7 @@ Item {
                                                     }
                                                     Component.onCompleted: urlInput._sync()
                                                     onActiveFocusChanged: {
+                                                        win.webHeaderKeepFocus = activeFocus
                                                         if (activeFocus) { urlInput.text = win._urlBarText(); urlInput.selectAll() }
                                                         else urlInput._sync()
                                                     }
@@ -4371,7 +4713,7 @@ Item {
                                             glyph: "\u{F00C3}"
                                             tint: win.webShowBookmarks ? Theme.cPrimary : Theme.cOnSurf
                                             tip: "Bookmarks"
-                                            handler: function () { win.webShowBookmarks = !win.webShowBookmarks; win.webShowCredentials = false }
+                                            handler: function () { win.webShowBookmarks = !win.webShowBookmarks; win.webShowCredentials = false; win.webShowDownloads = false; win.webShowHistory = false }
                                         }
 
                                         // Open the saved-credentials (cookies) library.
@@ -4382,7 +4724,89 @@ Item {
                                             handler: function () {
                                                 win.webShowCredentials = !win.webShowCredentials
                                                 win.webShowBookmarks = false
+                                                win.webShowDownloads = false
+                                                win.webShowHistory = false
                                                 if (win.webShowCredentials) win.webRefreshCredOrigins()
+                                            }
+                                        }
+
+                                        // Downloads indicator + dropdown. The badge shows
+                                        // the live count while anything is in flight, else
+                                        // the total tracked (hidden when none).
+                                        Rectangle {
+                                            Layout.preferredWidth: 34; Layout.preferredHeight: 30; radius: 8
+                                            // Match the other WebNavBtn toggles exactly: the
+                                            // active/open state is shown by the glyph tint only
+                                            // (below), never by repainting this surface, so the
+                                            // backdrop stays idle surface / hover like the rest.
+                                            color: dlBtnMa.containsMouse
+                                                   ? Qt.rgba(Theme.cSurfHi.r, Theme.cSurfHi.g, Theme.cSurfHi.b, 0.70)
+                                                   : Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.45)
+                                            border.width: 1
+                                            border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.22)
+                                            Behavior on color { ColorAnimation { duration: 110 } }
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: "\u{F01DA}"        // nf-md-download
+                                                font.family: Theme.fontFamily; font.pixelSize: 17
+                                                color: win.webShowDownloads ? Theme.cPrimary : Theme.cOnSurf
+                                            }
+                                            Rectangle {
+                                                id: dlBadge
+                                                visible: win.webDownloads.length > 0
+                                                anchors.right: parent.right; anchors.top: parent.top
+                                                width: Math.max(15, dlBadgeLbl.implicitWidth + 6); height: 15; radius: 8
+                                                color: win.webActiveDownloads > 0 ? Theme.cPrimary : Qt.alpha(Theme.cPrimary, 0.55)
+                                                Text {
+                                                    id: dlBadgeLbl
+                                                    anchors.centerIn: parent
+                                                    text: win.webActiveDownloads > 0 ? win.webActiveDownloads : win.webDownloads.length
+                                                    font.pixelSize: 9; font.bold: true
+                                                    color: Theme.cOnPrimary
+                                                }
+                                            }
+                                            // Spinning nf-md-dots_circle progress ring behind
+                                            // the count pill while anything is in flight.
+                                            Text {
+                                                id: dlSpin
+                                                visible: win.webActiveDownloads > 0
+                                                anchors.centerIn: dlBadge
+                                                z: -1
+                                                text: "\u{F1978}"        // nf-md-dots_circle
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: 22
+                                                color: Theme.cPrimary
+                                                RotationAnimator on rotation {
+                                                    from: 0; to: 360
+                                                    duration: 1000
+                                                    loops: Animation.Infinite
+                                                    running: win.webActiveDownloads > 0
+                                                }
+                                            }
+                                            MouseArea {
+                                                id: dlBtnMa
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    win.webShowDownloads = !win.webShowDownloads
+                                                    win.webShowHistory = false
+                                                    win.webShowBookmarks = false
+                                                    win.webShowCredentials = false
+                                                }
+                                            }
+                                        }
+
+                                        // History dropdown.
+                                        WebNavBtn {
+                                            glyph: "\u{F02DA}"        // nf-md-history
+                                            tint: win.webShowHistory ? Theme.cPrimary : Theme.cOnSurf
+                                            tip: "History"
+                                            handler: function () {
+                                                win.webShowHistory = !win.webShowHistory
+                                                win.webShowDownloads = false
+                                                win.webShowBookmarks = false
+                                                win.webShowCredentials = false
                                             }
                                         }
 
@@ -4430,6 +4854,7 @@ Item {
 
                                     // ── The web view + SearXNG-down overlay ──────
                                     Item {
+                                        id: webBody
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
                                         clip: true
@@ -4721,6 +5146,10 @@ Item {
                                                 onLoadingChanged: function (loadRequest) { win._onViewLoad(tabId, loadRequest) }
                                                 onTitleChanged: win._onViewTitle(tabId, title)
                                                 onUrlChanged: win._onViewUrl(tabId, url)
+                                                // Route site permission prompts through the
+                                                // themed accept/reject handler (notifications
+                                                // and benign features auto-resolve inside).
+                                                onPermissionRequested: function (permission) { win._handlePermission(permission) }
                                                 // Intercept window.open / OAuth sign-in popups into a new tab
                                                 // via request.openIn(v) so window.opener survives, and auto-close
                                                 // when the OAuth flow calls window.close().
@@ -5166,6 +5595,437 @@ Item {
                                                             }
                                                         }
                                                         MouseArea { id: credRowMa; anchors.fill: parent; hoverEnabled: true; z: -1 }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // ── Downloads dropdown (websearch header) ────────
+                                        // Same scrim+card pattern as bookmarks/credentials,
+                                        // matugen/wallust themed. Tracks the downloads the
+                                        // profile accepts: each row shows a live progress bar
+                                        // (active) or a size/state line (finished), reveals its
+                                        // folder on click and can be removed individually. The
+                                        // footer opens the Downloads folder and clears finished.
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            visible: win.webShowDownloads && win.tab === "websearch"
+                                            z: 199
+                                            onClicked: win.webShowDownloads = false
+                                        }
+                                        Rectangle {
+                                            anchors { top: parent.top; right: parent.right; margins: 8 }
+                                            width: Math.min(340, parent.width - 16)
+                                            height: Math.min(400, parent.height - 16)
+                                            radius: 10
+                                            visible: win.webShowDownloads && win.tab === "websearch"
+                                            z: 200
+                                            clip: true
+                                            color: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.98)
+                                            border.width: 1
+                                            border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.25)
+                                            ColumnLayout {
+                                                anchors { fill: parent; margins: 12 }
+                                                spacing: 8
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        text: "\u{F1466}  Downloads" + (win.webDownloads.length ? "  (" + win.webDownloads.length + ")" : "")
+                                                        font.family: Theme.fontFamily
+                                                        font.pixelSize: 15
+                                                        font.bold: true
+                                                        color: Theme.cOnSurf
+                                                    }
+                                                    Rectangle {
+                                                        Layout.preferredWidth: 28; Layout.preferredHeight: 28; radius: 8
+                                                        color: dlCloseMa.containsMouse ? Qt.alpha(Theme.cOnSurf, 0.14) : "transparent"
+                                                        Text { anchors.centerIn: parent; text: "\u{F0156}"; font.family: Theme.fontFamily; font.pixelSize: 15; color: Theme.cOnSurf }
+                                                        MouseArea { id: dlCloseMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.webShowDownloads = false }
+                                                    }
+                                                }
+                                                // Search box (the list can outgrow the scroll).
+                                                Rectangle {
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredHeight: 30; radius: 8
+                                                    color: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.55)
+                                                    border.width: 1
+                                                    border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.20)
+                                                    RowLayout {
+                                                        anchors { fill: parent; leftMargin: 10; rightMargin: 8 }
+                                                        spacing: 6
+                                                        Text { text: "\u{F0349}"; font.family: Theme.fontFamily; font.pixelSize: 13; color: Qt.alpha(Theme.cOnSurf, 0.6) }
+                                                        TextInput {
+                                                            id: dlSearchInput
+                                                            Layout.fillWidth: true
+                                                            verticalAlignment: TextInput.AlignVCenter
+                                                            color: Theme.cOnSurf; font.pixelSize: 12; clip: true
+                                                            selectByMouse: true
+                                                            text: win.webDownloadQuery
+                                                            onTextChanged: win.webDownloadQuery = text
+                                                            Keys.onEscapePressed: { win.webDownloadQuery = ""; dlSearchInput.focus = false }
+                                                        }
+                                                    }
+                                                }
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    visible: win.webDownloads.length === 0
+                                                    text: "No downloads this session. Files you save in the web view appear here with live progress."
+                                                    wrapMode: Text.WordWrap
+                                                    font.pixelSize: 12
+                                                    color: Qt.alpha(Theme.cOnSurf, 0.7)
+                                                }
+                                                ListView {
+                                                    id: dlList
+                                                    Layout.fillWidth: true
+                                                    Layout.fillHeight: true
+                                                    clip: true
+                                                    spacing: 6
+                                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                                    model: win.webDownloads.filter(function (r) {
+                                                        var q = win.webDownloadQuery.toLowerCase()
+                                                        return !q || String(r.name || "").toLowerCase().indexOf(q) >= 0
+                                                                   || String(r.url || "").toLowerCase().indexOf(q) >= 0
+                                                    })
+                                                    delegate: Rectangle {
+                                                        id: dlRow
+                                                        required property var modelData
+                                                        required property int index
+                                                        readonly property bool active: modelData.state === "active"
+                                                        readonly property real frac: modelData.total > 0
+                                                                                   ? Math.min(1, modelData.recv / modelData.total)
+                                                                                   : (active ? 0 : 1)
+                                                        width: dlList.width
+                                                        height: 52
+                                                        radius: 10
+                                                        color: dlRowMa.containsMouse ? Qt.alpha(win.wColor3, 0.16) : Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.55)
+                                                        border.width: 1
+                                                        border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.18)
+                                                        RowLayout {
+                                                            anchors { fill: parent; leftMargin: 12; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                                                            spacing: 10
+                                                            Text {
+                                                                text: dlRow.active ? "\u{F054D}"
+                                                                      : modelData.state === "done" ? "\u{F012C}"
+                                                                      : modelData.state === "cancelled" ? "\u{F0156}" : "\u{F07AF}"
+                                                                font.family: Theme.fontFamily
+                                                                font.pixelSize: 16
+                                                                color: (modelData.state === "done" || dlRow.active) ? Theme.cPrimary : Qt.alpha(Theme.cOnSurf, 0.6)
+                                                            }
+                                                            ColumnLayout {
+                                                                Layout.fillWidth: true
+                                                                spacing: 3
+                                                                Text {
+                                                                    Layout.fillWidth: true
+                                                                    text: modelData.name
+                                                                    elide: Text.ElideRight
+                                                                    font.pixelSize: 13
+                                                                    font.bold: true
+                                                                    color: Theme.cOnSurf
+                                                                }
+                                                                RowLayout {
+                                                                    Layout.fillWidth: true
+                                                                    spacing: 8
+                                                                    visible: dlRow.active
+                                                                    Rectangle {
+                                                                        id: dlBarBg
+                                                                        Layout.fillWidth: true
+                                                                        Layout.preferredHeight: 4; radius: 2
+                                                                        color: Qt.alpha(win.wColor3, 0.20)
+                                                                        Rectangle {
+                                                                            anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+                                                                            width: dlBarBg.width * dlRow.frac
+                                                                            radius: 2
+                                                                            color: Theme.cPrimary
+                                                                            Behavior on width { NumberAnimation { duration: 220 } }
+                                                                        }
+                                                                    }
+                                                                    Text {
+                                                                        text: win._fmtBytes(modelData.recv) + (modelData.total > 0 ? " / " + win._fmtBytes(modelData.total) : "")
+                                                                        font.pixelSize: 10
+                                                                        color: Qt.alpha(Theme.cOnSurf, 0.6)
+                                                                    }
+                                                                }
+                                                                Text {
+                                                                    Layout.fillWidth: true
+                                                                    visible: !dlRow.active
+                                                                    text: (modelData.state === "done" ? "Completed" : modelData.state === "cancelled" ? "Cancelled" : "Interrupted")
+                                                                          + " \u{2022} " + win._fmtBytes(modelData.total || modelData.recv)
+                                                                    elide: Text.ElideRight
+                                                                    font.pixelSize: 11
+                                                                    color: Qt.alpha(Theme.cOnSurf, 0.6)
+                                                                }
+                                                            }
+                                                            Rectangle {
+                                                                Layout.preferredWidth: 26; Layout.preferredHeight: 26; radius: 7
+                                                                color: dlDelMa.containsMouse ? Qt.alpha(Theme.cErr, 0.22) : "transparent"
+                                                                Text { anchors.centerIn: parent; text: "\u{F09CC}"; font.family: Theme.fontFamily; font.pixelSize: 13; color: Theme.cErr }
+                                                                MouseArea {
+                                                                    id: dlDelMa
+                                                                    anchors.fill: parent
+                                                                    hoverEnabled: true
+                                                                    cursorShape: Qt.PointingHandCursor
+                                                                    onClicked: win.removeDownload(modelData.id)
+                                                                }
+                                                            }
+                                                        }
+                                                        MouseArea {
+                                                            id: dlRowMa
+                                                            anchors.fill: parent
+                                                            z: -1
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: win.revealDownload(modelData)
+                                                        }
+                                                    }
+                                                }
+                                                // Footer: open the folder + clear finished.
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    visible: win.webDownloads.length > 0
+                                                    spacing: 8
+                                                    Rectangle {
+                                                        Layout.fillWidth: true; Layout.preferredHeight: 30; radius: 8
+                                                        color: dlOpenMa.containsMouse ? Qt.alpha(Theme.cPrimary, 0.18) : Qt.alpha(Theme.cPrimary, 0.08)
+                                                        border.width: 1; border.color: Qt.alpha(Theme.cPrimary, 0.30)
+                                                        Text { anchors.centerIn: parent; text: "Open Downloads folder"; font.pixelSize: 12; font.bold: true; color: Theme.cPrimary }
+                                                        MouseArea { id: dlOpenMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.revealDownload({ dir: Quickshell.env("HOME") + "/Downloads" }) }
+                                                    }
+                                                    Rectangle {
+                                                        Layout.preferredWidth: 76; Layout.preferredHeight: 30; radius: 8
+                                                        color: dlClearMa.containsMouse ? Qt.alpha(Theme.cErr, 0.22) : Qt.alpha(Theme.cErr, 0.08)
+                                                        border.width: 1; border.color: Qt.alpha(Theme.cErr, 0.35)
+                                                        Text { anchors.centerIn: parent; text: "Clear"; font.pixelSize: 12; font.bold: true; color: Theme.cErr }
+                                                        MouseArea { id: dlClearMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.clearFinishedDownloads() }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // ── History dropdown (websearch header) ──────────
+                                        // Themed scrim+card listing visited URLs (newest
+                                        // first). Clicking a row navigates the active tab;
+                                        // per-row broom removes an entry; footer clears all.
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            visible: win.webShowHistory && win.tab === "websearch"
+                                            z: 199
+                                            onClicked: win.webShowHistory = false
+                                        }
+                                        Rectangle {
+                                            anchors { top: parent.top; right: parent.right; margins: 8 }
+                                            width: Math.min(340, parent.width - 16)
+                                            height: Math.min(400, parent.height - 16)
+                                            radius: 10
+                                            visible: win.webShowHistory && win.tab === "websearch"
+                                            z: 200
+                                            clip: true
+                                            color: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.98)
+                                            border.width: 1
+                                            border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.25)
+                                            ColumnLayout {
+                                                anchors { fill: parent; margins: 12 }
+                                                spacing: 8
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        text: "\u{F02DA}  History" + (win.webHistory.length ? "  (" + win.webHistory.length + ")" : "")
+                                                        font.family: Theme.fontFamily
+                                                        font.pixelSize: 15
+                                                        font.bold: true
+                                                        color: Theme.cOnSurf
+                                                    }
+                                                    Rectangle {
+                                                        Layout.preferredWidth: 28; Layout.preferredHeight: 28; radius: 8
+                                                        color: histCloseMa.containsMouse ? Qt.alpha(Theme.cOnSurf, 0.14) : "transparent"
+                                                        Text { anchors.centerIn: parent; text: "\u{F0156}"; font.family: Theme.fontFamily; font.pixelSize: 15; color: Theme.cOnSurf }
+                                                        MouseArea { id: histCloseMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.webShowHistory = false }
+                                                    }
+                                                }
+                                                Rectangle {
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredHeight: 30; radius: 8
+                                                    color: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.55)
+                                                    border.width: 1
+                                                    border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.20)
+                                                    RowLayout {
+                                                        anchors { fill: parent; leftMargin: 10; rightMargin: 8 }
+                                                        spacing: 6
+                                                        Text { text: "\u{F0349}"; font.family: Theme.fontFamily; font.pixelSize: 13; color: Qt.alpha(Theme.cOnSurf, 0.6) }
+                                                        TextInput {
+                                                            id: histSearchInput
+                                                            Layout.fillWidth: true
+                                                            verticalAlignment: TextInput.AlignVCenter
+                                                            color: Theme.cOnSurf; font.pixelSize: 12; clip: true
+                                                            selectByMouse: true
+                                                            text: win.webHistoryQuery
+                                                            onTextChanged: win.webHistoryQuery = text
+                                                            Keys.onEscapePressed: { win.webHistoryQuery = ""; histSearchInput.focus = false }
+                                                        }
+                                                    }
+                                                }
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    visible: win.webHistory.length === 0
+                                                    text: "No browsing history yet. Pages you visit in the web view are recorded here."
+                                                    wrapMode: Text.WordWrap
+                                                    font.pixelSize: 12
+                                                    color: Qt.alpha(Theme.cOnSurf, 0.7)
+                                                }
+                                                ListView {
+                                                    id: histList
+                                                    Layout.fillWidth: true
+                                                    Layout.fillHeight: true
+                                                    clip: true
+                                                    spacing: 6
+                                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                                    model: win.webHistory.filter(function (r) {
+                                                        var q = win.webHistoryQuery.toLowerCase()
+                                                        return !q || String(r.title || "").toLowerCase().indexOf(q) >= 0
+                                                                   || String(r.url || "").toLowerCase().indexOf(q) >= 0
+                                                    })
+                                                    delegate: Rectangle {
+                                                        required property var modelData
+                                                        required property int index
+                                                        width: histList.width
+                                                        height: 46
+                                                        radius: 10
+                                                        color: histRowMa.containsMouse ? Qt.alpha(win.wColor3, 0.16) : Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.55)
+                                                        border.width: 1
+                                                        border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.18)
+                                                        RowLayout {
+                                                            anchors { fill: parent; leftMargin: 12; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                                                            spacing: 10
+                                                            ColumnLayout {
+                                                                Layout.fillWidth: true
+                                                                spacing: 2
+                                                                Text {
+                                                                    Layout.fillWidth: true
+                                                                    text: modelData.title || modelData.url
+                                                                    elide: Text.ElideRight
+                                                                    font.pixelSize: 13
+                                                                    font.bold: true
+                                                                    color: Theme.cOnSurf
+                                                                }
+                                                                Text {
+                                                                    Layout.fillWidth: true
+                                                                    text: modelData.url
+                                                                    elide: Text.ElideMiddle
+                                                                    font.pixelSize: 11
+                                                                    color: Qt.alpha(Theme.cOnSurf, 0.6)
+                                                                }
+                                                            }
+                                                            Text {
+                                                                text: {
+                                                                    var s = (Date.now() - modelData.at) / 1000
+                                                                    if (s < 60) return "now"
+                                                                    if (s < 3600) return Math.floor(s / 60) + "m"
+                                                                    if (s < 86400) return Math.floor(s / 3600) + "h"
+                                                                    return Math.floor(s / 86400) + "d"
+                                                                }
+                                                                font.pixelSize: 10
+                                                                color: Qt.alpha(Theme.cOnSurf, 0.5)
+                                                            }
+                                                            Rectangle {
+                                                                Layout.preferredWidth: 26; Layout.preferredHeight: 26; radius: 7
+                                                                color: histDelMa.containsMouse ? Qt.alpha(Theme.cErr, 0.22) : "transparent"
+                                                                Text { anchors.centerIn: parent; text: "\u{F09CC}"; font.family: Theme.fontFamily; font.pixelSize: 13; color: Theme.cErr }
+                                                                MouseArea {
+                                                                    id: histDelMa
+                                                                    anchors.fill: parent
+                                                                    hoverEnabled: true
+                                                                    cursorShape: Qt.PointingHandCursor
+                                                                    onClicked: win.removeWebHistory(modelData.url)
+                                                                }
+                                                            }
+                                                        }
+                                                        MouseArea {
+                                                            id: histRowMa
+                                                            anchors.fill: parent
+                                                            z: -1
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: {
+                                                                win.webNavigateActive(modelData.url)
+                                                                win.webShowHistory = false
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                Rectangle {
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredHeight: 30; radius: 8
+                                                    visible: win.webHistory.length > 0
+                                                    color: histClearMa.containsMouse ? Qt.alpha(Theme.cErr, 0.22) : Qt.alpha(Theme.cErr, 0.08)
+                                                    border.width: 1; border.color: Qt.alpha(Theme.cErr, 0.35)
+                                                    Text { anchors.centerIn: parent; text: "Clear history"; font.pixelSize: 12; font.bold: true; color: Theme.cErr }
+                                                    MouseArea { id: histClearMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.clearWebHistory() }
+                                                }
+                                            }
+                                        }
+
+                                        // ── Permission request card (websearch) ──────────
+                                        // Non-benign site permission requests (camera, mic,
+                                        // screen, geolocation, clipboard) surface a centred
+                                        // themed accept/reject card; notifications + benign
+                                        // features auto-resolve and never reach here. Handles
+                                        // one request at a time (queue head at index 0).
+                                        Rectangle {
+                                            id: permCard
+                                            anchors.centerIn: parent
+                                            visible: win._pendingPerms.length > 0 && win.tab === "websearch"
+                                            z: 210
+                                            width: Math.min(360, parent.width - 32)
+                                            height: permCol.implicitHeight + 32
+                                            radius: 14
+                                            color: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.98)
+                                            border.width: 1
+                                            border.color: Qt.alpha(win.wColor3, 0.30)
+                                            ColumnLayout {
+                                                id: permCol
+                                                anchors { fill: parent; margins: 16 }
+                                                spacing: 10
+                                                RowLayout {
+                                                    spacing: 10
+                                                    Rectangle {
+                                                        Layout.preferredWidth: 38; Layout.preferredHeight: 38; radius: 19
+                                                        color: Qt.alpha(Theme.cPrimary, 0.14)
+                                                        Text { anchors.centerIn: parent; text: "\u{F0565}"; font.family: Theme.fontFamily; font.pixelSize: 20; color: Theme.cPrimary }
+                                                    }
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        text: "Permission request"
+                                                        font.pixelSize: 14
+                                                        font.bold: true
+                                                        color: Theme.cOnSurf
+                                                    }
+                                                }
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    wrapMode: Text.WordWrap
+                                                    text: (win._pendingPerms.length ? win._pendingPerms[0].origin : "")
+                                                          + " wants to use "
+                                                          + (win._pendingPerms.length ? win._pendingPerms[0].label : "") + "."
+                                                    font.pixelSize: 12
+                                                    color: Qt.alpha(Theme.cOnSurf, 0.85)
+                                                }
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    Layout.topMargin: 4
+                                                    spacing: 10
+                                                    Rectangle {
+                                                        Layout.fillWidth: true; Layout.preferredHeight: 34; radius: 10
+                                                        color: permDenyMa.containsMouse ? Qt.alpha(Theme.cErr, 0.22) : Qt.alpha(Theme.cErr, 0.10)
+                                                        border.width: 1; border.color: Qt.alpha(Theme.cErr, 0.40)
+                                                        Text { anchors.centerIn: parent; text: "Deny"; font.pixelSize: 13; font.bold: true; color: Theme.cErr }
+                                                        MouseArea { id: permDenyMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win._resolvePerm(0, false) }
+                                                    }
+                                                    Rectangle {
+                                                        Layout.fillWidth: true; Layout.preferredHeight: 34; radius: 10
+                                                        color: permAllowMa.containsMouse ? Qt.alpha(Theme.cPrimary, 0.85) : Theme.cPrimary
+                                                        Text { anchors.centerIn: parent; text: "Allow"; font.pixelSize: 13; font.bold: true; color: Theme.cOnPrimary }
+                                                        MouseArea { id: permAllowMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win._resolvePerm(0, true) }
                                                     }
                                                 }
                                             }
@@ -5700,7 +6560,13 @@ Item {
                 property string groupCtx: ""
                 property bool keyboardFocused: false
 
-                width: Config.launcherFixedTileWidth
+                // Tiles stretch to fill the row so the apps grid never leaves a ragged
+                // right gutter when the tab pill is visible: fixed 90px tiles drop a whole
+                // column for only a 52px width loss, opening a ~48px gap. The hosting grid
+                // supplies fillWidth (= row width / cols); a standalone tile (context menus)
+                // leaves it 0 and keeps the configured fixed width.
+                property real fillWidth: 0
+                width: fillWidth > 0 ? fillWidth : Config.launcherFixedTileWidth
                 height: Config.launcherFixedTileHeight
                 radius: 10
                 color: tileMa.containsMouse || keyboardFocused

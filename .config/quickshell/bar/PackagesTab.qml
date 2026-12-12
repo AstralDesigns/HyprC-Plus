@@ -553,14 +553,20 @@ Item {
             model: tabRoot.packages
             currentIndex: -1
 
-            // Minimal material-you scrollbar: 3px, translucent primary, overlay,
-            // only when the list actually overflows (AsNeeded).
+            // Minimal material-you scrollbar: 3px translucent SurfaceTint, overlay,
+            // only when the list actually overflows (AsNeeded). On hover it widens
+            // slightly and highlights to a solid Theme.cSurfaceTint.
             ScrollBar.vertical: ScrollBar {
+                id: pkgScrollBar
                 policy: ScrollBar.AsNeeded
                 contentItem: Rectangle {
-                    implicitWidth: 3
+                    implicitWidth: pkgScrollBar.hovered ? 5 : 3
                     radius: 2
-                    color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.15)
+                    color: pkgScrollBar.hovered ? Theme.cSurfaceTint
+                           : Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g,
+                                     Theme.cSurfaceTint.b, 0.35)
+                    Behavior on implicitWidth { NumberAnimation { duration: 100 } }
+                    Behavior on color { ColorAnimation { duration: 100 } }
                 }
                 background: Rectangle { color: "transparent" }
             }
