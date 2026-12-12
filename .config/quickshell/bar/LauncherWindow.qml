@@ -2923,6 +2923,19 @@ Item {
                 border.color: Qt.rgba(Config.barBorderColor.r, Config.barBorderColor.g,
                                       Config.barBorderColor.b, Config.barBorderAlpha)
 
+                // Popup-style Escape close, mirroring ControlCenterPopup
+                // (`Keys.onEscapePressed: ControlCenterState.close(); focus: true`).
+                // The search field already dismisses on Escape while it holds focus
+                // (see searchInput.Keys.onPressed); this catches the case where focus
+                // sits on a list/grid/delegate that leaves Escape unconsumed, so the
+                // event bubbles here and closes the launcher. `dismiss()` is layered:
+                // it first unwinds add-to-open / context menu / group dialog before
+                // closing the window, so Escape backs out one surface at a time. The
+                // websearch/agent tabs stay OnDemand and let the page keep Escape (HTML
+                // select popups need it), which is why the grab is not Exclusive there.
+                focus: true
+                Keys.onEscapePressed: { win.dismiss(); event.accepted = true }
+
                 // Gradient-mode card fill. Kept translucent (fused-panel parity)
                 // so Hyprland's compositor behind-surface blur shows through the
                 // card: the searchBox / listFrame (each cOnSecondary @ 0.35) then
