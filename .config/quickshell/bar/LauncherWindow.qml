@@ -2923,16 +2923,26 @@ Item {
                 border.color: Qt.rgba(Config.barBorderColor.r, Config.barBorderColor.g,
                                       Config.barBorderColor.b, Config.barBorderAlpha)
 
+                // Gradient-mode card fill. Kept translucent (fused-panel parity)
+                // so Hyprland's compositor behind-surface blur shows through the
+                // card: the searchBox / listFrame (each cOnSecondary @ 0.35) then
+                // read as inset frosted panels over the blurred desktop instead of
+                // sitting on a fully opaque sheet that occludes the blur. Blur is
+                // layer-rule driven (see hypr/layer-rules.lua, ns hyprcandy-launcher
+                // blur=true); there is no QML blur element, so the only requirement
+                // is that this fill not be opaque. Tune _frost for more/less frost.
                 Rectangle {
+                    id: cardGradFill
                     anchors { fill: parent; margins: parent.border.width }
                     radius: parent.radius
                     visible: Config.barRectBgStyle === "gradient"
                     z: -1
+                    readonly property real _frost: 1.0
                     gradient: Gradient {
                         orientation: Gradient.Vertical
-                        GradientStop { position: 0.0; color: Theme.cScrim }
-                        GradientStop { position: 0.5; color: Theme.cInversePrimary }
-                        GradientStop { position: 1.0; color: Theme.cScrim }
+                        GradientStop { position: 0.0; color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g, Theme.cScrim.b, cardGradFill._frost) }
+                        GradientStop { position: 0.5; color: Qt.rgba(Theme.cInversePrimary.r, Theme.cInversePrimary.g, Theme.cInversePrimary.b, cardGradFill._frost) }
+                        GradientStop { position: 1.0; color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g, Theme.cScrim.b, cardGradFill._frost) }
                     }
                 }
                 clip: true
@@ -3044,8 +3054,7 @@ Item {
                         // GJS .search-frame: pill radius + blur_background8 fill +
                         // 1px @primary 0.20 border (matugen/wallust via Theme).
                         radius: 99
-                        color: Qt.rgba(Theme.cBackground.r, Theme.cBackground.g,
-                                       Theme.cBackground.b, 0.65)
+                        color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.35)
                         border.width: 1
                         // Same 1px @primary 0.20 as the list frame — shared
                         // subtle indented/concave look, no focus brightening.
@@ -3079,7 +3088,7 @@ Item {
                                 verticalAlignment: Text.AlignVCenter
                                 text: win.placeholder()
                                 color: Theme.cPrimary
-                                opacity: 0.45
+                                opacity: 0.75
                                 font: searchInput.font
                                 visible: searchInput.text === ""   // GTK-style: stays while focused+empty
                             }
@@ -3127,8 +3136,7 @@ Item {
                     radius: Config.launcherListRadius
                     // GJS .list-frame: same blur_background8 fill as the search
                     // field + 1px @primary 0.20 border.
-                    color: Qt.rgba(Theme.cBackground.r, Theme.cBackground.g,
-                                   Theme.cBackground.b, 0.65)
+                    color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.35)
                     border.width: 1
                     border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g,
                                           Theme.cPrimary.b, 0.2)

@@ -105,6 +105,21 @@ function joinPath(dir: string, name: string): string {
   return clean ? `${clean}/${name}` : `/${name}`;
 }
 
+// Move a text caret by one word in `text` from `pos` (dir -1 left, +1 right),
+// mirroring the browser's Ctrl/Cmd+Arrow word navigation (whitespace-delimited).
+function wordBoundary(text: string, pos: number, dir: number): number {
+  if (dir < 0) {
+    let i = Math.max(0, pos - 1);
+    while (i > 0 && /\s/.test(text[i])) i--;
+    while (i > 0 && !/\s/.test(text[i - 1])) i--;
+    return i;
+  }
+  let i = pos;
+  while (i < text.length && !/\s/.test(text[i])) i++;
+  while (i < text.length && /\s/.test(text[i])) i++;
+  return i;
+}
+
 // Sidebar "Places" + "System" data. Defined at module scope so the rendered
 // buttons and the initial keyboard-cursor index (open effect below) share one
 // source and can't drift apart.
@@ -667,6 +682,20 @@ export const WorkspaceFileDialog: React.FC = () => {
     setSelectedEntry(flat[idx].entry);
   };
 
+  // Focus the filter field and park the caret at its end. Used when a
+  // text-editing key is pressed while the list/sidebar owns focus: it hands the
+  // field back to the user, and because the field now owns focus every *later*
+  // keystroke is handled natively by the browser, so callers only need to seed
+  // the first one.
+  const focusFilterAtEnd = (): HTMLInputElement | null => {
+    const input = filterInputRef.current;
+    if (!input) return null;
+    input.focus();
+    const len = input.value.length;
+    input.setSelectionRange(len, len);
+    return input;
+  };
+
   // Shared by the sidebar and list containers. Left/Right hop regions,
   // Up/Down move the cursor, Enter acts (load place / expand folder / open file).
   const handleNav = (e: React.KeyboardEvent) => {
@@ -679,6 +708,48 @@ export const WorkspaceFileDialog: React.FC = () => {
       e.preventDefault();
       filterInputRef.current?.focus();
       setFilterText((prev) => prev + e.key);
+      return;
+    }
+    // Text-editing intent while navigating: a user who typed a partial filter,
+    // arrowed into the list to eyeball a result but didn't select it, then reaches
+    // for Backspace / Ctrl+A / word-cursor keys means to keep editing the filter.
+    // Jump focus back to the field and apply that first keystroke there. Plain
+    // printable keys (incl. space) are handled by type-to-filter above; plain
+    // Up/Down/Left/Right stay navigation keys — only the Ctrl/Cmd variants hop.
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      e.preventDefault();
+      const input = focusFilterAtEnd();
+      if (input && e.key === 'Backspace') setFilterText((v) => v.slice(0, -1));
+      return;
+    }
+    if (mod && !e.altKey && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      focusFilterAtEnd()?.select();
+      return;
+    }
+    if (mod && !e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      const input = focusFilterAtEnd();
+      if (input) {
+        const dir = e.key === 'ArrowLeft' ? -1 : 1;
+        const end = input.value.length;
+        const np = wordBoundary(input.value, end, dir);
+        if (e.shiftKey) input.setSelectionRange(Math.min(np, end), end);
+        else input.setSelectionRange(np, np);
+      }
+      return;
+    }
+    if (mod && !e.altKey && (e.key === 'Home' || e.key === 'End')) {
+      e.preventDefault();
+      const input = focusFilterAtEnd();
+      if (input) {
+        const p = e.key === 'Home' ? 0 : input.value.length;
+        if (e.shiftKey) {
+          const anchor = input.selectionEnd ?? input.value.length;
+          input.setSelectionRange(Math.min(p, anchor), Math.max(p, anchor));
+        } else input.setSelectionRange(p, p);
+      }
       return;
     }
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
