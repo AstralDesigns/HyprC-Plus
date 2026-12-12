@@ -32,6 +32,11 @@ hl.on("hyprland.start", function()
 end)
 
 -- Environment variables
+--hl.env("PATH", "$PATH:/usr/local/bin:/usr/bin:/bin:/home/$USERNAME/.cargo/bin")
+--hl.env("AQ_NO_MODIFIERS", "1")
+--hl.env("AQ_DRM_DEVICES", "/dev/dri/card1")
+--hl.env("AQ_MGPU_NO_DIRECT", "1")
+--hl.env("WLR_DRM_NO_ATOMIC", "1")
 hl.env("XCURSOR_THEME", "geared-brass-32x")
 hl.env("XCURSOR_SIZE", "18")
 hl.env("HYPRCURSOR_THEME", "geared-brass-32x")
@@ -82,7 +87,7 @@ hl.config({
             active_border = color5,
             inactive_border = background,
         },
-        layout = "dwindle",
+        layout = "scrolling",
         resize_on_border = true,
         allow_tearing = false,
     },
@@ -219,7 +224,6 @@ hl.bind("ALT + G", function()
                 blur = { enabled = false },
                 shadow = { enabled = false }
             },
-            --general = { gaps_in = 0, gaps_out = 0, border_size = 1 }
         })
         hl.exec_cmd("notify-send \"Game-mode\" \"Activated\" -t 2000")
     else
@@ -230,7 +234,6 @@ hl.bind("ALT + G", function()
                 blur = { enabled = true },
                 shadow = { enabled = true }
             },
-            --general = { gaps_in = 0, gaps_out = 0, border_size = 1 }
         })
         hl.exec_cmd("notify-send \"Game-mode\" \"Deactivated\" -t 2000")
     end
