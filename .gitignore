@@ -15,3 +15,5 @@
 
 # fish universal variables (machine-specific, runtime-generated)
 .config/fish/fish_variables
+.config/hypr/hyprviz.conf
+.config/hypr/monitors.conf
