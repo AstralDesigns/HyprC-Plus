@@ -82,7 +82,7 @@ alias pipes='pipes.sh'
 alias clock='tty-clock -s -c'
 alias sea='asciiquarium'
 # Start HyprCandy fastfetch
-fastfetch
+#fastfetch
 
 # Initialize Starship prompt
 if command -v starship > /dev/null 2>&1; then

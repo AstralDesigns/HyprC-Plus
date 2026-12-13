@@ -78,7 +78,7 @@ alias clock="tty-clock -s -c"
 alias sea="asciiquarium"
 
 # Start HyprCandy fastfetch
-fastfetch
+#fastfetch
 
 # Source HyprCandy Zsh setup if it exists
 if [ -f ~/.hyprcandy-zsh.zsh ]; then

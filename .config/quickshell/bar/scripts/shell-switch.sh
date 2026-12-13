@@ -230,7 +230,7 @@ EOF
             posix_aliases
             cat <<'EOF'
 # Start HyprCandy fastfetch
-fastfetch
+#fastfetch
 
 # Initialize Starship prompt
 if command -v starship > /dev/null 2>&1; then
@@ -298,7 +298,7 @@ EOF
             posix_aliases
             cat <<'EOF'
 # Start HyprCandy fastfetch
-fastfetch
+#fastfetch
 
 # fzf integration
 if command -v fzf > /dev/null 2>&1; then
@@ -401,7 +401,7 @@ alias sysinfo="fastfetch"
 alias weather="curl wttr.in"
 
 # Start HyprCandy fastfetch
-fastfetch
+#fastfetch
 
 # Initialize Starship prompt
 if type -q starship
