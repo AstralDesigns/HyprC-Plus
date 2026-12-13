@@ -859,7 +859,7 @@ PanelWindow {
             "rm -f \"" + Quickshell.env("HOME") + "/.config/hyprcandy/.hc-update-sentinel\" \"" +
                          Quickshell.env("HOME") + "/.config/hyprcandy/.hc-agent-build-pending\" \"" +
                          Quickshell.env("HOME") + "/.config/hyprcandy/hc-update-state\" \"" +
-                         Quickshell.env("HOME") + "/.hyprcandy/candyinstall""
+                         Quickshell.env("HOME") + "/.hyprcandy/candyinstall\""
         ]
         running: false
         onExited: {
