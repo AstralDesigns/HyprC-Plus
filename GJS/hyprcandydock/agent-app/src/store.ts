@@ -923,6 +923,26 @@ function metaFromPath(path: string): { name: string; ext: string; type: FilePane
   return { name, ext, type: 'code', language: getLanguageForExt(ext) };
 }
 
+// Media extensions each gallery surface lists, keyed by gallery pane type.
+const GALLERY_EXTS: Record<'image-gallery' | 'video-gallery', string[]> = {
+  'image-gallery': ['png', 'jpg', 'jpeg', 'webp', 'svg', 'gif'],
+  'video-gallery': ['mp4', 'webm', 'mov', 'mkv'],
+};
+
+// Turn a folder listing into gallery tiles (the shape a gallery pane opens with),
+// so the open-time scan and the post-mutation refresh can never drift apart.
+function buildGalleryItems(
+  dirPath: string,
+  type: 'image-gallery' | 'video-gallery',
+  items: Array<{ name: string; isDir: boolean; size: number }>,
+): Array<{ name: string; path: string; type: 'file'; size: number }> {
+  const set = GALLERY_EXTS[type];
+  const base = dirPath.replace(/\/+$/, '');
+  return items
+    .filter(i => !i.isDir && set.includes(i.name.split('.').pop()?.toLowerCase() || ''))
+    .map(i => ({ name: i.name, path: `${base}/${i.name}`, type: 'file' as const, size: i.size }));
+}
+
 // Determine whether a file requires superuser / password authentication to open.
 // Standard exclusions: mounted drives, external devices (/media/, /run/media/, /mnt/)
 // and temporary paths (/tmp/, /dev/shm/, /run/user/), unless permission fails.
@@ -1825,6 +1845,31 @@ export const storeActions = {
   },
 
   /**
+   * Re-scan a folder and refresh every image/video gallery tab pointing into it,
+   * so a copy/move/delete/rename done from the gallery's own thumbnail context
+   * menu updates its tiles at once instead of waiting for the tab to reopen.
+   */
+  refreshMediaGalleries: async (dirPath: string): Promise<void> => {
+    const dir = (dirPath || '').replace(/\/+$/, '') || '/';
+    let items: Array<{ name: string; isDir: boolean; size: number }>;
+    try {
+      items = await bridge.listDirectory(dir);
+    } catch {
+      return; // folder unreadable or gone -- leave the tiles as they are
+    }
+    setStore(prev => ({
+      panes: prev.panes.map(p => {
+        if (p.type !== 'image-gallery' && p.type !== 'video-gallery') return p;
+        const panePath = p.path || '';
+        const pdir = (panePath.slice(0, panePath.lastIndexOf('/')) || '/').replace(/\/+$/, '');
+        if (pdir !== dir) return p;
+        const tiles = buildGalleryItems(dir, p.type, items);
+        return tiles.length > 0 ? { ...p, data: tiles } : p;
+      }),
+    }));
+  },
+
+  /**
    * Rename a file/folder on disk (mv) and repoint every open pane that tracked
    * the old path (exact match, or any descendant of a renamed folder).
    */
@@ -2044,13 +2089,10 @@ export const storeActions = {
         console.warn(e);
       }
     } else if (type === 'image-gallery' || type === 'video-gallery') {
-      const set = type === 'image-gallery' ? ['png', 'jpg', 'jpeg', 'webp', 'svg', 'gif'] : ['mp4', 'webm', 'mov', 'mkv'];
       const dirPath = filePath.substring(0, filePath.lastIndexOf('/')) || '/';
       try {
         const items = await bridge.listDirectory(dirPath);
-        const mediaFiles = items
-          .filter(i => !i.isDir && set.includes(i.name.split('.').pop()?.toLowerCase() || ''))
-          .map(i => ({ name: i.name, path: `${dirPath.replace(/\/$/, '')}/${i.name}`, type: 'file' as const, size: i.size }));
+        const mediaFiles = buildGalleryItems(dirPath, type, items);
         data = mediaFiles.length > 0 ? mediaFiles : [{ name, path: filePath, type: 'file', size: 0 }];
       } catch (e: any) {
         const msg = String(e?.message || e || '');

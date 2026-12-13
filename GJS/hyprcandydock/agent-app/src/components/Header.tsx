@@ -20,6 +20,8 @@ import {
   User,
   BookOpen,
   Copy,
+  Move,
+  Trash2,
   Check,
   Pin,
   ArrowRight,
@@ -60,6 +62,10 @@ export const Header: React.FC = () => {
   // In-app rename prompt for the active tab's file (leaf-name swap on disk).
   const [renamePane, setRenamePane] = useState<FilePane | null>(null);
 
+  // Delete confirmation for the active tab's file (same rm -rf flow as the
+  // Sidebar tree's right-click Delete, gated by the themed agent-dialog).
+  const [pendingDeletePane, setPendingDeletePane] = useState<FilePane | null>(null);
+
   // Dismiss the tab menu on any outside press, Escape, or tab-row scroll.
   useEffect(() => {
     if (!tabMenu) return;
@@ -86,7 +92,10 @@ export const Header: React.FC = () => {
     return path;
   };
 
-  const runTabAction = (action: string) => {
+  const shellQuote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
+  const navFolder = () => store.projectPath || store.currentPath || '';
+
+  const runTabAction = async (action: string) => {
     const id = tabMenu?.paneId;
     setTabMenu(null);
     if (!id) return;
@@ -127,8 +136,67 @@ export const Header: React.FC = () => {
         }
         break;
       }
+      case 'copy': {
+        if (!pane?.path) break;
+        const dest = await bridge.openFileDialog({ directory: true, currentFolder: navFolder() });
+        if (!dest) break;
+        await bridge.execCommand(`cp -R ${shellQuote(pane.path)} ${shellQuote(dest)}`, navFolder() || undefined);
+        storeActions.refreshDirectory();
+        storeActions.refreshGitStatus();
+        break;
+      }
+      case 'move': {
+        if (!pane?.path) break;
+        const dest = await bridge.openFileDialog({ directory: true, currentFolder: navFolder() });
+        if (!dest) break;
+        const base = pane.path.split('/').pop() || pane.path;
+        const newPath = `${dest.replace(/\/+$/, '')}/${base}`;
+        if (newPath !== pane.path) await storeActions.renamePath(pane.path, newPath);
+        storeActions.refreshDirectory();
+        break;
+      }
+      case 'delete': {
+        if (pane?.path) setPendingDeletePane(pane);
+        break;
+      }
     }
   };
+
+  // rm -rf the tab's file (mirrors the Sidebar tree delete), then drop its tab
+  // and refresh the explorer tree + git badges.
+  const confirmDeletePane = async () => {
+    const p = pendingDeletePane;
+    setPendingDeletePane(null);
+    if (!p?.path) return;
+    await bridge.execCommand(`rm -rf -- ${shellQuote(p.path)}`, navFolder() || undefined);
+    storeActions.closePane(p.id);
+    storeActions.refreshDirectory();
+    storeActions.refreshGitStatus();
+  };
+
+  // Escape cancels, Enter accepts the tab delete prompt. The dialog is portalled
+  // into document.body, so the header's own key handling never sees either key;
+  // a window capture listener is what reliably catches them from wherever focus
+  // sits. Both land back in the editor, the view the tab belongs to.
+  useEffect(() => {
+    if (!pendingDeletePane) return;
+    const cancel = () => { setPendingDeletePane(null); storeActions.focusEditor(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        cancel();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        void confirmDeletePane();
+        storeActions.focusEditor();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDeletePane]);
 
   // Close dropdown on click outside
   useEffect(() => {
@@ -574,7 +642,7 @@ export const Header: React.FC = () => {
           );
           // Keep the menu inside the viewport.
           const left = Math.min(tabMenu.x, window.innerWidth - 210);
-          const top = Math.min(tabMenu.y, window.innerHeight - 280);
+          const top = Math.min(tabMenu.y, window.innerHeight - 420);
           return (
             <div
               className="agent-context-menu tab-context-menu"
@@ -600,6 +668,11 @@ export const Header: React.FC = () => {
               <div className="menu-separator" />
               <button disabled={!pane.path} onClick={() => runTabAction('copy-path')}><Copy size={13} /> Copy Path<span className="menu-accel">Ctrl+Alt+C</span></button>
               <button disabled={!pane.path} onClick={() => runTabAction('copy-relative')}><Copy size={13} /> Copy Relative Path</button>
+              <div className="menu-separator" />
+              <button disabled={!pane.path} onClick={() => runTabAction('copy')}><Copy size={13} /> Copy to…</button>
+              <button disabled={!pane.path} onClick={() => runTabAction('move')}><Move size={13} /> Move to…</button>
+              <div className="menu-separator" />
+              <button disabled={!pane.path} className="danger" onClick={() => runTabAction('delete')}><Trash2 size={13} /> Delete</button>
             </div>
           );
         })(),
@@ -618,6 +691,22 @@ export const Header: React.FC = () => {
           if (newPath !== p.path) void storeActions.renamePath(p.path, newPath);
         }}
       />
+      {pendingDeletePane && createPortal(
+        <div className="agent-dialog-overlay" onPointerDown={() => { setPendingDeletePane(null); storeActions.focusEditor(); }}>
+          <div className="agent-dialog" onPointerDown={(e) => e.stopPropagation()}>
+            <div className="agent-dialog-title">Delete file?</div>
+            <div className="agent-dialog-body">
+              <span className="agent-dialog-name">{pendingDeletePane.name}</span>
+              <span className="agent-dialog-hint">This removes it from disk and closes the tab. This can't be undone.</span>
+            </div>
+            <div className="agent-dialog-actions">
+              <button type="button" className="agent-dialog-btn" onClick={() => { setPendingDeletePane(null); storeActions.focusEditor(); }}>Cancel</button>
+              <button type="button" autoFocus className="agent-dialog-btn danger" onClick={() => { void confirmDeletePane(); storeActions.focusEditor(); }}>Delete</button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
     </header>
   );
 };

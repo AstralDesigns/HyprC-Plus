@@ -36,6 +36,11 @@ export interface WorkspaceFileDialogOptions {
   save?: boolean;
   suggestedName?: string;
   currentFolder?: string;
+  // Which view launched the picker, so closing it can hand the keyboard cursor
+  // back there instead of dropping it on <body>. 'composer' refocuses the chat
+  // input, 'sidebar' refocuses the active Files/Project tree; anything else
+  // falls back to whichever element held focus when the picker opened.
+  origin?: 'composer' | 'sidebar' | 'editor';
 }
 
 interface PendingDialog {
@@ -214,6 +219,9 @@ export const WorkspaceFileDialog: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>('');
   const [selectedEntry, setSelectedEntry] = useState<DirEntry | null>(null);
+  // Delete confirmation for the highlighted entry (Delete key), themed via the
+  // shared agent-dialog and running the same rm -rf as the Sidebar tree delete.
+  const [pendingDelete, setPendingDelete] = useState<DirEntry | null>(null);
   const [fileName, setFileName] = useState<string>('');
   const [filterText, setFilterText] = useState<string>('');
   const [filterKind, setFilterKind] = useState<FilterKind>('all');
@@ -236,6 +244,9 @@ export const WorkspaceFileDialog: React.FC = () => {
   const filterMenuRef = useRef<HTMLDivElement>(null);
   const placesRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  // Element that held focus when the picker opened -- the fallback restore target
+  // for call sites that don't declare an origin.
+  const returnFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     _listener = (next) => setReq(next);
@@ -329,6 +340,7 @@ export const WorkspaceFileDialog: React.FC = () => {
   useEffect(() => {
     if (!req) return;
     const opts = req.options;
+    returnFocusRef.current = (document.activeElement as HTMLElement) || null;
     const home = getWorkspaceHomeDir();
     const st = getStore();
     const sidebarDir = st.sidebarVisible
@@ -552,6 +564,55 @@ export const WorkspaceFileDialog: React.FC = () => {
     if (el) (el as HTMLElement).scrollIntoView({ block: 'nearest' });
   }, [navFocus, sidebarIdx]);
 
+  // ── Delete prompt ──────────────────────────────────────────────────────
+  // Dismiss the prompt and give the keyboard cursor back to the list that
+  // opened it, so arrow navigation resumes without an extra click.
+  const closeDeletePrompt = () => {
+    setPendingDelete(null);
+    listRef.current?.focus();
+  };
+
+  // rm -rf the confirmed entry then reload the current folder in place (no
+  // history push), clearing the cursor if it pointed at the removed item.
+  const confirmDelete = async () => {
+    const entry = pendingDelete;
+    setPendingDelete(null);
+    if (!entry) return;
+    const sq = (s: string) => `'` + s.replace(/'/g, `'\\''`) + `'`;
+    try {
+      await bridge.execCommand(`rm -rf -- ${sq(entry.path)}`);
+    } catch { /* ignore */ }
+    if (selectedEntry?.path === entry.path) setSelectedEntry(null);
+    await loadDirectory(currentDir, false);
+  };
+
+  // Escape cancels, Enter accepts. Bound on the window in the capture phase
+  // because the prompt is portalled into document.body, so it is not an ancestor
+  // of the focused element and its own onKeyDown would never fire; stopping the
+  // key here also keeps it from reaching the picker's navigation handler below.
+  // This hook must stay ABOVE the `if (!req) return null` guard: a hook placed
+  // after an early return changes the hook count between renders, and React then
+  // throws "Rendered more hooks than during the previous render" (minified #310)
+  // the first time the picker opens.
+  useEffect(() => {
+    if (!pendingDelete) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeDeletePrompt();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        void confirmDelete();
+        closeDeletePrompt();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDelete]);
+
   if (!req) return null;
 
   const opts = req.options;
@@ -564,9 +625,19 @@ export const WorkspaceFileDialog: React.FC = () => {
 
   const close = (result: string | null) => {
     const resolve = req.resolve;
+    const origin = opts.origin;
+    const restore = returnFocusRef.current;
     setStore({ dialogShowHidden: null });
     setReq(null);
     resolve(result);
+    // Hand the keyboard back to the view that opened the picker. Deferred past
+    // the unmount commit (and past the awaiting caller resuming) so the focus
+    // call isn't undone by the dialog leaving the DOM.
+    setTimeout(() => {
+      if (origin === 'composer') window.dispatchEvent(new CustomEvent('composer_focus'));
+      else if (origin === 'sidebar') storeActions.focusSidebar();
+      else restore?.focus?.();
+    }, 0);
   };
 
   const confirm = () => {
@@ -717,6 +788,15 @@ export const WorkspaceFileDialog: React.FC = () => {
     // printable keys (incl. space) are handled by type-to-filter above; plain
     // Up/Down/Left/Right stay navigation keys — only the Ctrl/Cmd variants hop.
     const mod = e.ctrlKey || e.metaKey;
+    // Delete on a highlighted list entry deletes it (same rm -rf flow as the
+    // Sidebar tree), gated by the confirm dialog. Backspace and Delete with no
+    // list selection keep the text-editing intent and hop to the filter field.
+    if (e.key === 'Delete' && navFocus === 'list' && selectedEntry) {
+      e.preventDefault();
+      e.stopPropagation();
+      setPendingDelete(selectedEntry);
+      return;
+    }
     if (e.key === 'Backspace' || e.key === 'Delete') {
       e.preventDefault();
       const input = focusFilterAtEnd();
@@ -1316,6 +1396,24 @@ export const WorkspaceFileDialog: React.FC = () => {
           </div>
         </div>
       </div>
+      {pendingDelete && (
+        <div
+          className="agent-dialog-overlay"
+          onPointerDown={(e) => { e.stopPropagation(); closeDeletePrompt(); }}
+        >
+          <div className="agent-dialog" onPointerDown={(e) => e.stopPropagation()}>
+            <div className="agent-dialog-title">Delete {pendingDelete.isDir ? 'folder' : 'file'}?</div>
+            <div className="agent-dialog-body">
+              <span className="agent-dialog-name">{pendingDelete.name}</span>
+              <span className="agent-dialog-hint">{pendingDelete.isDir ? 'This recursively removes the folder and everything in it.' : "This removes it from disk. This can't be undone."}</span>
+            </div>
+            <div className="agent-dialog-actions">
+              <button type="button" className="agent-dialog-btn" onClick={closeDeletePrompt}>Cancel</button>
+              <button type="button" autoFocus className="agent-dialog-btn danger" onClick={() => { void confirmDelete(); closeDeletePrompt(); }}>Delete</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>,
     document.body,
   );

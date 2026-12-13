@@ -688,7 +688,7 @@ export const Composer: React.FC = () => {
 
   const handleAttachFile = async () => {
     try {
-      const picked = await bridge.openFileDialog({ directory: false });
+      const picked = await bridge.openFileDialog({ directory: false, origin: 'composer' });
       if (picked) {
         const paths = picked.split(/[|\n]/).map(s => s.trim()).filter(Boolean);
         for (const p of paths) {
@@ -766,6 +766,15 @@ export const Composer: React.FC = () => {
     window.addEventListener('composer_set_text', onSetText);
     return () => window.removeEventListener('composer_set_text', onSetText);
   }, [setEditorText]);
+
+  // The workspace file picker hands the keyboard back here once an attach pick
+  // closes (see WorkspaceFileDialog's origin handling), so typing can continue
+  // without clicking into the composer again.
+  useEffect(() => {
+    const onFocus = () => { editorRef.current?.focus(); };
+    window.addEventListener('composer_focus', onFocus);
+    return () => window.removeEventListener('composer_focus', onFocus);
+  }, []);
 
   const canSend = hasContent || attachments.length > 0;
   const placeholder = store.specApprovalPending

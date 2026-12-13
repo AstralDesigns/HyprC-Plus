@@ -559,7 +559,7 @@ export const App: React.FC = () => {
 
           <aside
             className={`sidebar-panel ${store.sidebarVisible ? 'sidebar-visible' : ''}`}
-            style={{ width: `${store.sidebarWidth}px` }}
+            style={{ width: `calc(${store.sidebarWidth}px + var(--sidebar-preview-width, 300px))` }}
           >
             <Sidebar />
           </aside>

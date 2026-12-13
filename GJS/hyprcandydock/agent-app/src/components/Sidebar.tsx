@@ -37,6 +37,7 @@ import { bridge } from '../bridge';
 import { fileStatusClass, fileStatusLetter, buildFolderStatus } from '../utils/gitStatus';
 import { FileIcon } from '../utils/fileIcons';
 import { RenameDialog } from './RenameDialog';
+import { getMediaUrl } from '../utils/media';
 
 // ── Storage device types ──────────────────────────────────────────────────────
 interface StorageDevice {
@@ -237,6 +238,16 @@ function formatSize(bytes?: number): string {
 
 type ProjectEntry = { name: string; isDir: boolean; size: number; path: string; relPath?: string };
 
+// Extension buckets for the sidebar preview pane (mirrors WorkspaceFileDialog).
+const PREVIEW_IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico']);
+const PREVIEW_VIDEO_EXTS = new Set(['mp4', 'webm', 'mkv', 'mov', 'avi', 'm4v']);
+const PREVIEW_AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus']);
+
+function extOfPreview(name: string): string {
+  const i = name.lastIndexOf('.');
+  return i > 0 ? name.slice(i + 1).toLowerCase() : '';
+}
+
 export const Sidebar: React.FC = () => {
   const [store] = useStore();
   // One representative status per folder (highest-ranked descendant), used for
@@ -278,6 +289,31 @@ export const Sidebar: React.FC = () => {
       window.removeEventListener('keydown', onKey);
     };
   }, [contextMenu]);
+
+  // Escape cancels, Enter accepts the delete prompt. The dialog is portalled into
+  // document.body, so it is not an ancestor of the focused search input and the
+  // panel's own onKeyDown never sees either key -- listen on the window in the
+  // capture phase and stop them there, then hand focus back to the sidebar.
+  useEffect(() => {
+    if (!pendingDelete) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setPendingDelete(null);
+        storeActions.focusSidebar();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        void confirmDelete();
+        storeActions.focusSidebar();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDelete]);
+
   const sidebarPanelRef = useRef<HTMLDivElement>(null);
   const projectTreeRef = useRef<HTMLDivElement>(null);
   const fileSearchInputRef = useRef<HTMLInputElement>(null);
@@ -427,7 +463,7 @@ export const Sidebar: React.FC = () => {
     if (action === 'delete') { setPendingDelete(entry); return; }
     if (action === 'rename') { setPendingRename(entry); return; }
     if (action === 'copy' || action === 'move') {
-      const destination = await bridge.openFileDialog({ directory: true, currentFolder: navFolder() });
+      const destination = await bridge.openFileDialog({ directory: true, currentFolder: navFolder(), origin: 'sidebar' });
       if (!destination) return;
       await bridge.execCommand(`${action === 'copy' ? 'cp -R' : 'mv'} ${shellQuote(entry.path)} ${shellQuote(destination)}`, navFolder() || undefined);
       await refreshAfterMutation(entry.path, destination);
@@ -732,6 +768,76 @@ export const Sidebar: React.FC = () => {
     folderChildren,
   ]);
 
+  // ── Right-side preview pane ──────────────────────────────────────────────
+  // Mirrors the workspace file dialog preview and follows the keyboard/click
+  // highlight (selectedPath), so it always describes the row that the context
+  // menu and Delete key act on. Size is enriched from whichever list currently
+  // holds the entry, since the nav items only carry path + kind.
+  const previewEntry = useMemo(() => {
+    if (!selectedPath) return null;
+    const item = navigableItems.find(it => it.id === selectedPath);
+    if (!item) return null;
+    const src =
+      fileResults?.find(e => e.path === item.path)
+      ?? projectResults?.find(e => e.path === item.path)
+      ?? projectFiles.find(e => e.path === item.path)
+      ?? Object.values(folderChildren).flat().find(e => e.path === item.path)
+      ?? filteredFiles.find(i => i.path === item.path);
+    return {
+      name: item.path.split('/').filter(Boolean).pop() || item.path,
+      isDir: item.isDir,
+      size: Number((src as { size?: number } | undefined)?.size) || 0,
+      path: item.path,
+    };
+  }, [selectedPath, navigableItems, fileResults, projectResults, projectFiles, folderChildren, filteredFiles]);
+
+  const previewExt = previewEntry ? extOfPreview(previewEntry.name) : '';
+  const previewIsImg = Boolean(previewEntry && !previewEntry.isDir && PREVIEW_IMAGE_EXTS.has(previewExt));
+  const previewIsVid = Boolean(previewEntry && !previewEntry.isDir && PREVIEW_VIDEO_EXTS.has(previewExt));
+  const previewIsAud = Boolean(previewEntry && !previewEntry.isDir && PREVIEW_AUDIO_EXTS.has(previewExt));
+
+  const [previewText, setPreviewText] = useState('');
+  const [previewError, setPreviewError] = useState('');
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  // Text sniffing is keyed on the path so re-renders of the surrounding lists
+  // don't refetch; media/directories never hit the bridge at all.
+  const previewPath = previewEntry?.path ?? '';
+  const previewIsDir = Boolean(previewEntry?.isDir);
+  const previewSize = previewEntry?.size ?? 0;
+  useEffect(() => {
+    if (!previewPath || previewIsDir || previewIsImg || previewIsVid || previewIsAud) {
+      setPreviewText('');
+      setPreviewError('');
+      setPreviewLoading(false);
+      return;
+    }
+    if (previewSize > 512 * 1024) {
+      setPreviewText('');
+      setPreviewError('Binary or large file — preview skipped');
+      setPreviewLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setPreviewLoading(true);
+    setPreviewError('');
+    bridge
+      .readFile(previewPath, 0, 120)
+      .then((content) => {
+        if (cancelled) return;
+        setPreviewText(String(content ?? '').slice(0, 12000));
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setPreviewText('');
+        setPreviewError(String(err?.message || err || 'Preview unavailable'));
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [previewPath, previewIsDir, previewSize, previewIsImg, previewIsVid, previewIsAud]);
+
   // Keep selection valid as items change; scroll newly selected items into view.
   useEffect(() => {
     if (selectedPath && !navigableItems.some(item => item.id === selectedPath)) {
@@ -839,6 +945,29 @@ export const Sidebar: React.FC = () => {
       return;
     }
 
+    // Delete key removes the keyboard-highlighted tree entry through the same
+    // pendingDelete -> confirm -> rm -rf flow as the right-click menu. Arrow-key
+    // navigation keeps DOM focus inside the auto-focused search input, so the key
+    // must be honoured there too; it only defers to text editing while the search
+    // box actually holds a query.
+    if (e.key === 'Delete' && selectedPath) {
+      const activeSearch = store.sidebarMode === 'project' ? projectSearch : filterSearch;
+      if (!activeSearch.trim()) {
+        const item = navigableItems.find(it => it.id === selectedPath);
+        if (item) {
+          e.preventDefault();
+          e.stopPropagation();
+          setPendingDelete({
+            name: item.path.split('/').pop() || item.path,
+            isDir: item.isDir,
+            size: 0,
+            path: item.path,
+          });
+          return;
+        }
+      }
+    }
+
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter') {
       return;
     }
@@ -873,7 +1002,7 @@ export const Sidebar: React.FC = () => {
 
   const handlePickProjectFolder = async () => {
     try {
-      const picked = await bridge.openFileDialog({ directory: true, currentFolder: store.projectPath });
+      const picked = await bridge.openFileDialog({ directory: true, currentFolder: store.projectPath, origin: 'sidebar' });
       if (picked) {
         setStore({ projectPath: picked });
         loadProjectDir(picked);
@@ -1041,6 +1170,7 @@ export const Sidebar: React.FC = () => {
 
       </div>
 
+      <div className="sidebar-body-row">
       {store.sidebarMode === 'files' ? (
         /* Files Mode */
         <div className="sidebar-files-mode">
@@ -1271,6 +1401,59 @@ export const Sidebar: React.FC = () => {
           </div>
         </div>
       )}
+        {/* Fixed-width preview for the highlighted entry (Files + Project tabs) */}
+        <aside className="sidebar-preview-pane">
+          {!previewEntry ? (
+            <div className="ws-fd-preview-empty">
+              <FolderOpen size={22} color="var(--text-muted)" />
+              <span>Select a file or folder to preview</span>
+            </div>
+          ) : previewEntry.isDir ? (
+            <div className="ws-fd-preview-meta">
+              <Folder size={30} color="var(--accent-yellow)" />
+              <div className="ws-fd-preview-name">{previewEntry.name}</div>
+              <div className="ws-fd-preview-sub">Folder</div>
+              <div className="ws-fd-preview-path">{previewEntry.path}</div>
+            </div>
+          ) : previewIsImg ? (
+            <div className="ws-fd-preview-media-wrap">
+              <img src={getMediaUrl(previewEntry.path)} alt={previewEntry.name} className="ws-fd-preview-img" />
+              <div className="ws-fd-preview-caption">
+                <span>{previewEntry.name}</span>
+                <span>{formatSize(previewEntry.size)}</span>
+              </div>
+            </div>
+          ) : previewIsVid ? (
+            <div className="ws-fd-preview-media-wrap">
+              <video src={getMediaUrl(previewEntry.path)} controls muted className="ws-fd-preview-video" />
+              <div className="ws-fd-preview-caption">
+                <span>{previewEntry.name}</span>
+                <span>{formatSize(previewEntry.size)}</span>
+              </div>
+            </div>
+          ) : previewIsAud ? (
+            <div className="ws-fd-preview-meta">
+              <Music size={26} color="var(--accent-green)" />
+              <div className="ws-fd-preview-name">{previewEntry.name}</div>
+              <audio src={getMediaUrl(previewEntry.path)} controls style={{ width: '100%', marginTop: '8px' }} />
+            </div>
+          ) : (
+            <div className="ws-fd-preview-text-wrap">
+              <div className="ws-fd-preview-caption">
+                <span>{previewEntry.name}</span>
+                <span>{formatSize(previewEntry.size)}</span>
+              </div>
+              {previewLoading ? (
+                <div className="sidebar-empty-notice">Loading…</div>
+              ) : previewError ? (
+                <div className="ws-fd-preview-empty">{previewError}</div>
+              ) : (
+                <pre className="ws-fd-preview-pre">{previewText || '(empty file)'}</pre>
+              )}
+            </div>
+          )}
+        </aside>
+      </div>
       {contextMenu && createPortal(
         (() => {
           const flipUp = contextMenu.y + 190 > window.innerHeight;
@@ -1294,7 +1477,7 @@ export const Sidebar: React.FC = () => {
         document.body,
       )}
       {pendingDelete && createPortal(
-        <div className="agent-dialog-overlay" onPointerDown={() => { setPendingDelete(null); storeActions.focusEditor(); }}>
+        <div className="agent-dialog-overlay" onPointerDown={() => { setPendingDelete(null); storeActions.focusSidebar(); }}>
           <div className="agent-dialog" onPointerDown={(event) => event.stopPropagation()}>
             <div className="agent-dialog-title">Delete {pendingDelete.isDir ? 'folder' : 'file'}?</div>
             <div className="agent-dialog-body">
@@ -1303,8 +1486,8 @@ export const Sidebar: React.FC = () => {
               {pendingDelete.isDir && <span className="agent-dialog-hint">This recursively removes the folder and everything in it.</span>}
             </div>
             <div className="agent-dialog-actions">
-              <button type="button" className="agent-dialog-btn" onClick={() => { setPendingDelete(null); storeActions.focusEditor(); }}>Cancel</button>
-              <button type="button" className="agent-dialog-btn danger" onClick={() => { void confirmDelete(); storeActions.focusEditor(); }}>Delete</button>
+              <button type="button" className="agent-dialog-btn" onClick={() => { setPendingDelete(null); storeActions.focusSidebar(); }}>Cancel</button>
+              <button type="button" autoFocus className="agent-dialog-btn danger" onClick={() => { void confirmDelete(); storeActions.focusSidebar(); }}>Delete</button>
             </div>
           </div>
         </div>,

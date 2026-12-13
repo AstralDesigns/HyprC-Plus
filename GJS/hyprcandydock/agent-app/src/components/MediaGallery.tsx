@@ -1,6 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { X, Image as ImageIcon, Video, Plus, Check } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Image as ImageIcon, Video, Plus, Check, Copy, Move, Clipboard, PenLine, Trash2 } from 'lucide-react';
 import { useStore, storeActions, FileSystemItem } from '../store';
+import { bridge } from '../bridge';
+import { RenameDialog } from './RenameDialog';
 import { getMediaUrl } from '../utils/media';
 
 interface MediaGalleryProps {
@@ -61,6 +64,101 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({ mediaItems, mediaTyp
 
   const currentItem = lightboxIndex !== null ? mediaItems[lightboxIndex] : null;
 
+  // ── Thumbnail context menu (same actions as the Sidebar tree) ──────────
+  const [menu, setMenu] = useState<{ x: number; y: number; item: FileSystemItem } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<FileSystemItem | null>(null);
+  const [pendingRename, setPendingRename] = useState<FileSystemItem | null>(null);
+
+  const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/')) || '/';
+  const shellQuote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
+
+  // Close the tile menu on outside press, blur or Escape (mirrors the Sidebar).
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('blur', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('blur', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [menu]);
+
+  // Tiles are a snapshot taken when the tab opened, so re-scan the folder after
+  // every mutation and keep the sidebar tree in step with it.
+  const afterMutation = async (dir: string) => {
+    await storeActions.refreshMediaGalleries(dir);
+    storeActions.refreshDirectory();
+  };
+
+  const runMediaAction = async (action: 'copy' | 'move' | 'delete' | 'rename' | 'copy-path') => {
+    const entry = menu?.item;
+    setMenu(null);
+    if (!entry) return;
+    if (action === 'copy-path') { void bridge.copyToClipboard(entry.path); return; }
+    if (action === 'delete') { setPendingDelete(entry); return; }
+    if (action === 'rename') { setPendingRename(entry); return; }
+    if (action === 'copy' || action === 'move') {
+      const dir = dirOf(entry.path);
+      const destination = await bridge.openFileDialog({ directory: true, currentFolder: dir });
+      if (!destination) return;
+      await bridge.execCommand(`${action === 'copy' ? 'cp -R' : 'mv'} ${shellQuote(entry.path)} ${shellQuote(destination)}`, dir);
+      await afterMutation(dir);
+    }
+  };
+
+  const confirmDelete = async () => {
+    const entry = pendingDelete;
+    setPendingDelete(null);
+    if (!entry) return;
+    const dir = dirOf(entry.path);
+    await bridge.execCommand(`rm -rf -- ${shellQuote(entry.path)}`, dir);
+    await afterMutation(dir);
+  };
+
+  // Rename in place: swap only the leaf name under the current parent, then
+  // re-scan (renamePath already re-points the tab and any open panes).
+  const confirmRename = async (newName: string) => {
+    const entry = pendingRename;
+    setPendingRename(null);
+    if (!entry || !newName) return;
+    const dir = dirOf(entry.path);
+    const newPath = `${dir === '/' ? '' : dir}/${newName}`;
+    if (newPath === entry.path) return;
+    await storeActions.renamePath(entry.path, newPath);
+    await afterMutation(dir);
+  };
+
+  // Escape cancels, Enter accepts the delete prompt -- window capture because the
+  // dialog is portalled into document.body, and to keep the keys from reaching the
+  // lightbox navigation handler underneath.
+  useEffect(() => {
+    if (!pendingDelete) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setPendingDelete(null);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        void confirmDelete();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDelete]);
+
+  // A delete shortens the tile list; if the open lightbox now points past its
+  // end, close it rather than showing whatever neighbour shifted into the index.
+  useEffect(() => {
+    if (lightboxIndex !== null && lightboxIndex >= mediaItems.length) setLightboxIndex(null);
+  }, [lightboxIndex, mediaItems.length]);
+
   return (
     <div className="media-gallery-container">
       <div className="media-gallery-grid">
@@ -71,6 +169,10 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({ mediaItems, mediaTyp
               key={item.path}
               className="media-card group"
               onClick={() => openLightbox(index)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setMenu({ x: e.clientX, y: e.clientY, item });
+              }}
               title={item.name}
             >
               {mediaType === 'image' ? (
@@ -118,15 +220,6 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({ mediaItems, mediaTyp
 
       {lightboxIndex !== null && currentItem && (
         <div className="media-lightbox-overlay" onClick={closeLightbox}>
-          <button
-            type="button"
-            className="lightbox-close-btn"
-            onClick={closeLightbox}
-            title="Close (Esc)"
-          >
-            <X size={20} />
-          </button>
-
           {mediaItems.length > 1 && (
             <>
               <button
@@ -186,6 +279,56 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({ mediaItems, mediaTyp
           </div>
         </div>
       )}
+      {menu && createPortal(
+        (() => {
+          const flipUp = menu.y + 190 > window.innerHeight;
+          const posStyle: React.CSSProperties = {
+            left: Math.min(menu.x, Math.max(8, window.innerWidth - 180)),
+            ...(flipUp
+              ? { bottom: Math.max(8, window.innerHeight - menu.y) }
+              : { top: Math.max(8, menu.y) }),
+          };
+          return (
+            <div
+              className="agent-context-menu tab-context-menu"
+              style={posStyle}
+              onPointerDown={(event) => event.stopPropagation()}
+              onContextMenu={(event) => event.preventDefault()}
+            >
+              <button onClick={() => void runMediaAction('copy')}><Copy size={12} /> Copy to...</button>
+              <button onClick={() => void runMediaAction('move')}><Move size={12} /> Move to...</button>
+              <button onClick={() => void runMediaAction('copy-path')}><Clipboard size={12} /> Copy path</button>
+              <div className="menu-separator" />
+              <button onClick={() => void runMediaAction('rename')}><PenLine size={12} /> Rename</button>
+              <button className="danger" onClick={() => void runMediaAction('delete')}><Trash2 size={12} /> Delete</button>
+            </div>
+          );
+        })(),
+        document.body,
+      )}
+      {pendingDelete && createPortal(
+        <div className="agent-dialog-overlay" onPointerDown={() => setPendingDelete(null)}>
+          <div className="agent-dialog" onPointerDown={(event) => event.stopPropagation()}>
+            <div className="agent-dialog-title">Delete file?</div>
+            <div className="agent-dialog-body">
+              <span className="agent-dialog-name">{pendingDelete.name}</span>
+              <span className="agent-dialog-hint">This removes it from disk. This can't be undone.</span>
+            </div>
+            <div className="agent-dialog-actions">
+              <button type="button" className="agent-dialog-btn" onClick={() => setPendingDelete(null)}>Cancel</button>
+              <button type="button" autoFocus className="agent-dialog-btn danger" onClick={() => void confirmDelete()}>Delete</button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+      <RenameDialog
+        open={pendingRename !== null}
+        initialName={pendingRename?.name ?? ''}
+        title="Rename file"
+        onCancel={() => setPendingRename(null)}
+        onSubmit={(newName) => void confirmRename(newName)}
+      />
     </div>
   );
 };

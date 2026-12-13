@@ -1,4 +1,10 @@
 :root {
+  /* ── Shared preview-pane geometry ─────────────────────────────────────── */
+  /* The sidebar preview column is always fixed; the file dialog preview is
+     double it. Both read these tokens so the two stay proportional. */
+  --sidebar-preview-width: 300px;
+  --ws-fd-preview-width: 480px;
+
   /* ── Matugen Material You tokens (live-injected by GJS) ─────────────── */
   --matugen-primary: #a0c9dc;
   --matugen-on-primary: #003544;
@@ -1220,6 +1226,10 @@ textarea {
   justify-content: space-between;
   gap: 8px;
   flex-shrink: 0;
+  /* The Files/Project switcher belongs to the dynamic list column only -- stay
+     clear of the fixed preview pane that occupies the panel's right edge. */
+  width: calc(100% - var(--sidebar-preview-width));
+  max-width: calc(100% - var(--sidebar-preview-width));
 }
 
 .sidebar-mode-switcher {
@@ -1265,9 +1275,32 @@ textarea {
 .sidebar-project-mode {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+/* Sidebar body: the file/folder column stays dynamic while the preview column
+   next to it keeps a fixed width, so resizing the sidebar only moves the list. */
+.sidebar-body-row {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+.sidebar-preview-pane {
+  flex: 0 0 var(--sidebar-preview-width);
+  width: var(--sidebar-preview-width);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 10px;
+  border-left: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--matugen-surface-container-low, #142026) 55%, transparent);
 }
 
 .sidebar-nav-actions {
@@ -6999,8 +7032,8 @@ textarea {
 
 /* ── Wide 3-pane WorkspaceFileDialog ──────────────────────────────────── */
 .ws-fd-dialog {
-  width: min(760px, 88vw);
-  max-width: 92vw;
+  width: min(1000px, 94vw);
+  max-width: 96vw;
   height: min(580px, 84vh);
   max-height: 88vh;
   display: flex;
@@ -7125,7 +7158,7 @@ textarea {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(150px, 185px) minmax(240px, 1fr) minmax(190px, 240px);
+  grid-template-columns: minmax(150px, 185px) minmax(240px, 1fr) minmax(380px, var(--ws-fd-preview-width));
 }
 
 .ws-fd-places {

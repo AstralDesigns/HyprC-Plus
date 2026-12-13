@@ -327,7 +327,7 @@ class AgentBridge {
     return this.postToHost('list_directory', { path, password });
   }
 
-  public openFileDialog(options?: { title?: string; directory?: boolean; currentFolder?: string }): Promise<string | null> {
+  public openFileDialog(options?: { title?: string; directory?: boolean; currentFolder?: string; origin?: 'composer' | 'sidebar' | 'editor' }): Promise<string | null> {
     const internal = requestWorkspaceFileDialog({ ...(options || {}), save: false });
     if (internal) return internal;
     return this.postToHost('file_dialog', options || {});
@@ -337,7 +337,7 @@ class AgentBridge {
    * Internal workspace "Save As" picker (falls back to host portal if unmounted).
    * Returns the chosen target path without creating it — the caller writes the bytes.
    */
-  public saveFileDialog(options?: { title?: string; suggestedName?: string; currentFolder?: string }): Promise<string | null> {
+  public saveFileDialog(options?: { title?: string; suggestedName?: string; currentFolder?: string; origin?: 'composer' | 'sidebar' | 'editor' }): Promise<string | null> {
     const internal = requestWorkspaceFileDialog({ ...(options || {}), save: true });
     if (internal) return internal;
     return this.postToHost('file_dialog', { ...(options || {}), save: true });
