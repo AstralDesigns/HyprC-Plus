@@ -4,6 +4,7 @@ GTK_FILE="$HOME/.config/gtk-3.0/settings.ini"
 ICON_HOOK="$HOME/.config/hyprcandy/hooks/update_icon_theme.sh"
 
 while [ ! -f "$GTK_FILE" ]; do sleep 1; done
+
 "$ICON_HOOK"
 
 # Track previous values to avoid redundant hook calls

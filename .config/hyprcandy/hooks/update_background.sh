@@ -79,3 +79,6 @@ else
     [[ ! -f "$WAYPAPER_CONFIG" ]] && echo "⚠️  waypaper config not found: $WAYPAPER_CONFIG"
     [[ ! -f "$SDDM_CONF" ]]      && echo "⚠️  SDDM config not found: $SDDM_CONF"
 fi
+
+# Refresh the HyprCandy greeter runtime (palettes + wallpaper -> hyprcandy-shared)
+sudo -n "$HOME/.config/quickshell/bar/scripts/greeter-sync.sh" >/dev/null 2>&1 || true
