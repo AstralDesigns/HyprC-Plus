@@ -4426,7 +4426,7 @@ PanelWindow {
                             CCSection { text: "Icon" }
                             CCSlider {
                                 label: "Icon Size"
-                                from: 24; to: 96; stepSize: 4
+                                from: 24; to: 52; stepSize: 2
                                 value: Config.launcherIconSize
                                 onMoved: function(v) {
                                     Config.launcherIconSize = Math.round(v)
