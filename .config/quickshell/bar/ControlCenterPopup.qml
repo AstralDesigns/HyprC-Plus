@@ -1386,7 +1386,7 @@ PanelWindow {
                             { icon: "󰇜", label: "Bar",        idx: 0 },
                             { icon: "󰔎", label: "Themes",     idx: 2 },
                             { icon: "󰍹", label: "Display",    idx: 3 },
-                            { icon: "󰮫", label: "Menus",      idx: 4 },
+                            { icon: "󰮫", label: "Launcher",   idx: 4 },
                             { icon: "󰍂", label: "Greeter",    idx: 5 },
                             { icon: "󰌾", label: "Lockscreen", idx: 11 },
                             { icon: "󰌌", label: "Keybinds",   idx: 7 },
