@@ -943,6 +943,28 @@ function buildGalleryItems(
     .map(i => ({ name: i.name, path: `${base}/${i.name}`, type: 'file' as const, size: i.size }));
 }
 
+// Tab label for a media gallery: the containing folder, since the surface lists
+// that folder rather than whichever picture was clicked to open it.
+function galleryFolderLabel(filePath: string): string {
+  const dir = filePath.slice(0, filePath.lastIndexOf('/'));
+  const leaf = dir.slice(dir.lastIndexOf('/') + 1);
+  return leaf || '/';
+}
+
+// Immediate parent directory of a file path ('/' for a top-level file).
+function parentDirOfPath(filePath: string): string {
+  return filePath.slice(0, filePath.lastIndexOf('/')) || '/';
+}
+
+// Tab label after a path change: media galleries keep naming their folder (the
+// surface IS the folder, not whichever file opened it), everything else takes the
+// leaf file name.
+function paneLabelAfterMove(pane: FilePane, path: string): string {
+  return pane.type === 'image-gallery' || pane.type === 'video-gallery'
+    ? galleryFolderLabel(path)
+    : (path.split('/').pop() || path);
+}
+
 // Determine whether a file requires superuser / password authentication to open.
 // Standard exclusions: mounted drives, external devices (/media/, /run/media/, /mnt/)
 // and temporary paths (/tmp/, /dev/shm/, /run/user/), unless permission fails.
@@ -1165,7 +1187,9 @@ export const storeActions = {
       // Target is a file: read with password and open/update as editable
       const content = await bridge.readFile(filePath, undefined, undefined, password);
       const meta = metaFromPath(filePath);
-      const name = meta.name;
+      const name = (meta.type === 'image-gallery' || meta.type === 'video-gallery')
+        ? galleryFolderLabel(filePath)
+        : meta.name;
       const type = meta.type;
       const language = meta.language;
 
@@ -1832,7 +1856,7 @@ export const storeActions = {
     const meta = metaFromPath(newPath);
     setStore(prev => ({
       panes: prev.panes.map(p => p.id === paneId ? {
-        ...p, path: newPath, name: meta.name, type: meta.type, language: meta.language,
+        ...p, path: newPath, name: (meta.type === 'image-gallery' || meta.type === 'video-gallery') ? galleryFolderLabel(newPath) : meta.name, type: meta.type, language: meta.language,
         isUnsaved: false, savedContent: pane.content, diskMtime: undefined, externalChanged: false,
       } : p),
       activePaneId: paneId,
@@ -1863,8 +1887,9 @@ export const storeActions = {
         const panePath = p.path || '';
         const pdir = (panePath.slice(0, panePath.lastIndexOf('/')) || '/').replace(/\/+$/, '');
         if (pdir !== dir) return p;
-        const tiles = buildGalleryItems(dir, p.type, items);
-        return tiles.length > 0 ? { ...p, data: tiles } : p;
+        // An empty listing is a real result (the last picture was deleted or moved
+        // out), so it must clear the grid rather than leave dead tiles behind.
+        return { ...p, data: buildGalleryItems(dir, p.type, items) };
       }),
     }));
   },
@@ -1883,11 +1908,11 @@ export const storeActions = {
     setStore(prev => ({
       panes: prev.panes.map(p => {
         if (p.path === oldPath) {
-          return { ...p, path: newPath, name: (newPath.split('/').pop() || newPath), diskMtime: undefined };
+          return { ...p, path: newPath, name: paneLabelAfterMove(p, newPath), diskMtime: undefined };
         }
         if (p.path && p.path.startsWith(prefix)) {
           const np = newPath + p.path.slice(oldPath.length);
-          return { ...p, path: np, name: (np.split('/').pop() || np), diskMtime: undefined };
+          return { ...p, path: np, name: paneLabelAfterMove(p, np), diskMtime: undefined };
         }
         return p;
       }),
@@ -1997,6 +2022,17 @@ export const storeActions = {
       dirty[path] = true; // a watched dir that itself moved/created matches by its own path
     }
     setStore(prev => ({ fsDirtyDirs: dirty, fsRev: prev.fsRev + 1 }));
+
+    // A media gallery tab holds a folder snapshot taken when it opened, so a file
+    // added or removed anywhere in that folder has to re-scan it. Done here rather
+    // than in MediaGallery so background (unmounted) gallery tabs stay current.
+    const galleryDirs = new Set<string>();
+    for (const p of st.panes) {
+      if (p.type !== 'image-gallery' && p.type !== 'video-gallery') continue;
+      const dir = parentDirOfPath(p.path || '');
+      if (dirty[dir] || dirty[`${dir}/`]) galleryDirs.add(dir);
+    }
+    for (const dir of Array.from(galleryDirs)) void storeActions.refreshMediaGalleries(dir);
   },
 
   createNewFile: () => {
@@ -2051,6 +2087,28 @@ export const storeActions = {
     }
     filePath = targetPath;
 
+    const meta = metaFromPath(filePath);
+    const isGalleryType = meta.type === 'image-gallery' || meta.type === 'video-gallery';
+
+    // A media gallery tab stands for its whole folder, so opening any other
+    // picture or clip from that folder reuses the existing tab (re-pointed at the
+    // newly clicked file) instead of stacking duplicate "Screenshots" tabs.
+    if (isGalleryType) {
+      const parentDir = parentDirOfPath(filePath);
+      const twin = currentState.panes.find(p => p.type === meta.type
+        && parentDirOfPath(p.path || '') === parentDir);
+      if (twin) {
+        setStore(prev => ({
+          panes: prev.panes.map(p => p.id === twin.id ? { ...p, path: filePath } : p),
+          activePaneId: twin.id,
+          activeOpenFile: twin.id,
+          editorFocusToken: prev.editorFocusToken + 1,
+        }));
+        void storeActions.refreshMediaGalleries(parentDir);
+        return;
+      }
+    }
+
     // If the file is already open in a pane, switch directly to it
     const existing = currentState.panes.find(p => p.id === filePath);
     if (existing) {
@@ -2062,8 +2120,7 @@ export const storeActions = {
       return;
     }
 
-    const meta = metaFromPath(filePath);
-    const name = meta.name;
+    const name = isGalleryType ? galleryFolderLabel(filePath) : meta.name;
     let type: FilePaneType = meta.type;
     let language = meta.language;
     let content = '';

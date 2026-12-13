@@ -162,6 +162,11 @@ export const MediaGallery: React.FC<MediaGalleryProps> = ({ mediaItems, mediaTyp
   return (
     <div className="media-gallery-container">
       <div className="media-gallery-grid">
+        {mediaItems.length === 0 && (
+          <div className="media-gallery-empty">
+            No {mediaType === 'image' ? 'images' : 'videos'} left in this folder.
+          </div>
+        )}
         {mediaItems.map((item, index) => {
           const inContext = mediaType === 'image' ? isInContext(item.path) : false;
           return (

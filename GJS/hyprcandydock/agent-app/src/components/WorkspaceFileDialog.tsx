@@ -872,13 +872,11 @@ export const WorkspaceFileDialog: React.FC = () => {
         return;
       }
       if (entry.isDir) {
-        if (isDirMode) {
-          confirm();
-          return;
-        }
-        // Enter navigates into the folder (like double-click) rather than
-        // expanding the inline tree, so later filter typing is scoped to the
-        // new folder. The row chevron still expands a folder in place.
+        // Enter descends into the folder in every mode, same as double-click. In
+        // Select-Folder mode it must NOT confirm: the returned path is the
+        // copy/move destination, so firing on a folder the user only meant to
+        // open would silently target its parent. Choosing the highlighted folder
+        // is the explicit Select button (which falls back to the current folder).
         setSelectedEntry(null);
         setFilterText('');
         void loadDirectory(entry.path);

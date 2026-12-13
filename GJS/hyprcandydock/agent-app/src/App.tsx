@@ -494,6 +494,37 @@ export const App: React.FC = () => {
     return () => { clearInterval(id); window.removeEventListener('focus', drain); };
   }, []);
 
+  // mtime fallback for media galleries. The drain above is the fast path, but if
+  // the host has no inotifywait a gallery's tiles would never change, since they
+  // are a folder snapshot. Same directory-mtime approach the Sidebar uses for the
+  // tree; a bare early return when no gallery tab is open, so the tick is free.
+  useEffect(() => {
+    const dirMtimes: Record<string, number> = {};
+    const poll = async () => {
+      const dirs = Array.from(new Set(
+        getStore()
+          .panes
+          .filter(p => p.type === 'image-gallery' || p.type === 'video-gallery')
+          .map(p => (p.path || '').slice(0, (p.path || '').lastIndexOf('/')) || '/'),
+      ));
+      if (!dirs.length) return;
+      let res: Record<string, number>;
+      try { res = await bridge.statFiles([], dirs); } catch { return; }
+      for (const d of dirs) {
+        const m = res[d];
+        if (!m) { delete dirMtimes[d]; continue; }
+        const prev = dirMtimes[d];
+        if (prev === undefined) { dirMtimes[d] = m; continue; }
+        if (m === prev) continue;
+        dirMtimes[d] = m;
+        void storeActions.refreshMediaGalleries(d);
+      }
+    };
+    void poll();
+    const timer = setInterval(poll, 5000);
+    return () => clearInterval(timer);
+  }, []);
+
   // Gumroad Agents subscription re-validation. Hourly (and once at boot) verify
   // the stored key: an active signal refreshes the grace clock. A confirmed
   // inactive key keeps the UI unlocked for a 24h grace — long enough for Gumroad

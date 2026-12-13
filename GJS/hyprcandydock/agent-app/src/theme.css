@@ -2749,6 +2749,15 @@ textarea {
   gap: 12px;
 }
 
+/* Shown when every media file in the folder has been deleted or moved away. */
+.media-gallery-empty {
+  grid-column: 1 / -1;
+  padding: 40px 12px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
 .media-card {
   position: relative;
   aspect-ratio: 1;
