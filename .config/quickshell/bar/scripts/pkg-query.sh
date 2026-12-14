@@ -12,6 +12,10 @@
 #   pkg-query.sh installed        -> explicit native pkgs + installed flatpak apps
 #   pkg-query.sh search <query>   -> merged native + AUR + Flathub matches
 #
+# <query> is matched naturally: package names separate words with '-', '_' or '.'
+# ('qoder-ide-bin'), so typing them spaced ('qoder ide bin') - or run together -
+# finds the same row. See "natural query matching" below.
+#
 # Backends are auto-detected and silently skipped when their binary is absent,
 # so the tab degrades to whatever the OS actually has. Never requires privilege.
 # The heavy lifting (tool-output parsing + JSON escaping) is done in python3.
@@ -58,6 +62,68 @@ def flatpak_size(v):
     """flatpak's size column is bytes; humanise it, pass anything else through."""
     v = (v or "").strip()
     return human_size(v) if v.isdigit() else v
+
+
+# ── natural query matching ───────────────────────────────────────────────
+# A query is split on the separators people type and the ones package names use,
+# then EVERY token must hit the same record:
+#   token in name  OR  in the name with its separators stripped  OR  in desc
+# So "qoder ide bin", "qoder-ide-bin" and "qoderidebin" all match qoder-ide-bin,
+# while a single-token query keeps the original plain substring behaviour.
+# '+' is deliberately NOT a separator (a query like "c++" would otherwise decay
+# into "c" and match the whole database).
+SEP_RE = re.compile(r"[-_.\s]+")
+
+
+def q_tokens(q):
+    return [t for t in SEP_RE.split((q or "").strip().lower()) if t]
+
+
+def q_match(toks, name, desc):
+    """AND-match of every query token against one record. No tokens -> match all."""
+    if not toks:
+        return True
+    n = (name or "").lower()
+    nc = SEP_RE.sub("", n)
+    d = (desc or "").lower()
+    for t in toks:
+        if t not in n and t not in nc and t not in d:
+            return False
+    return True
+
+
+def q_rank(toks, name, desc):
+    """Coarse relevance so the per-backend cap keeps the useful rows:
+    0 = every token hits the name, 1 = the name starts with the first token,
+    2 = some token hits the name, 3 = description-only match."""
+    if not toks:
+        return 2
+    n = (name or "").lower()
+    nc = SEP_RE.sub("", n)
+    if all(t in n or t in nc for t in toks):
+        return 0
+    if n.startswith(toks[0]) or nc.startswith(SEP_RE.sub("", toks[0])):
+        return 1
+    for t in toks:
+        if t in n or t in nc:
+            return 2
+    return 3
+
+
+def q_sort(toks, recs):
+    """Relevance order before the cap (rank, then the more canonical shorter name,
+    then name); the UI applies its own sort on top."""
+    return sorted(recs, key=lambda r: (q_rank(toks, r.get("name"), r.get("description")),
+                                       len(SEP_RE.sub("", str(r.get("name", "")).lower())),
+                                       str(r.get("name", "")).lower()))
+
+
+def q_regex(q):
+    """pacman -Ss takes a regex, so let any run of characters stand between the
+    tokens: 'qoder ide bin' -> 'qoder.*ide.*bin', which also covers the hyphenated
+    name. Tokens are escaped first so a literal '.' in a query stays literal."""
+    toks = q_tokens(q)
+    return ".*".join(re.escape(t) for t in toks) if toks else q
 
 
 def installed_size_map():
@@ -140,7 +206,8 @@ def flatpak_installed():
 #                       on-disk, ~1s) giving name/version/size/desc in one read
 #   • search_aur    -> paru/yay -Ss --aur (live AUR only; network, streamed later)
 # search_aur parses paru's "repo/name version [flags]" + indented-description
-# blocks via parse_search; search_native filters expac's TSV and de-dupes by name.
+# blocks via parse_search; search_native filters expac's TSV with the natural
+# token matcher above and de-dupes by name.
 # A package present in both (e.g. brave-bin in Chaotic-Aur AND the AUR) is
 # de-duped by name in the UI, keeping the native/binary row.
 def parse_search(out, inst_names, force_source):
@@ -174,7 +241,7 @@ def search_native(q, inst_names):
     if not q:
         return []
     if HAVE_EXPAC:
-        ql = q.lower()
+        toks = q_tokens(q)
         recs, seen = [], set()
         for line in run(["expac", "-S", "-H", "M", "%n\t%v\t%k\t%d"]).splitlines():
             cols = line.split("\t")
@@ -183,31 +250,48 @@ def search_native(q, inst_names):
             name, ver, size, desc = cols[0], cols[1], cols[2], cols[3]
             if name in seen:            # same pkg in >1 sync repo -> keep first hit
                 continue
-            if ql not in name.lower() and ql not in desc.lower():
+            if not q_match(toks, name, desc):
                 continue
             seen.add(name)
             recs.append({"name": name, "version": ver, "source": "native",
                          "description": desc, "repo": "",
                          "installed": name in inst_names,
                          "icon": "", "size": size})
-        return recs
+        return q_sort(toks, recs)
     if HAVE_PACMAN:
-        return parse_search(run(["pacman", "-Ss", q]), inst_names, "native")
+        # pacman's own search is a regex, so space the tokens out with '.*' rather
+        # than sending the raw phrase (which would only match a literal "a b").
+        return parse_search(run(["pacman", "-Ss", q_regex(q)]), inst_names, "native")
     return []
 
 
 def search_aur(q, inst_names):
     """Live-AUR matches only (paru/yay --aur), streamed as its own backend so it
-    never blocks the native results. No sizes: AUR isn't in the sync DB."""
+    never blocks the native results. No sizes: AUR isn't in the sync DB.
+    The AUR side matches literally, so a spaced query against a hyphenated name
+    comes back empty; retry once on the most selective token and let q_match keep
+    precision. Costs an extra round-trip only when we would have shown nothing."""
     if not q or not AUR_HELPER:
         return []
-    return parse_search(run([AUR_HELPER, "-Ss", "--aur", q]), inst_names, "aur")
+    toks = q_tokens(q)
+
+    def ask(term):
+        recs = parse_search(run([AUR_HELPER, "-Ss", "--aur", term]), inst_names, "aur")
+        return [r for r in recs if q_match(toks, r["name"], r["description"])]
+
+    recs = ask(q)
+    if not recs and len(toks) > 1:
+        recs = ask(max(toks, key=len))
+    return q_sort(toks, recs)
 
 
 def search_flatpak(q, fp_ids):
     recs = []
     if not HAVE_FLATPAK or not q:
         return recs
+    # flatpak's search is already word-based (it also matches app keywords and
+    # desktop names our token filter would not see), so pass the query through
+    # unfiltered instead of re-applying q_match.
     out = run(["flatpak", "search", "--columns=name,application,description,version", q])
     for line in out.splitlines():
         cols = line.split("\t")

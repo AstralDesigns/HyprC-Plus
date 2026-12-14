@@ -50,8 +50,8 @@ Item {
     readonly property var index: PackagesIndex.installed
 
     // What the list shows. Empty query -> the whole installed index. Otherwise
-    // the instant local fuzzy matches merged with any remote results, ordered
-    // installed-first, then native / AUR / Flathub, then name.
+    // the instant local natural matches (see localFilter) merged with any remote
+    // results, ordered installed-first, then native / AUR / Flathub, then name.
     readonly property var packages: {
         const q = query.trim().toLowerCase()
         if (q === "") return index
@@ -131,12 +131,30 @@ Item {
         selected = cur
     }
 
-    // Instant substring filter over the persisted installed index (no subprocess).
+    // Instant natural filter over the persisted installed index (no subprocess).
+    // Mirrors scripts/pkg-query.sh: the query is split on the separators package
+    // names use ('-', '_', '.') and every token must hit the record, so
+    // "qoder ide bin" -- and "qoderidebin" -- find qoder-ide-bin. Single-token
+    // queries keep the plain substring behaviour.
+    function qTokens(q) {
+        return String(q || "").toLowerCase().split(/[\-_.\s]+/).filter(t => t.length > 0)
+    }
+    function qMatch(toks, name, desc) {
+        if (toks.length === 0) return true
+        const n = String(name || "").toLowerCase()
+        const nc = n.replace(/[\-_.]/g, "")
+        const d = String(desc || "").toLowerCase()
+        for (const t of toks) {
+            if (n.indexOf(t) === -1 && nc.indexOf(t) === -1 && d.indexOf(t) === -1)
+                return false
+        }
+        return true
+    }
     function localFilter(q) {
+        const toks = qTokens(q)
         const out = []
         for (const r of index) {
-            if (String(r.name).toLowerCase().includes(q)
-                || String(r.description || "").toLowerCase().includes(q)) out.push(r)
+            if (qMatch(toks, r.name, r.description)) out.push(r)
         }
         return out
     }
