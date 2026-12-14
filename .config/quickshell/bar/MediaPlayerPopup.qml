@@ -9,9 +9,14 @@ import Quickshell.Io
 import Quickshell.Hyprland
 
 // ── Media Player Popup + Widget ────────────────────────────────────────────
-//  Self-contained: owns its own playerctl, art, position, seek, volume, and
-//  radial cava processes. UI ported directly from candylock/shell.qml media
-//  card with Theme.c* color palette for consistent styling across bar widgets.
+//  Self-contained: owns its own playerctl, art, position, seek and radial cava
+//  processes. UI ported directly from candylock/shell.qml media card with
+//  Theme.c* color palette for consistent styling across bar widgets.
+//
+//  Deliberately no volume control: the start-menu slider (StartMenuState) and
+//  the media keybinds already own @DEFAULT_SINK@, so a second slider here only
+//  duplicated them while adding a pactl poll every 2s for as long as the popup
+//  or widget was on screen.
 //
 //  Left-click bar module  → top-layer popup (tracks left-island/bar left
 //  margin + top/bottom position, mirrors ClockPopup's popup behavior).
@@ -119,8 +124,6 @@ Item {
     property real   mediaDuration:      activePlayer ? activePlayer.duration : 0
     property real   _posTimestamp:      activePlayer ? activePlayer._posTimestamp : 0
 
-    property real   _volumePct:         50
-    property bool   _volumeMuted:       false
     property string _cavaRaw:           ""
 
     readonly property bool _playing: mediaStatus === "Playing"
@@ -366,50 +369,6 @@ Item {
         ctlProc.running = true
     }
 
-    // ── Volume Control (pactl) ────────────────────────────────────────────
-    Process {
-        id: volReadProc
-        command: ["bash", "-c", "pactl get-sink-volume @DEFAULT_SINK@ | grep -oP '[0-9]+(?=%)' | head -1; " +
-                                "pactl get-sink-mute  @DEFAULT_SINK@ | grep -oP '(?<=Mute: )\\w+'"]
-        running: scope._active
-        stdout: SplitParser {
-            splitMarker: "\n"
-            property int _lineIdx: 0
-            onRead: function(l) {
-                const t = l.trim()
-                if (!t) return
-                if (_lineIdx === 0) {
-                    const v = parseInt(t)
-                    if (!isNaN(v)) scope._volumePct = Math.min(150, Math.max(0, v))
-                } else {
-                    scope._volumeMuted = (t === "yes")
-                }
-                _lineIdx++
-            }
-        }
-        onRunningChanged: if (running) stdout._lineIdx = 0
-        onExited: volRefreshTimer.restart()
-    }
-    Timer { id: volRefreshTimer; interval: 2000; repeat: false
-        onTriggered: if (scope._active && !volReadProc.running) volReadProc.running = true }
-
-    Process {
-        id: volSetProc
-        property string _cmd: "true"
-        command: ["bash", "-c", volSetProc._cmd]
-    }
-    function setVolume(pct) {
-        const clamped = Math.max(0, Math.min(150, Math.round(pct)))
-        scope._volumePct = clamped
-        volSetProc._cmd  = "pactl set-sink-volume @DEFAULT_SINK@ " + clamped + "%"
-        if (!volSetProc.running) volSetProc.running = true
-    }
-    function toggleMute() {
-        scope._volumeMuted = !scope._volumeMuted
-        volSetProc._cmd = "pactl set-sink-mute @DEFAULT_SINK@ toggle"
-        if (!volSetProc.running) volSetProc.running = true
-    }
-
     // ── Radial Cava Visualizer ────────────────────────────────────────────
     Process {
         id: cavaProc
@@ -444,14 +403,12 @@ Item {
         function on_PlayingChanged() {
             if (scope._playing && !posProc.running) posProc.running = true
         }
-        // Shared popup+widget processes: playerctl + volume.
+        // Shared popup+widget processes: playerctl metadata.
         function on_ActiveChanged() {
             if (scope._active) {
-                if (!pctlProc.running)    pctlProc.running    = true
-                if (!volReadProc.running) volReadProc.running = true
+                if (!pctlProc.running) pctlProc.running = true
             } else {
-                pctlProc.running    = false
-                volReadProc.running = false
+                pctlProc.running = false
             }
         }
         // Cava runs only while the popup is open and something is playing.
@@ -851,7 +808,7 @@ Item {
                 }
             }
 
-            // ── Left Column: Title, Artist, Seek Bar, Volume, Controls ──
+            // ── Left Column: Title, Artist, Seek Bar, Controls ──
             ColumnLayout {
                 id: leftCol
                 // Widget caps to the controls-row width; popup stretches.
@@ -967,79 +924,6 @@ Item {
                             onWheel: function(e) {
                                 const d = (e.angleDelta.y > 0 ? 1 : -1) * 5
                                 seekProc.seek(Math.max(0, Math.min(root.mediaDuration, root.mediaPosition + d)))
-                            }
-                        }
-                    }
-                }
-
-                // ── Volume Control ────────────────────────────────────
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
-                    Text {
-                        text: root._volumeMuted ? "󰝟" : "󰕾"
-                        font.family: "Symbols Nerd Font Mono"
-                        font.pixelSize: 14
-                        color: Theme.cWc5
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.toggleMute()
-                        }
-                    }
-                    Item {
-                        id: volBarItem
-                        Layout.fillWidth: true
-                        height: 14
-                        readonly property real _norm: root._volumePct / 100.0
-
-                        Rectangle {
-                            anchors.fill: parent; radius: 99
-                            color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g, Theme.cScrim.b, 0.5)
-                            border.width: 1
-                            border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.45)
-                        }
-
-                        Item {
-                            x: 3; y: 3
-                            width: Math.max(0, (volBarItem.width - 6) * volBarItem._norm)
-                            height: 8; clip: true
-                            Rectangle {
-                                width: volBarItem.width - 6; height: 8; radius: 4
-                                gradient: Gradient {
-                                    orientation: Gradient.Horizontal
-                                    GradientStop { position: 0.0; color: Theme.cInversePrimary }
-                                    GradientStop { position: 1.0; color: Theme.cOnSecondary }
-                                }
-                            }
-                        }
-
-                        Text {
-                            text: "󰟃"
-                            font.family: "Symbols Nerd Font Mono"; font.pixelSize: 13
-                            color: Theme.cPrimary
-                            style: Text.Outline; styleColor: Qt.rgba(0,0,0,0.25)
-                            x: {
-                                const tw = volBarItem.width - 6
-                                const cx = 3 + tw * volBarItem._norm - implicitWidth / 2
-                                return Math.max(1, Math.min(volBarItem.width - implicitWidth - 1, cx))
-                            }
-                            y: (volBarItem.height - implicitHeight) / 2
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            preventStealing: true
-                            function _n(mx) {
-                                return Math.max(0, Math.min(100, (mx / volBarItem.width) * 100))
-                            }
-                            onClicked:         function(m) { root.setVolume(_n(m.x)) }
-                            onPositionChanged: function(m) { if (pressed) root.setVolume(_n(m.x)) }
-                            onWheel: function(e) {
-                                const step = e.angleDelta.y > 0 ? 5 : -5
-                                root.setVolume(root._volumePct + step)
-                                e.accepted = true
                             }
                         }
                     }

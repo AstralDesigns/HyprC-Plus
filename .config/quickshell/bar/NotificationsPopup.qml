@@ -472,6 +472,43 @@ Item {
                 ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
                 : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)
 
+        // ── Dynamic extent: how far the card list may reach ──────────────────
+        // The surface hangs off the bar edge and runs to the opposite screen
+        // edge, so the room the panel can take is that span minus whatever the
+        // OTHER layer surfaces already claim on the free end, less a 2px gap.
+        // Deliberately NOT an exclusive zone: this window is also the full
+        // screen click-outside backdrop (ExclusionMode.Ignore, anchors on all
+        // four edges), so ExclusionMode.Normal would hand hyprland a
+        // screen-sized reservation the moment history opens and reflow every
+        // window. Bar.qml/DockWindow.qml also record that hyprland ignores
+        // Normal + an explicit exclusiveZone for these surfaces, so the zone
+        // route could not have been relied on regardless. The claims below are
+        // mirrored from the windows that make them: shellResTop/shellResBottom
+        // in Bar.qml reserve shellArmThickness on their edge in shell/fixed
+        // modes, and DockWindow reserves its island thickness plus its screen
+        // margin (skipped while auto-hide is on, since it then unmaps itself).
+        readonly property bool _verticalBar: Config.barPosition === "top" || Config.barPosition === "bottom"
+        readonly property bool _freeEndBottom: !_barAtBottom
+        readonly property real _armOther: (Config.barMode === "shell" || Config.barMode === "fixed")
+                                          ? Config.shellArmThickness : 0
+        readonly property real _dockOther: (Config.dockVisible && !Config.dockAutoHide
+                                            && Config.dockPosition === (_freeEndBottom ? "bottom" : "top"))
+                                           ? (Config.dockIconSize + 2 * Config.dockPadding
+                                              + 2 * Config.dockInnerPadding + Config.dockMargin)
+                                           : 0
+        readonly property real _freeEndGap: 2
+        readonly property real _maxPanelH: {
+            if (!_verticalBar) return 540          // side bars: keep the capped panel
+            const sh = screen ? screen.height : 1080
+            const gap = _barAtBottom ? _barGapBot : _barGap   // the anchored edge, already outside the surface
+            // Both claims are measured INWARD from the same free edge, and the
+            // bottom shell arm sits inside the dock's own band (each reserves from
+            // the edge, so hyprland stacks them) — so the constraint is whichever
+            // reaches furthest, never their sum.
+            const inset = Math.max(_armOther, _dockOther) + _freeEndGap
+            return Math.max(220, sh - gap - inset)
+        }
+
     	// StartMenu-style backdrop: full width, single bar-edge anchor, tall
     	// enough to reach the far screen edge so the z:-1 backdrop catches a click
     	// anywhere. A single vertical anchor (not top+bottom) keeps the surface a
@@ -509,7 +546,9 @@ Item {
             }
             y: historyWindow._barAtBottom ? (parent.height - height) : 0
             width: 380
-            height: Math.min(histScrollContent.implicitHeight + 76, 540)
+            // Grows with the list up to the free screen end (see _maxPanelH),
+            // instead of stopping at a fixed 540 and scrolling there.
+            height: Math.min(histScrollContent.implicitHeight + 76, historyWindow._maxPanelH)
             clip: true
             Behavior on height { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
             color: historyWindow._fused ? "transparent" : (Config.barRectBgStyle === "gradient" ? "transparent" : Theme.blurBackground)
@@ -616,8 +655,25 @@ Item {
                 anchors{top:histHeader.bottom;topMargin:8;left:parent.left;right:parent.right;leftMargin:16;rightMargin:16}
                 height:1; color:Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.16) }
 
+            // Mask source for the rounded scroll viewport (see histFlickable below).
+            // It has to be a SIBLING of the flickable rather than a child: a Flickable's
+            // default property is its content, so a child would scroll with the list and
+            // feed contentHeight. opacity 0 keeps it invisible; layer.enabled is what
+            // turns it into the texture MultiEffect samples.
+            Rectangle {
+                id: histFlickMask
+                anchors.fill: histFlickable
+                radius: histFlickable._cardRadius
+                color: "white"
+                opacity: 0
+                layer.enabled: true
+            }
+
             Flickable {
                 id: histFlickable
+                // One source of truth for the viewport curve and the card curve,
+                // so a radius change cannot leave the two edges mismatched.
+                readonly property real _cardRadius: 12
                 anchors {
                     top: histDivider.bottom
                     topMargin: 8
@@ -632,23 +688,36 @@ Item {
                 contentHeight: histScrollContent.implicitHeight
                 flickableDirection: Flickable.VerticalFlick
                 boundsBehavior: Flickable.StopAtBounds
+                // Round the scroll viewport like the cards inside it. Item.clip
+                // only ever clips to a bounding RECTANGLE, so the corners come from
+                // a layer mask instead — the same idiom the toast cards above use.
+                // Without it a card passing out of view got sliced with a hard 90°
+                // corner against the panel's own rounded frame.
+                layer.enabled: true
+                layer.effect: MultiEffect {
+                    maskEnabled: true; maskSource: histFlickMask
+                    maskThresholdMin: 0.5; maskSpreadAtMin: 1.0
+                }
                 ScrollBar.vertical: ScrollBar {
-                    // Only consider the panel "full" once its Behavior-animated height has
-                    // actually settled at the clamped max (histPanel height: 540, i.e. the
-                    // window's implicitHeight of 560 minus margins). Comparing contentHeight
-                    // to histFlickable.height directly is unreliable while expanding/collapsing
-                    // a card, because histPanel.height animates via its own Behavior chasing
-                    // histScrollContent.implicitHeight (which is itself animating via each
-                    // card's Behavior on height) — the two lag each other, so contentHeight can
-                    // transiently exceed height even when the panel isn't actually capped,
-                    // producing a scrollbar that flashes and disappears.
-                    readonly property bool _panelAtMax: histPanel.height >= 539.5
+                    // Only consider the panel "full" once its Behavior-animated height
+                    // has actually settled at the current cap. The cap is dynamic (it
+                    // tracks the screen height, the bar edge gap and the opposite-edge
+                    // layer claims), so it is read from historyWindow rather than
+                    // compared to a constant. Comparing contentHeight to
+                    // histFlickable.height directly is unreliable while expanding or
+                    // collapsing a card, because histPanel.height animates via its own
+                    // Behavior chasing histScrollContent.implicitHeight (which is itself
+                    // animating via each card's Behavior on height) — the two lag each
+                    // other, so contentHeight can transiently exceed height even when the
+                    // panel isn't actually capped, producing a scrollbar that flashes and
+                    // disappears.
+                    readonly property bool _panelAtMax: histPanel.height >= historyWindow._maxPanelH - 0.5
                     policy: (_panelAtMax && histFlickable.contentHeight > histFlickable.height) ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
                     visible: _panelAtMax && histFlickable.contentHeight > histFlickable.height && size < 1.0
                     contentItem: Rectangle {
                         implicitWidth: 3
                         color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.15)
-                        radius: 2
+                        radius: 10
                     }
                     background: Rectangle { color: "transparent" }
                 }
@@ -670,7 +739,7 @@ Item {
                             property bool _swipeLock: false
                             property var _flickable: histFlickable
 
-                            radius: 12
+                            radius: histFlickable._cardRadius
                             Layout.fillWidth: true
                             clip: true
                             height: _dismissing ? 0 : (hcBody.implicitHeight + 20)

@@ -109,6 +109,11 @@ PanelWindow {
     // (animations/blur/shadow disabled). Seeded from live Hyprland config on open.
     property bool   _gameMode:           false
 
+    // hyprviz.lua misc:disable_splash_rendering. Not a live option — Hyprland
+    // draws the splash once at compositor start — so it is read from the file
+    // rather than from hyprctl getoption.
+    property bool   _splashDisabled:     false
+
     // ── Hyprland slider real-number backing (used by CCSlider; seeded from
     //    hyprcandy-bar.conf [hyprland] on open, or Config.hyprDefault* if unset) ──
     property real _hyprOpacSlider:    -1   // -1 = not yet loaded from state file
@@ -326,6 +331,7 @@ PanelWindow {
                 _hyprStateReader.running = true
                 _xrayStatusReader.running = true
                 _gameModeReader.running   = true
+                _splashFlagReader.running = true
                 ccWin._maybereVerify()
             }
         }
@@ -344,6 +350,7 @@ PanelWindow {
         _winBgAlphaReader.running  = true
         _xrayStatusReader.running  = true
         _gameModeReader.running    = true
+        _splashFlagReader.running  = true
         // Seed from persisted value immediately; reader overrides only on first-ever launch
         if (ccAppearanceSettings.winBgAlpha > 0)
             ccWin._winBgAlpha = ccAppearanceSettings.winBgAlpha
@@ -392,6 +399,34 @@ PanelWindow {
         repeat: true
         running: ControlCenterState.visible && LicenseState.activated
         onTriggered: if (!_gameModeReader.running) _gameModeReader.running = true
+    }
+
+    // Splash-flag reader: seeds the Desktop-tab pill from hyprviz.lua's misc block
+    // (top-level, so it re-syncs on every CC open even if the file was edited
+    // elsewhere). Only a literal true/false is accepted, so a missing file or a
+    // commented-out key leaves the persisted state alone.
+    Process {
+        id: _splashFlagReader
+        command: ["bash", "-c",
+            "grep -m1 -E '^[[:space:]]*disable_splash_rendering[[:space:]]*=' " +
+            "\"$HOME/.config/hypr/hyprviz.lua\" 2>/dev/null " +
+            "| tr -d ' \t' | cut -d= -f2 | cut -d, -f1"]
+        running: false
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: function(l) {
+                const t = l.trim().toLowerCase()
+                if (t === "true" || t === "false") ccWin._splashDisabled = (t === "true")
+            }
+        }
+        onExited: running = false
+    }
+    // Splash-flag writer: rewrites just that one key in the misc block, then
+    // reloads only if the file actually carries the new bool.
+    Process {
+        id: _splashFlagProc
+        running: false
+        onExited: running = false
     }
 
     // Read hyprland config values
@@ -930,7 +965,7 @@ PanelWindow {
         property int activeTab: 1  // Default to Hyprland tab (index 1)
         property int activeBarSubTab: 0  // Remembered Bar sub-tab (default: General)
         property int activeKbSubTab:  0  // Remembered Keybinds sub-tab (0 = View, 1 = Edit)
-        property int activeSysSubTab: 0  // Remembered System sub-tab (0 = Info, 1 = Hotspot, 2 = SSH, 3 = Keyboard, 4 = Hypridle, 5 = GitHub, 6 = V.Machine, 7 = VPN)
+        property int activeSysSubTab: 0  // Remembered System sub-tab (0 = Info, 1 = Hotspot, 2 = SSH, 3 = Input, 4 = Hypridle, 5 = GitHub, 6 = V.Machine, 7 = VPN)
         property int activeGreetSubTab: 0  // Remembered Greeter sub-tab (0 = Themes, 1 = Edit)
     }
     Settings {
@@ -3219,6 +3254,42 @@ PanelWindow {
 
                                     Quickshell.execDetached(["notify-send", "Game-mode", v ? "Activated" : "Deactivated", "-t", "2000"])
                                 }
+                            }
+
+                            // Hyprland splash: one key of the hyprviz.lua misc block.
+                            CCSection { text: "Hyprland splash" }
+                            CCToggle {
+                                id: splashToggle
+                                label: "Disable splash"
+                                value: ccWin._splashDisabled
+                                onToggled: function(v) {
+                                    ccWin._splashDisabled = v
+                                    // Re-assert the binding the component broke with its
+                                    // imperative write, so the reader keeps driving the pill.
+                                    splashToggle.value = Qt.binding(function() { return ccWin._splashDisabled })
+                                    const on = v ? "true" : "false"
+                                    _splashFlagProc.command = ["bash", "-c",
+                                        "f=\"$HOME/.config/hypr/hyprviz.lua\"; " +
+                                        "[ -f \"$f\" ] || exit 1; " +
+                                        // Anchor on the bare key, so the commented
+                                        // "--disable_splash_rendering" variant is never hit.
+                                        "if grep -qE '^[[:space:]]*disable_splash_rendering[[:space:]]*=' \"$f\"; then " +
+                                        "sed -i 's/^\\([[:space:]]*disable_splash_rendering[[:space:]]*=[[:space:]]*\\)[A-Za-z]*/\\1" + on + "/' \"$f\"; " +
+                                        "else " +
+                                        "sed -i '/^[[:space:]]*misc[[:space:]]*=[[:space:]]*{/a\\        disable_splash_rendering = " + on + ",' \"$f\"; " +
+                                        "fi; " +
+                                        // Reload only once the file proves the new value.
+                                        "grep -qE '^[[:space:]]*disable_splash_rendering[[:space:]]*=[[:space:]]*" + on + "[[:space:]]*,' \"$f\" && hyprctl reload"]
+                                    _splashFlagProc.running = false
+                                    _splashFlagProc.running = true
+                                }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Hyprland splash popup shown once at session startup."
+                                color: Theme.cOnSurf; opacity: 0.55
+                                font.family: Config.labelFont; font.pixelSize: 11
+                                wrapMode: Text.WordWrap
                             }
 
 
@@ -6377,7 +6448,7 @@ PanelWindow {
                                 Layout.fillWidth: true
                                 spacing: 4
                                 Repeater {
-                                    model: ["Info", "Hotspot", "SSH", "Keyboard", "Hypridle", "GitHub", "V.Machine", "VPN"]
+                                    model: ["Info", "Hotspot", "SSH", "Input", "Hypridle", "GitHub", "V.Machine", "VPN"]
                                     delegate: Rectangle {
                                         required property string modelData
                                         required property int index
@@ -7350,139 +7421,272 @@ PanelWindow {
                                     }
                                 } // ── end SSH sub-tab ──
 
-                                // ── Keyboard sub-tab ─────────────────────────────────────────
-                                Item {
-                                    id: keyboardPage
+                                // ── Input sub-tab ─────────────────────────────────────────
+                                CCScrollPane {
+                                    id: inputPage
+                                    property var vals: ({})
+                                    property var dirty: ({})
+                                    property bool loaded: false
+                                    property bool confirmReset: false
+                                    property bool resyncAfterReload: false
+                                    property string status: ""
+
+                                    // Rows read and write through these helpers. `vals` is
+                                    // replaced wholesale instead of mutated: a plain JS object
+                                    // change would not notify the control bindings.
+                                    function str(k) { return String(inputPage.vals[k] ?? "") }
+                                    function bool(k) { return String(inputPage.vals[k] ?? "") === "true" }
+                                    function num(k) { const f = parseFloat(inputPage.vals[k]); return isNaN(f) ? 0 : f }
+                                    function opt(k, l) { return { key: k, label: l } }
+
+                                    function apply(k, v) {
+                                        const s = String(v)
+                                        if (String(inputPage.vals[k] ?? "") === s) return
+                                        const nv = Object.assign({}, inputPage.vals); nv[k] = s
+                                        const nd = Object.assign({}, inputPage.dirty); nd[k] = s
+                                        inputPage.vals = nv
+                                        inputPage.dirty = nd
+                                        inputPage.status = "Applying…"
+                                        inputFlushTimer.restart()
+                                    }
+
+                                    function flush() {
+                                        const keys = Object.keys(inputPage.dirty)
+                                        if (keys.length === 0) { inputPage.status = ""; return }
+                                        // A write already in flight wins: keep the pending
+                                        // values and re-arm so nothing is dropped.
+                                        if (_inputWriteProc.running) { inputFlushTimer.restart(); return }
+                                        const args = [scriptDir + "/hyprland-lua-state.sh", "set-all"]
+                                        for (const k of keys) args.push(k + "=" + String(inputPage.dirty[k]))
+                                        inputPage.dirty = {}
+                                        _inputWriteProc.command = args
+                                        _inputWriteProc.running = true
+                                    }
+
+                                    // One row per Hyprland input option. Labels are the UI's
+                                    // own; option keys, types and bounds live in the helper
+                                    // script's registry, which also clamps every write, so a
+                                    // control here cannot produce a value Hyprland rejects.
+                                    readonly property var rows: [
+                                        { k: "kb_layout",     sec: "Keyboard", label: "Layout",      kind: "entry" },
+                                        { k: "kb_variant",    sec: "Keyboard", label: "Variant",     kind: "entry" },
+                                        { k: "kb_model",      sec: "Keyboard", label: "Model",       kind: "entry" },
+                                        { k: "kb_options",    sec: "Keyboard", label: "Options",     kind: "entry" },
+                                        { k: "kb_rules",      sec: "Keyboard", label: "Rules",       kind: "entry" },
+                                        { k: "kb_file",       sec: "Keyboard", label: "Keymap file", kind: "entry" },
+                                        { k: "numlock_by_default", sec: "Keyboard", label: "Numlock", kind: "toggle" },
+                                        { k: "repeat_rate",  sec: "Keyboard", label: "Repeat rate",  kind: "slider", from: 0, to: 200, step: 1 },
+                                        { k: "repeat_delay", sec: "Keyboard", label: "Repeat delay", kind: "slider", from: 0, to: 2000, step: 10 },
+                                        { k: "resolve_binds_by_sym", sec: "Keyboard", label: "Bind by symbol", kind: "toggle" },
+
+                                        { k: "sensitivity", sec: "Pointer", label: "Sensitivity", kind: "slider", from: -1, to: 1, step: 0.05, decimals: 2 },
+                                        { k: "accel_profile", sec: "Pointer", label: "Accel profile", kind: "seg", opts: [inputPage.opt("", "Default"), inputPage.opt("adaptive", "Adaptive"), inputPage.opt("flat", "Flat"), inputPage.opt("custom", "Custom")] },
+                                        { k: "rotation", sec: "Pointer", label: "Rotation", kind: "slider", from: 0, to: 359, step: 1 },
+                                        { k: "left_handed", sec: "Pointer", label: "Left-handed", kind: "toggle" },
+                                        { k: "force_no_accel", sec: "Pointer", label: "Force no accel", kind: "toggle" },
+
+                                        { k: "follow_mouse", sec: "Focus", label: "Follow mouse", kind: "seg", opts: [inputPage.opt("0", "Off"), inputPage.opt("1", "Standard"), inputPage.opt("2", "Force"), inputPage.opt("3", "At rate")] },
+                                        { k: "follow_mouse_threshold", sec: "Focus", label: "Focus dist", kind: "slider", from: 0, to: 500, step: 1 },
+                                        { k: "follow_mouse_shrink", sec: "Focus", label: "Hitbox shrink", kind: "slider", from: 0, to: 300, step: 1 },
+                                        { k: "mouse_refocus", sec: "Focus", label: "Mouse refocus", kind: "toggle" },
+                                        { k: "float_switch_override_focus", sec: "Focus", label: "Float switch", kind: "seg", opts: [inputPage.opt("0", "Off"), inputPage.opt("1", "Tile"), inputPage.opt("2", "Tile+float")] },
+                                        { k: "focus_on_close", sec: "Focus", label: "Focus on close", kind: "seg", opts: [inputPage.opt("0", "Next"), inputPage.opt("1", "Under cursor"), inputPage.opt("2", "Recent")] },
+                                        { k: "swallow_focus_click", sec: "Focus", label: "Swallow click", kind: "toggle" },
+                                        { k: "special_fallthrough", sec: "Focus", label: "Fallthrough", kind: "toggle" },
+
+                                        { k: "natural_scroll", sec: "Scrolling", label: "Natural scroll", kind: "toggle" },
+                                        { k: "scroll_factor", sec: "Scrolling", label: "Scroll factor", kind: "slider", from: 0, to: 100, step: 0.1, decimals: 1 },
+                                        { k: "scroll_button", sec: "Scrolling", label: "Scroll button", kind: "slider", from: 0, to: 300, step: 1 },
+                                        { k: "scroll_button_lock", sec: "Scrolling", label: "Button lock", kind: "toggle" },
+                                        { k: "scroll_method", sec: "Scrolling", label: "Scroll method", kind: "seg", opts: [inputPage.opt("", "Default"), inputPage.opt("2fg", "2 fingers"), inputPage.opt("edge", "Edge"), inputPage.opt("on_button_down", "On button"), inputPage.opt("no_scroll", "None")] },
+                                        { k: "scroll_points", sec: "Scrolling", label: "Scroll points", kind: "entry" },
+                                        { k: "emulate_discrete_scroll", sec: "Scrolling", label: "Discrete scroll", kind: "seg", opts: [inputPage.opt("0", "Off"), inputPage.opt("1", "Non-standard"), inputPage.opt("2", "Force")] },
+                                        { k: "off_window_axis_events", sec: "Scrolling", label: "Off-window axis", kind: "seg", opts: [inputPage.opt("0", "Ignore"), inputPage.opt("1", "Out-of-bounds"), inputPage.opt("2", "Fake closest"), inputPage.opt("3", "Warp")] },
+
+                                        { k: "touchpad_natural_scroll", sec: "Touchpad", label: "Natural scroll", kind: "toggle" },
+                                        { k: "touchpad_scroll_factor", sec: "Touchpad", label: "Scroll factor", kind: "slider", from: 0, to: 100, step: 0.1, decimals: 1 },
+                                        { k: "touchpad_tap_to_click", sec: "Touchpad", label: "Tap to click", kind: "toggle" },
+                                        { k: "touchpad_tap_and_drag", sec: "Touchpad", label: "Tap and drag", kind: "toggle" },
+                                        { k: "touchpad_drag_lock", sec: "Touchpad", label: "Drag lock", kind: "seg", opts: [inputPage.opt("0", "Off"), inputPage.opt("1", "Timeout"), inputPage.opt("2", "Sticky")] },
+                                        { k: "touchpad_drag_3fg", sec: "Touchpad", label: "3-finger drag", kind: "seg", opts: [inputPage.opt("0", "Off"), inputPage.opt("1", "Touchpad"), inputPage.opt("2", "Any")] },
+                                        { k: "touchpad_tap_button_map", sec: "Touchpad", label: "Tap button map", kind: "seg", opts: [inputPage.opt("", "Default"), inputPage.opt("lrm", "L R M"), inputPage.opt("lmr", "L M R")] },
+                                        { k: "touchpad_clickfinger_behavior", sec: "Touchpad", label: "Clickfinger", kind: "toggle" },
+                                        { k: "touchpad_middle_button_emulation", sec: "Touchpad", label: "Middle emul.", kind: "toggle" },
+                                        { k: "touchpad_disable_while_typing", sec: "Touchpad", label: "Off while typing", kind: "toggle" },
+                                        { k: "touchpad_flip_x", sec: "Touchpad", label: "Flip X", kind: "toggle" },
+                                        { k: "touchpad_flip_y", sec: "Touchpad", label: "Flip Y", kind: "toggle" },
+
+                                        { k: "touchdevice_enabled", sec: "Touchscreen", label: "Enabled", kind: "toggle" },
+                                        { k: "touchdevice_output", sec: "Touchscreen", label: "Output", kind: "entry" },
+                                        { k: "touchdevice_transform", sec: "Touchscreen", label: "Transform", kind: "slider", from: 0, to: 6, step: 1 },
+
+                                        { k: "virtualkeyboard_release_pressed_on_close", sec: "Virtual keyboard", label: "Release keys", kind: "toggle" },
+                                        { k: "virtualkeyboard_share_states", sec: "Virtual keyboard", label: "Share states", kind: "seg", opts: [inputPage.opt("0", "No"), inputPage.opt("1", "Yes"), inputPage.opt("2", "Unless IME")] },
+
+                                        { k: "tablet_enabled", sec: "Tablet", label: "Enabled", kind: "toggle" },
+                                        { k: "tablet_output", sec: "Tablet", label: "Output", kind: "entry" },
+                                        { k: "tablet_transform", sec: "Tablet", label: "Transform", kind: "slider", from: 0, to: 6, step: 1 },
+                                        { k: "tablet_left_handed", sec: "Tablet", label: "Left-handed", kind: "toggle" },
+                                        { k: "tablet_relative_input", sec: "Tablet", label: "Relative", kind: "toggle" },
+                                        { k: "tablet_absolute_region_position", sec: "Tablet", label: "Absolute region", kind: "toggle" },
+                                    ]
+
                                     ColumnLayout {
-                                        anchors { fill: parent; margins: 4 }
+                                        width: parent.width
                                         spacing: 10
 
-                                        CCSection { text: "Keyboard Layout" }
+                                        CCSection {
+                                            text: "Input"
+                                            actionText: inputPage.confirmReset ? "Confirm reset" : "Reset overrides"
+                                            onActionClicked: {
+                                                // Two-step: the pill asks once, then arms for 4s.
+                                                if (!inputPage.confirmReset) {
+                                                    inputPage.confirmReset = true
+                                                    inputResetExpire.restart()
+                                                    return
+                                                }
+                                                inputPage.confirmReset = false
+                                                inputPage.status = "Restoring defaults…"
+                                                _inputClearProc.running = true
+                                            }
+                                        }
+                                        // Busy indicator only — shown while a write/reload is in flight.
                                         Text {
                                             Layout.fillWidth: true
-                                            text: "Blank keeps Hyprland's built-in default. Type a value and press Enter to override it; changes are written to the Hyprland input overrides and reloaded."
-                                            color: Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.6)
+                                            visible: inputPage.status !== ""
+                                            text: inputPage.status
+                                            color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.75)
                                             font.family: Config.labelFont; font.pixelSize: 11
                                             wrapMode: Text.WordWrap
                                         }
-                                        RowLayout {
-                                            Layout.fillWidth: true; spacing: 8
-                                            Text { text: "Layout"; color: Theme.cOnSurf; font.family: Config.labelFont; font.pixelSize: 13; Layout.preferredWidth: 90 }
-                                            Rectangle {
-                                                Layout.preferredWidth: 100; Layout.maximumWidth: 150; height: 28; radius: 7
-                                                color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.85)
-                                                border.width: 1
-                                                border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.2)
-                                                TextInput {
-                                                    selectionColor: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.10)
-                                                    id: kbLayoutTI
-                                                    anchors { fill: parent; margins: 6 }
-                                                    text: ccWin._kbLayout
-                                                    color: Theme.cPrimary
-                                                    font.family: Config.labelFont; font.pixelSize: 12
-                                                    verticalAlignment: TextInput.AlignVCenter; clip: true
-                                                    onAccepted: {
-                                                        const v = text.trim()
-                                                        ccWin._kbLayout = v
-                                                        ccWin._writeHyprState("kb_layout", v)
-                                                        _kbSysReloadProc.running = true
-                                                    }
-                                                    Connections {
-                                                        target: ccWin
-                                                        function on_KbLayoutChanged() { if (!kbLayoutTI.activeFocus) kbLayoutTI.text = ccWin._kbLayout }
-                                                    }
+                                        // Every registered option gets a row; the control type
+                                        // (and its bounds) come from the row model.
+                                        Repeater {
+                                            model: inputPage.rows
+                                            delegate: ColumnLayout {
+                                                required property var modelData
+                                                required property int index
+                                                Layout.fillWidth: true
+                                                spacing: 10
+
+                                                // Heading once per section: on its first row only.
+                                                CCSection {
+                                                    visible: index === 0
+                                                        || inputPage.rows[index - 1].sec !== modelData.sec
+                                                    text: modelData.sec
                                                 }
-                                            }
-                                        }
-                                        RowLayout {
-                                            Layout.fillWidth: true; spacing: 8
-                                            Text { text: "Variant"; color: Theme.cOnSurf; font.family: Config.labelFont; font.pixelSize: 13; Layout.preferredWidth: 90 }
-                                            Rectangle {
-                                                Layout.preferredWidth: 100; Layout.maximumWidth: 150; height: 28; radius: 7
-                                                color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.85)
-                                                border.width: 1
-                                                border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.2)
-                                                TextInput {
-                                                    selectionColor: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.10)
-                                                    id: kbVariantTI
-                                                    anchors { fill: parent; margins: 6 }
-                                                    text: ccWin._kbVariant
-                                                    color: Theme.cPrimary
-                                                    font.family: Config.labelFont; font.pixelSize: 12
-                                                    verticalAlignment: TextInput.AlignVCenter; clip: true
-                                                    onAccepted: {
-                                                        const v = text.trim()
-                                                        ccWin._kbVariant = v
-                                                        ccWin._writeHyprState("kb_variant", v)
-                                                        _kbSysReloadProc.running = true
-                                                    }
-                                                    Connections {
-                                                        target: ccWin
-                                                        function on_KbVariantChanged() { if (!kbVariantTI.activeFocus) kbVariantTI.text = ccWin._kbVariant }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        RowLayout {
-                                            Layout.fillWidth: true; spacing: 8
-                                            Text { text: "Model"; color: Theme.cOnSurf; font.family: Config.labelFont; font.pixelSize: 13; Layout.preferredWidth: 90 }
-                                            Rectangle {
-                                                Layout.preferredWidth: 100; Layout.maximumWidth: 150; height: 28; radius: 7
-                                                color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.85)
-                                                border.width: 1
-                                                border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.2)
-                                                TextInput {
-                                                    selectionColor: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.10)
-                                                    id: kbModelTI
-                                                    anchors { fill: parent; margins: 6 }
-                                                    text: ccWin._kbModel
-                                                    color: Theme.cPrimary
-                                                    font.family: Config.labelFont; font.pixelSize: 12
-                                                    verticalAlignment: TextInput.AlignVCenter; clip: true
-                                                    onAccepted: {
-                                                        const v = text.trim()
-                                                        ccWin._kbModel = v
-                                                        ccWin._writeHyprState("kb_model", v)
-                                                        _kbSysReloadProc.running = true
-                                                    }
-                                                    Connections {
-                                                        target: ccWin
-                                                        function on_KbModelChanged() { if (!kbModelTI.activeFocus) kbModelTI.text = ccWin._kbModel }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        RowLayout {
-                                            Layout.fillWidth: true; spacing: 8
-                                            Text { text: "Options"; color: Theme.cOnSurf; font.family: Config.labelFont; font.pixelSize: 13; Layout.preferredWidth: 90 }
-                                            Rectangle {
-                                                Layout.preferredWidth: 100; Layout.maximumWidth: 150; height: 28; radius: 7
-                                                color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.85)
-                                                border.width: 1
-                                                border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.2)
-                                                TextInput {
-                                                    selectionColor: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.10)
-                                                    id: kbOptionsTI
-                                                    anchors { fill: parent; margins: 6 }
-                                                    text: ccWin._kbOptions
-                                                    color: Theme.cPrimary
-                                                    font.family: Config.labelFont; font.pixelSize: 12
-                                                    verticalAlignment: TextInput.AlignVCenter; clip: true
-                                                    onAccepted: {
-                                                        const v = text.trim()
-                                                        ccWin._kbOptions = v
-                                                        ccWin._writeHyprState("kb_options", v)
-                                                        _kbSysReloadProc.running = true
-                                                    }
-                                                    Connections {
-                                                        target: ccWin
-                                                        function on_KbOptionsChanged() { if (!kbOptionsTI.activeFocus) kbOptionsTI.text = ccWin._kbOptions }
-                                                    }
+                                                InputRow {
+                                                    optKey: modelData.k
+                                                    title: modelData.label
+                                                    kind: modelData.kind
+                                                    from: modelData.from ?? 0
+                                                    to: modelData.to ?? 1
+                                                    step: modelData.step ?? 1
+                                                    decimals: modelData.decimals ?? 0
+                                                    options: modelData.opts ?? []
+                                                    text: inputPage.str(modelData.k)
+                                                    flag: inputPage.bool(modelData.k)
+                                                    number: inputPage.num(modelData.k)
+                                                    choice: inputPage.str(modelData.k)
+                                                    onCommitted: function (k, v) { inputPage.apply(k, v) }
                                                 }
                                             }
                                         }
                                     }
-                                    Process { id: _kbSysReloadProc; command: ["bash", "-c", "hyprctl reload 2>/dev/null || true"]; running: false }
+
+                                    // ── Plumbing ──────────────────────────────────────────────
+                                    // Seeded when the sub-tab is first shown, and again whenever
+                                    // the CC lands on it, so external changes are picked up.
+                                    Connections {
+                                        target: sysSubStack
+                                        function onCurrentIndexChanged() {
+                                            if (sysSubStack.currentIndex === 3 && !inputPage.loaded && !_inputGetProc.running)
+                                                _inputGetProc.running = true
+                                        }
+                                    }
+
+                                    readonly property bool _tabVisible: ccWin.visible
+                                        && ccTabSettings.activeTab === 9 && ccTabSettings.activeSysSubTab === 3
+                                    on_TabVisibleChanged: {
+                                        if (inputPage._tabVisible && !_inputGetProc.running && !_inputWriteProc.running
+                                                && Object.keys(inputPage.dirty).length === 0)
+                                            _inputGetProc.running = true
+                                    }
+
+                                    // Debounced: a burst of control changes becomes one write
+                                    // followed by one reload, so dragging a slider cannot spawn
+                                    // a reload per pixel.
+                                    Timer {
+                                        id: inputFlushTimer
+                                        interval: 400
+                                        onTriggered: inputPage.flush()
+                                    }
+                                    Timer {
+                                        id: inputReloadTimer
+                                        interval: 250
+                                        onTriggered: _inputReloadProc.running = true
+                                    }
+                                    Timer {
+                                        id: inputResetExpire
+                                        interval: 4000
+                                        onTriggered: inputPage.confirmReset = false
+                                    }
+
+                                    Process {
+                                        id: _inputGetProc
+                                        running: false
+                                        command: [scriptDir + "/hyprland-lua-state.sh", "input-get"]
+                                        property var lines: []
+                                        onRunningChanged: if (running) lines = []
+                                        stdout: SplitParser {
+                                            splitMarker: "\n"
+                                            onRead: function (l) { if (l.trim() !== "") _inputGetProc.lines.push(l) }
+                                        }
+                                        onExited: {
+                                            running = false
+                                            const nv = ({})
+                                            for (const l of _inputGetProc.lines) {
+                                                const c = l.split("\t")
+                                                if (c.length > 1) nv[c[0]] = c[1]
+                                            }
+                                            inputPage.vals = nv
+                                            inputPage.dirty = ({})
+                                            inputPage.loaded = true
+                                        }
+                                    }
+
+                                    Process {
+                                        id: _inputWriteProc
+                                        running: false
+                                        command: ["bash", "-c", "true"]
+                                        onExited: { running = false; inputReloadTimer.restart() }
+                                    }
+
+                                    Process {
+                                        id: _inputClearProc
+                                        running: false
+                                        command: [scriptDir + "/hyprland-lua-state.sh", "input-clear"]
+                                        onExited: {
+                                            running = false
+                                            inputPage.dirty = ({})
+                                            inputPage.resyncAfterReload = true
+                                            inputReloadTimer.restart()
+                                        }
+                                    }
+
+                                    Process {
+                                        id: _inputReloadProc
+                                        running: false
+                                        command: ["bash", "-c", "hyprctl reload >/dev/null 2>&1 || true"]
+                                        onExited: {
+                                            running = false
+                                            inputPage.status = ""
+                                            if (inputPage.resyncAfterReload) {
+                                                inputPage.resyncAfterReload = false
+                                                _inputGetProc.running = true
+                                            }
+                                        }
+                                    }
                                 }
 
                                 // ── Hypridle sub-tab ──────────────────────────────────────────
@@ -12020,6 +12224,7 @@ PanelWindow {
     component CCSlider: RowLayout {
         id: _ccsl
         property alias label: _lbl.text
+        property int   labelWidth: 100   // caption column; 100 keeps call sites unchanged
         property real  from:      0
         property real  to:        1
         property real  stepSize:  1
@@ -12032,7 +12237,7 @@ PanelWindow {
 
         Text {
             id: _lbl
-            Layout.preferredWidth: 100
+            Layout.preferredWidth: _ccsl.labelWidth
             color: Theme.cOnSurf
             font.family: Config.labelFont; font.pixelSize: 13
             elide: Text.ElideRight
@@ -12136,6 +12341,7 @@ PanelWindow {
     component CCToggle: RowLayout {
         id: _tog
         property alias label: _tl.text
+        property int   labelWidth: 130   // caption column; already the historic width
         property bool  value: false
         property bool  _animate: false   // only slide/fade on user click, not async preload
         signal toggled(bool v)
@@ -12144,7 +12350,7 @@ PanelWindow {
 
         Text {
             id: _tl
-            Layout.preferredWidth: 130
+            Layout.preferredWidth: _tog.labelWidth
             color: Theme.cOnSurf
             font.family: Config.labelFont; font.pixelSize: 13
             elide: Text.ElideRight
@@ -12187,6 +12393,17 @@ PanelWindow {
         property alias label: _sgl.text
         property var   options: []
         property string current: ""
+        // Caption column width — 100 by default so existing call sites are
+        // unchanged; the Input tab widens it to line up with its other rows.
+        property int   labelWidth: 100
+        // Option-caption font size. Dense pickers (Input tab) drop it a point so
+        // long captions still fit inside the cells they are actually given.
+        property int   cellFontSize: 12
+        // Fixed-width settings rows (Input tab) set this: the strip then takes
+        // exactly the room the row has left, capped at the measured need. A plain
+        // preferred width would keep the ideal size and spill past the card —
+        // RowLayout never shrinks an item below its preferred width.
+        property bool  fillField: false
         signal picked(string v)
 
         // Accept plain strings or {key,label} records: key is the emitted/compared
@@ -12195,18 +12412,46 @@ PanelWindow {
         function _keyOf(o) { return (o && typeof o === "object") ? String(o.key ?? o.label ?? "") : String(o) }
         function _labelOf(o) { return (o && typeof o === "object") ? String(o.label ?? o.key ?? "") : String(o) }
 
+        // Uniform cell width: the widest caption in this control wins, with a
+        // floor at the historic 88px budget, so short one-word options look
+        // exactly as before while long ones ("Out-of-bounds", "2 fingers") get
+        // wider cells. If the row has less room than the ideal strip, every cell
+        // still shares the available width equally — captions never run into a
+        // neighbour, they just get the tightest fit the row allows.
+        // NB QML's FontMetrics method is advanceWidth(); horizontalAdvance() is
+        // the C++ name and throws here, which would leave _cellW at 0 and
+        // collapse the whole strip, hence the isFinite guard as well.
+        FontMetrics {
+            id: _sgfm
+            font.family: Config.labelFont
+            font.pixelSize: _sgRoot.cellFontSize
+        }
+        readonly property real _cellW: {
+            let w = 0
+            for (const o of options) w = Math.max(w, _sgfm.advanceWidth(_sgRoot._labelOf(o)))
+            return Math.max(88, (isFinite(w) ? w : 0) + 22)
+        }
+
         Layout.fillWidth: true; spacing: 8
 
         Text {
             id: _sgl
-            Layout.preferredWidth: 100
+            // Locked width: without an explicit minimum the layout could shave a
+            // short caption below labelWidth and hand the difference to the strip,
+            // leaving each row's picker starting at a different x.
+            Layout.preferredWidth: _sgRoot.labelWidth
+            Layout.minimumWidth: _sgRoot.labelWidth
             color: Theme.cOnSurf
             font.family: Config.labelFont; font.pixelSize: 13
             elide: Text.ElideRight
         }
 
         Rectangle {
-            Layout.preferredWidth: Math.min(360, options.length * 88)
+            id: _sgStrip
+            readonly property real _need: Math.min(460, options.length * _sgRoot._cellW)
+            Layout.preferredWidth: _need
+            Layout.fillWidth: _sgRoot.fillField
+            Layout.maximumWidth: _sgRoot.fillField ? _need : Number.POSITIVE_INFINITY
             height: 28; radius: 9
             color: Qt.rgba(Theme.cInversePrimary.r, Theme.cInversePrimary.g, Theme.cInversePrimary.b, 0.55)
             border.width: 1
@@ -12234,9 +12479,12 @@ PanelWindow {
 
                         Text {
                             anchors.centerIn: parent
+                            width: parent.width - 4
                             text: _label; color: _isCurrent ? Theme.cOnSecondary : Theme.cPrimary
-                            font.family: Config.labelFont; font.pixelSize: 12
+                            font.family: Config.labelFont; font.pixelSize: _sgRoot.cellFontSize
                             font.weight: _isCurrent === true ? 600 : 400
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
                         }
                         MouseArea {
                             anchors.fill: parent; cursorShape: Qt.PointingHandCursor
@@ -12333,6 +12581,10 @@ PanelWindow {
         id: _cerRoot
         property alias label: _erl.text
         property string value: ""
+        // Field width — defaults to 100 so every existing call site is unchanged.
+        property int fieldWidth: 100
+        // Caption column width — 100 by default, widened by the Input tab.
+        property int labelWidth: 100
         signal applied(string val)
         // Re-sync the TextInput whenever the backing property is updated
         // by an async process reader (QML breaks text: binding on user interaction)
@@ -12342,13 +12594,13 @@ PanelWindow {
 
         Text {
             id: _erl
-            Layout.preferredWidth: 100
+            Layout.preferredWidth: _cerRoot.labelWidth
             color: Theme.cOnSurf
             font.family: Config.labelFont; font.pixelSize: 13
             elide: Text.ElideRight
         }
         Rectangle {
-            Layout.preferredWidth: 100; height: 28; radius: 7
+            Layout.preferredWidth: _cerRoot.fieldWidth; height: 28; radius: 7
             color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.85)
             border.width: 1
             border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.2)
@@ -12427,6 +12679,77 @@ PanelWindow {
                     }
                 }
             }
+        }
+    }
+
+    // Input option row — renders one Hyprland input option with the control that
+    // suits its kind (text entry, toggle, slider or segmented picker). Labels and
+    // bounds come from the Input tab's row model; the helper script clamps again
+    // on write, so a control here cannot produce a value Hyprland rejects.
+    component InputRow: RowLayout {
+        id: _ir
+        property string optKey: ""
+        property string title: ""
+        property string kind: "entry"     // entry | toggle | slider | seg
+        property real   from: 0
+        property real   to: 1
+        property real   step: 1
+        property int    decimals: 0
+        property var    options: []
+        // Shared caption column for every control kind in this row, so toggles,
+        // sliders, pickers and entries all line up down the Input tab.
+        property int    labelW: 132
+        property string text: ""
+        property bool   flag: false
+        property real   number: 0
+        property string choice: ""
+        signal committed(string key, string value)
+
+        Layout.fillWidth: true
+        spacing: 0
+
+        // CCToggle and CCSlider write their own value on interaction, which drops
+        // the binding to the page model — push the model back on every change.
+        onFlagChanged: _irToggle.value = flag
+        onNumberChanged: _irSlider.value = number
+
+        CCEntryRow {
+            visible: _ir.kind === "entry"
+            label: _ir.title
+            value: _ir.text
+            labelWidth: _ir.labelW
+            fieldWidth: 150        // keymap strings (kb_options, scroll_points) run long
+            onApplied: function (v) { _ir.committed(_ir.optKey, v.trim()) }
+        }
+        CCToggle {
+            id: _irToggle
+            visible: _ir.kind === "toggle"
+            label: _ir.title
+            labelWidth: _ir.labelW
+            value: _ir.flag
+            onToggled: function (v) { _ir.committed(_ir.optKey, v ? "true" : "false") }
+        }
+        CCSlider {
+            id: _irSlider
+            visible: _ir.kind === "slider"
+            label: _ir.title
+            labelWidth: _ir.labelW
+            from: _ir.from; to: _ir.to; stepSize: _ir.step; decimals: _ir.decimals
+            value: _ir.number
+            onMoved: function (v) {
+                _ir.committed(_ir.optKey,
+                    _ir.decimals > 0 ? v.toFixed(_ir.decimals) : Math.round(v).toString())
+            }
+        }
+        CCSegmented {
+            visible: _ir.kind === "seg"
+            label: _ir.title
+            labelWidth: _ir.labelW
+            cellFontSize: 11
+            fillField: true
+            options: _ir.options
+            current: _ir.choice
+            onPicked: function (v) { _ir.committed(_ir.optKey, v) }
         }
     }
 }

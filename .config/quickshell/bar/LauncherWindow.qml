@@ -693,6 +693,9 @@ Item {
             // view. ON  → the shared view is live. OFF → forget the open tabs and
             // blank the view (the WebView object itself is never destroyed — a fresh
             // one would be a second WebContentsAdapter and crash the shell).
+            // The DEFAULT is ON (tab visible): only a stored {"enabled":false} turns
+            // it off, so a missing or unreadable state file must not force a dormant
+            // tab (see readWebStartupState / the FileView fallbacks).
             // It no longer starts or stops the SearXNG container: that runs for the
             // whole bar session (searxPerpetual / searxAutoStart below), because the
             // container is a fixed-name docker container with `--restart
@@ -701,7 +704,7 @@ Item {
             // the same 127.0.0.1:8080.
             readonly property string webStatePath: Config.home
                 + "/.local/share/hyprcandy/websearch-startup-state.json"
-            property bool webEnabled: false
+            property bool webEnabled: true
             property bool webAdBlockEnabled: true
             // Ad/tracker blocker source, loaded from scripts/webscripts/adblock.js
             // so the blocklist is user-editable without touching QML. Empty until
@@ -719,6 +722,12 @@ Item {
             // ring. Silent for normal playback -> only fires on a real failure,
             // so it does not add log noise.
             readonly property string webMediaErrorProbe: "(function(){if(window.__HCMMEDIA_INSTALLED)return;window.__HCMMEDIA_INSTALLED=1;var CODE={1:'ABORTED',2:'NETWORK',3:'DECODE',4:'SRC_NOT_SUPPORTED'};function push(el,ev){var rec={ev:ev,t:Math.round(el.currentTime*10)/10,rs:el.readyState,ns:el.networkState,p:el.paused?1:0,v:document.visibilityState,at:Date.now()};(el.__HCMMEDIA_H=el.__HCMMEDIA_H||[]).push(rec);if(el.__HCMMEDIA_H.length>10)el.__HCMMEDIA_H.shift();}function emitError(el){try{var e=el.error||{};var o={ev:'error',code:e.code||0,cn:CODE[e.code]||'',msg:e.message||'',src:String(el.currentSrc||el.src||'').slice(0,140),dur:isFinite(el.duration)?Math.round(el.duration):0,u:String(location.href).slice(0,160),hist:el.__HCMMEDIA_H||[]};console.error('[HCMMEDIA]'+JSON.stringify(o));}catch(_){}}function attach(el){if(el.__HCMMEDIA_ON)return;el.__HCMMEDIA_ON=1;['play','playing','pause','waiting','stalled','suspend','ended','seeked','loadstart'].forEach(function(t){el.addEventListener(t,function(){push(el,t);},true);});el.addEventListener('error',function(){push(el,'error');emitError(el);},true);}function scan(){document.querySelectorAll('video,audio').forEach(attach);}var mo=new MutationObserver(scan);mo.observe(document,{childList:true,subtree:true});scan();if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',scan,{once:true});})();"
+            // CTRL+N / CTRL+W, page side. Key events go to the focused document
+            // first, so the window-level Shortcut alone cannot be relied on; this
+            // runs at DocumentCreation in every tab (top frame only) and forwards
+            // the chord over the existing console bridge. webHotkey() debounces, so
+            // a page + Shortcut double delivery still opens exactly one tab.
+            readonly property string webHotkeyBridge: "(function(){if(window!==window.top||window.__hcHotkeyPatched)return;window.__hcHotkeyPatched=1;document.addEventListener('keydown',function(e){if(!e.ctrlKey||e.altKey||e.metaKey)return;var k=(e.key||'').toLowerCase();if(k==='n'){e.preventDefault();console.log('__HC_NEWTAB__');}else if(k==='w'){e.preventDefault();console.log('__HC_CLOSETAB__');}},true);})();"
             property bool _webResolved: false
             // The launcher window is now kept loaded (hidden) so the shared
             // WebEngineView survives hide/show. Defer backend warm-up until the
@@ -734,8 +743,13 @@ Item {
             // render space. Hovering the hotspot or the rows expands them; the header
             // AUTO-collapses a beat after the pointer leaves (into the page). It stays
             // open while the URL field has focus or a header dropdown is up. No manual
-            // collapse/pin toggle. (HoverHandler on the rows reports pointer-exit
-            // reliably, unlike the old under-view MouseArea that raced the native grab.)
+            // collapse/pin toggle. Several surfaces claim the pointer as it moves across
+            // the chrome -- the under-row band, the two rows, the strip's bar gutter -- and
+            // the fold is NOT decided by whichever exit fires last: Qt leaves the old source
+            // before entering the next, so a handover inside the header (tab chip down into
+            // the gutter, chip up into a row margin) used to fold it with the cursor still
+            // on the chrome. webHeaderAnyHover below is re-read when the timer expires, so an
+            // in-header handover survives and a real departure still folds.
             property bool webHeaderHover: false
             property bool webHeaderKeepFocus: false   // urlInput focused
             readonly property bool webHeaderKeepOpen: win.webHeaderKeepFocus
@@ -746,8 +760,20 @@ Item {
             Timer {
                 id: webHeaderCollapseTimer
                 interval: 320
-                onTriggered: win.webHeaderHover = false
+                // The fold is decided from the LIVE hover state at expiry instead of
+                // trusting enter/exit ordering. Qt moves the pointer between the band,
+                // the rows and a control by leaving the old source before entering the new
+                // one, and a source that merely loses the handover (a tab chip down into
+                // the strip's bar gutter, or up into a row margin) restarted the timer with
+                // the cursor still on the chrome. Each claim is gated on its item being
+                // visible, so a folded header can never be pinned open by a stale hover.
+                onTriggered: if (!win.webHeaderAnyHover) win.webHeaderHover = false
             }
+            readonly property bool webHeaderAnyHover:
+                  (webHeaderHoverZone.visible && webHeaderHoverZone.containsMouse)
+               || (tabStripRow.visible && tabStripHover.hovered)
+               || (tabFlick.visible && tabFlickHover.hovered)
+               || (webNavRow.visible && navRowHover.hovered)
             function _webHeaderEnter() { webHeaderCollapseTimer.stop(); win.webHeaderHover = true }
             function _webHeaderExit() { webHeaderCollapseTimer.restart() }
 
@@ -782,10 +808,15 @@ Item {
                     else if (!win.webEnabled) win._syncProxy(false)
                 }
                 onLoadFailed: {
-                    win.webEnabled = false
+                    // Absent/unreadable policy file = no stored preference, so keep the
+                    // default (ON / visible) instead of forcing the dormant card; a real
+                    // persisted OFF is delivered through onLoaded above, and webInitProbe
+                    // below still resolves the no-callback case. The old _syncProxy(false)
+                    // teardown belonged to the OFF branch, not to this fallback.
+                    win.webEnabled = true
                     win.webAdBlockEnabled = true
                     win._webResolved = true
-                    win._syncProxy(false)
+                    if (win.visible) win.webEnsureUp()
                 }
                 Component.onCompleted: reload()
             }
@@ -851,10 +882,10 @@ Item {
             function readWebStartupState() {
                 try {
                     const t = webStateFile.text()
-                    if (!t) return false
+                    if (!t) return true
                     const o = JSON.parse(t)
-                    return (o && typeof o.enabled === "boolean") ? o.enabled : false
-                } catch (e) { return false }
+                    return (o && typeof o.enabled === "boolean") ? o.enabled : true
+                } catch (e) { return true }
             }
 
             function readAdBlockState() {
@@ -882,7 +913,8 @@ Item {
                     // OFF: destroy every tab view (releasing renderers) and reset
                     // to a single home tab with a fresh id.
                     win._destroyAllViews()
-                    win.webTabs = [{ url: win.searxBase, title: "", _id: win._nextTabId++ }]
+                    win.webTabs = [{ url: win.searxBase, title: "", _id: win._nextTabId++,
+                                     media: "None", muted: false, icon: "" }]
                     win.activeWebTab = 0
                     win._setActiveView(null)
                     win._webTouch()
@@ -949,6 +981,220 @@ Item {
             // desktop stay reachable) rather than taking over the whole window.
             property int webFullscreenTabId: -1
 
+            // ── Media badges on the tab strip ──────────────────────────────
+            // A page that plays sound through one of these views used to be found
+            // by matching its MPRIS track title against the tab title. That cannot
+            // work here: QtWebEngine registers ONE chromium.instance<N] service for
+            // the whole profile, and this build was verified (gdbus GetAll on
+            // org.mpris.MediaPlayer2.Player) to report PlaybackStatus "Stopped" with
+            // an empty xesam:title while a tab plays. So both the media state and
+            // the site icon are read from the document of each view instead.
+            readonly property string webMediaProbeJs: "(function(){var e=document.querySelectorAll('video,audio'),p=0,q=0,m=0;for(var i=0;i<e.length;i++){var x=e[i];if(x.ended||!(x.currentSrc||x.src))continue;if(x.paused){q++}else{p++;if(x.muted||x.volume===0)m++}}try{if(navigator.mediaSession&&navigator.mediaSession.playbackState==='playing')p++}catch(err){}return JSON.stringify({p:p,q:q,m:m})})()"
+            readonly property string webIconProbeJs: "(function(){var o=[];var l=document.querySelectorAll('link[rel~=\"icon\"],link[rel=\"shortcut icon\"],link[rel=\"apple-touch-icon\"],link[rel=\"mask-icon\"]');for(var i=0;i<l.length;i++){var h=l[i].href;if(!h)continue;o.push({h:h,s:l[i].getAttribute('sizes')||'',r:(l[i].getAttribute('rel')||'').toLowerCase()})}return JSON.stringify({links:o,origin:location.origin})})()"
+
+            // Equal share of the strip per tab, clamped between a legibility floor
+            // and the historic 170px ceiling: adding tabs narrows them (Chrome-style)
+            // instead of scrolling. The strip only scrolls once every tab has reached
+            // the floor, which is what keeps the Flickable around.
+            //
+            // The floor was 40px, i.e. an icon-only sliver, and that made the whole
+            // overflow path unreachable in practice: on a 744px strip the row did not
+            // overflow until ~18 tabs. Before that the chips were already unreadable
+            // AND there was nothing to scroll, so both the bar and the wheel looked
+            // dead. 64px is the narrowest chip that still holds the favicon plus a
+            // couple of title characters, which moves the scroll threshold to ~12.
+            readonly property int tabFloorW: 64
+            readonly property int tabCeilW: 170
+            function _tabW(n, avail) {
+                const gap = 4
+                const per = (avail - gap * Math.max(0, n - 1)) / Math.max(1, n)
+                return Math.max(win.tabFloorW, Math.min(win.tabCeilW, Math.floor(per)))
+            }
+            // Biggest declared icon wins (Chrome's heuristic, simplified): a sizes
+            // "WxH" beats "any" (treated as large) beats an apple-touch default, and
+            // an undeclared link is assumed small. No <link> at all falls back to the
+            // origin's /favicon.ico, which most sites serve.
+            function _pickIconUrl(o) {
+                if (!o) return ""
+                const links = o.links || []
+                let best = "", bestPx = -1
+                for (let i = 0; i < links.length; i++) {
+                    const l = links[i], s = String(l.s || "")
+                    let px
+                    const m = s.match(/(\d+)\s*[xX]\s*(\d+)/)
+                    if (m) px = parseInt(m[1], 10)
+                    else if (/any/i.test(s)) px = 512
+                    else if (String(l.r || "").indexOf("apple") > -1) px = 180
+                    else px = 32
+                    if (px > bestPx) { bestPx = px; best = String(l.h) }
+                }
+                if (best) return best
+                return o.origin ? (String(o.origin) + "/favicon.ico") : ""
+            }
+            function _onMediaProbe(id, res) {
+                const t = win._tabById(id)
+                if (!t) return
+                let o = null
+                try { o = JSON.parse(res) } catch (e) { return }
+                if (!o) return
+                const st = o.p > 0 ? "Playing" : (o.q > 0 ? "Paused" : "None")
+                const mu = o.p > 0 && o.m === o.p
+                if (t.media !== st || t.muted !== mu) {
+                    t.media = st; t.muted = mu; win.webRev++
+                }
+            }
+            function _onIconProbe(id, res) {
+                const t = win._tabById(id)
+                if (!t) return
+                let o = null
+                try { o = JSON.parse(res) } catch (e) { return }
+                const u = win._pickIconUrl(o)
+                if (u && u !== t.icon) { t.icon = u; win.webRev++ }
+            }
+            // tabId is captured as a value: the callback can land after the view is
+            // gone (tab closed mid-flight), and then only the tab object is needed.
+            function _probeView(v) {
+                if (!v || v.loading) return
+                const id = v.tabId
+                if (id === undefined || id < 0) return
+                v.runJavaScript(win.webMediaProbeJs, function (r) { win._onMediaProbe(id, r) })
+                v.runJavaScript(win.webIconProbeJs, function (r) { win._onIconProbe(id, r) })
+            }
+            function _probeAllTabs() {
+                for (const k in win._views) {
+                    const v = win._views[k]
+                    if (v) win._probeView(v)
+                }
+            }
+            // Poll only while the websearch page is on screen -- the badges are that
+            // page's chrome, and a hidden launcher must not pay for the round-trips.
+            // A background view still answers, so every tab's badge is covered.
+            Timer {
+                id: webProbeTimer
+                interval: 1200
+                repeat: true
+                running: win.visible && win.tab === "websearch" && win.webEnabled
+                onTriggered: win._probeAllTabs()
+            }
+            // MediaPlayerState polls playerctl for the bar modules only; keeping it
+            // running while the websearch page is up also keeps the bar's media
+            // widget current for whatever the browser is playing. The tab badges
+            // themselves no longer depend on it (see the probe note above).
+            Binding {
+                target: MediaPlayerState
+                property: "launcherWantsMedia"
+                value: win.visible && win.tab === "websearch" && win.webEnabled
+            }
+
+            // ── Chrome-row tooltips (tabs, "+", nav buttons) ───────────────
+            // BarTipState renders into BarTipWindow.qml, its own surface anchored
+            // to the hovered item's window. That is the right vehicle for the bar
+            // islands, but this launcher is a full-screen wlr-layer-shell surface in
+            // the TOP layer, and a regular popup window stacks beneath a top-layer
+            // surface in Hyprland -- so a tip anchored to a launcher row can be
+            // measured, positioned and "shown" and still never be seen. In-page
+            // title tooltips ran into the same wall, which is why webHoverTip is a
+            // plain child item; the chrome rows get the same treatment here. The
+            // timings copy BarTipState (450ms cold reveal, 140ms hide grace, in-place
+            // text swap once up) so the feel matches the rest of the shell.
+            property string chromeTipText: ""
+            property Item chromeTipItem: null
+            property bool chromeTipShown: false
+            // Which handler owns the current claim. chromeTipItem is the ANCHOR and several
+            // handlers share one anchor (a chip's body MouseArea, its close glyph and the
+            // narrow-tab close overlay are all tabDelegate), so matching an exit on the anchor
+            // alone let a stale exit blank the claim that the same pointer movement had just
+            // made -- and cancel its pending reveal, which is why the close button's
+            // "(CTRL + W)" tip never appeared. An exit is only honoured for its own source.
+            property var chromeTipOwner: null
+
+            function _chromeTipShow(t, item, owner) {
+                chromeTipGrace.stop()
+                win.chromeTipText = t
+                win.chromeTipItem = item
+                win.chromeTipOwner = owner !== undefined ? owner : item
+                // Each chrome item claims its own hover now (the band sits below the
+                // rows), so the hot flag that drives the row highlights and the
+                // narrow-tab close overlay is set at the same place the tip is.
+                win.chromeHotItem = item
+                // Already up: the pointer crossed onto a neighbouring row, so just
+                // swap the text instead of re-running the reveal delay.
+                if (win.chromeTipShown) { chromeTipPend.stop(); return }
+                chromeTipPend.restart()
+            }
+            function _chromeTipHide(item, owner) {
+                // A row's exit can land after the next row's enter (adjacent tabs),
+                // so ignore an exit for whatever is no longer the target. Callers that
+                // pass no item (a click) still hide unconditionally.
+                if (owner !== undefined && win.chromeTipOwner !== owner) return
+                if (item !== undefined && win.chromeTipItem !== item) return
+                chromeTipPend.stop()
+                // The hot flag is retired by the grace timer rather than inline:
+                // handing the pointer from one chrome item to the next fires the old
+                // item's exit BEFORE the new item's enter, so clearing it here would
+                // flash the row highlight and a narrow tab's close overlay off on
+                // every handover. Consumers also OR in their own containsMouse, so an
+                // item that is still under the pointer never loses its state.
+                chromeTipGrace.restart()
+            }
+            Timer {
+                id: chromeTipPend
+                interval: 450
+                onTriggered: win.chromeTipShown = win.chromeTipText.length > 0
+            }
+            Timer {
+                id: chromeTipGrace
+                interval: 140
+                onTriggered: {
+                    win.chromeTipShown = false
+                    win.chromeTipText = ""
+                    win.chromeTipItem = null
+                    win.chromeTipOwner = null
+                    win.chromeHotItem = null
+                }
+            }
+            property var chromeHotItem: null
+
+            // CTRL+N / CTRL+W. While a page has focus its render widget accepts the
+            // key event, so the Keys handlers on the view and its ancestors never run
+            // -- that is why the earlier Keys-only version stayed dead. A window-level
+            // Shortcut is resolved before any item sees the key. The same entry point
+            // is also wired to a keydown listener injected into every page (see
+            // webHotkeyBridge), because the renderer may take the chord first. Both
+            // routes are debounced PER CHORD, so a double delivery opens exactly one
+            // tab while a quick CTRL+N then CTRL+W still does both. The scope is
+            // Application rather than Window: a wlr-layer-shell surface does not
+            // always report QWindow::isActive(), and a WindowShortcut is skipped
+            // when it does not. `enabled` already hides it off the websearch page.
+            // Date.now() is ~1.8e12, which does not fit a 32-bit int (it wraps and
+            // the comparison goes nonsense), hence `real` here.
+            property real _hotkeyNewAt: 0
+            property real _hotkeyCloseAt: 0
+            function webHotkey(kind) {
+                const now = Date.now()
+                if (kind === "new") {
+                    if (now - win._hotkeyNewAt < 250) return
+                    win._hotkeyNewAt = now
+                    win.webNewTab("")
+                } else {
+                    if (now - win._hotkeyCloseAt < 250) return
+                    win._hotkeyCloseAt = now
+                    win.webCloseActiveTab()
+                }
+            }
+            Shortcut {
+                sequence: "Ctrl+N"
+                context: Qt.ApplicationShortcut
+                enabled: win.visible && win.tab === "websearch" && win.webEnabled
+                onActivated: win.webHotkey("new")
+            }
+            Shortcut {
+                sequence: "Ctrl+W"
+                context: Qt.ApplicationShortcut
+                enabled: win.visible && win.tab === "websearch" && win.webEnabled
+                onActivated: win.webHotkey("close")
+            }
+
             // Modern Chrome UA (QtWebEngine token stripped) injected as a
             // document-creation script into every web tab so sites that gate on
             // navigator.userAgent serve the desktop app. WhatsApp Web's "needs
@@ -996,6 +1242,9 @@ Item {
                 // and the ad/tracker blocker into ONE DocumentCreation source.
                 // adblock.js is a self-contained IIFE, so concatenation is safe.
                 var src = win.webUserScriptSource
+                // Browser chords, top frame only (see webHotkeyBridge).
+                if (win.webHotkeyBridge && win.webHotkeyBridge.length)
+                    src += "\n;" + win.webHotkeyBridge
                 // SABR kill is always-on (merge first: adblock.js wraps fetch
                 // after it, so both sanitizers chain on the same responses).
                 if (win.webSabrKillScript && win.webSabrKillScript.length)
@@ -1167,6 +1416,12 @@ Item {
                             }, true);
                         })();`)
                     }
+                }
+                // Fresh document: pull this tab's media state + site icon now that
+                // the DOM exists (the timer keeps both honest afterwards).
+                if (loadRequest.status === WebEngineView.LoadSucceededStatus) {
+                    const pv = win._views[id]
+                    if (pv) Qt.callLater(function () { win._probeView(pv) })
                 }
                 if (loadRequest.status === WebEngineView.LoadSucceededStatus && dest.indexOf(win.searxBase) === 0) {
                     const tv = win._views[id]
@@ -1384,7 +1639,8 @@ Item {
             }
             function webNewTab(url, activate) {
                 const tab = { url: (url && url.length) ? String(url) : win.searxBase,
-                              title: "", _id: win._nextTabId++ }
+                              title: "", _id: win._nextTabId++,
+                              media: "None", muted: false, icon: "" }
                 win.webTabs.push(tab)
                 // activate===false keeps the current tab focused (context-menu
                 // "Open link in new tab" backgrounds the new tab like a browser).
@@ -1392,25 +1648,103 @@ Item {
                 win._webTouch()
                 win._ensureView(tab)
                 win._syncViewVisibility()
+                // Same reason as webOpenNewWindow: past the strip's right edge a
+                // freshly opened tab is active but unseen, so it looks like the
+                // click did nothing.
+                if (activate !== false) {
+                    win._scrollTabIntoView(win.webTabs.length - 1)
+                    Qt.callLater(function () {
+                        win._scrollTabIntoView(win.webTabs.length - 1)
+                        if (win.activeView) win.activeView.forceActiveFocus()
+                    })
+                }
                 win.webSaveTabsState()
             }
             // Intercept window.open / OAuth popups (e.g. Google/GitHub sign-in):
-            // create a new tab view WITHOUT pre-setting v.url, then hand it to
-            // request.openIn(v) so Chromium keeps window.opener intact and
-            // redirects/postMessage back to the opener tab on completion.
+            // create a new tab view and hand it to request.openIn(v) so Chromium
+            // keeps window.opener intact and redirects/postMessage back to the
+            // opener tab on completion.
+            //
+            // The order matters and was the bug: openIn() on a still-hidden view
+            // attaches the popup page to a render widget that never paints, so
+            // the tab appeared in the strip while the visible page stayed on the
+            // opener. Showing the view BEFORE openIn keeps both the content and
+            // window.opener (verified offscreen against a local server: title,
+            // body and `typeof window.opener === "object"` all correct, while the
+            // hidden-first order left the page blank). Delaying openIn past the
+            // signal instead drops the navigation entirely.
+            //
+            // Chromium also tells us WHERE the site wanted the content to open.
+            // A middle/ctrl-click is InNewBackgroundTab and, like every browser,
+            // must not steal the view the user is looking at; everything else
+            // (target=_blank, window.open, dialogs) is a foreground request and
+            // is switched to, scrolled into view and focused so the new content
+            // is actually where the user ends up.
             function webOpenNewWindow(request) {
                 if (!win.webProfile || !webViewContainer || !tabViewProto) return
                 const u = request.requestedUrl ? String(request.requestedUrl) : ""
-                const tab = { url: u || win.searxBase, title: "", _id: win._nextTabId++ }
+                const bg = request.destination === WebEngineNewWindowRequest.InNewBackgroundTab
+                const tab = { url: u || win.searxBase, title: "", _id: win._nextTabId++,
+                              media: "None", muted: false, icon: "" }
                 win.webTabs.push(tab)
-                win.activeWebTab = win.webTabs.length - 1
+                const idx = win.webTabs.length - 1
+                if (!bg) win.activeWebTab = idx
                 win._webTouch()
                 var v = tabViewProto.createObject(webViewContainer, { tabId: tab._id })
                 if (!v) return
                 win._views[tab._id] = v
+                if (!bg) v.visible = true
                 request.openIn(v)
                 win._syncViewVisibility()
+                if (!bg) {
+                    win._scrollTabIntoView(idx)
+                    // openIn settles asynchronously; re-assert on the next turn so
+                    // a late Chromium side cannot leave the old view on screen,
+                    // and give the new page the keyboard with it.
+                    Qt.callLater(function () {
+                        win._syncViewVisibility()
+                        win._scrollTabIntoView(idx)
+                        if (win.activeView) win.activeView.forceActiveFocus()
+                    })
+                }
                 win.webSaveTabsState()
+                if (win.webNewTabTrace) win._traceNewTab(request.destination, bg, u, idx)
+            }
+            // Opt-in trace for the new-tab path (see _traceNewTab).
+            property bool webNewTabTrace: false
+            function _traceNewTab(dest, bg, u, idx) {
+                newTabTraceProc._line = "dest=" + dest + " bg=" + bg
+                    + " idx=" + idx + " active=" + win.activeWebTab
+                    + " url=" + String(u).slice(0, 140) + " t=" + Date.now()
+                newTabTraceProc.running = false
+                newTabTraceProc.running = true
+            }
+            Process {
+                id: newTabTraceProc
+                property string _line: ""
+                command: ["bash", "-c",
+                    "mkdir -p \"$HOME/.local/share/hyprcandy\" && printf '%s\\n' \"$1\" >> \"$HOME/.local/share/hyprcandy/newtab-trace.log\"",
+                    "sh", _line]
+            }
+            // ── Tab strip scrolling ────────────────────────────────
+            // The overflow bar is the ONLY pointer route that pans the strip: no
+            // wheel handler and no click-drag panning (tabFlick.interactive is off).
+            // A wheel route over the header used to exist and was removed: the band
+            // spans the whole collapsed/expanded chrome, so it swallowed wheel
+            // intended for the page and fought the hover/collapse behaviour. The bar
+            // appears exactly when the tabs hit their floor and the row overflows.
+            // Keep a tab inside the viewport. With the Chrome-style shrinking
+            // strip, tab #25 past the window edge is real but off-screen, so
+            // activating it looked like nothing had happened at all.
+            function _scrollTabIntoView(i) {
+                const it = webTabRep.itemAt(i)
+                if (!it || !tabFlick) return
+                const vw = tabFlick.width
+                const maxX = Math.max(0, tabFlick.contentWidth - vw)
+                let x = tabFlick.contentX
+                if (it.x < x) x = it.x
+                else if (it.x + it.width > x + vw) x = it.x + it.width - vw
+                tabFlick.contentX = Math.max(0, Math.min(maxX, x))
             }
             function webCloseTabById(id) {
                 for (var i = 0; i < win.webTabs.length; i++) {
@@ -1420,12 +1754,21 @@ Item {
                     }
                 }
             }
+            // Ctrl+W closes the focused tab. Added with the shrinking tab strip:
+            // a narrow tab drops its close glyph, so the keyboard stays a way out
+            // (and it is the natural companion of Ctrl+N).
+            function webCloseActiveTab() {
+                if (win.tab !== "websearch") return
+                if (win.activeWebTab < 0 || win.activeWebTab >= win.webTabs.length) return
+                win.webCloseTab(win.activeWebTab)
+            }
             function webCloseTab(i) {
                 // Destroy ONLY this tab's view; surviving tabs keep theirs.
                 const t = win.webTabs[i]
                 if (t) win._destroyView(t._id)
                 if (win.webTabs.length <= 1) {
-                    win.webTabs = [{ url: win.searxBase, title: "", _id: win._nextTabId++ }]
+                    win.webTabs = [{ url: win.searxBase, title: "", _id: win._nextTabId++,
+                                     media: "None", muted: false, icon: "" }]
                     win.activeWebTab = 0
                 } else {
                     win.webTabs.splice(i, 1)
@@ -1443,6 +1786,9 @@ Item {
                 win._webTouch()
                 win._ensureView(win._activeTabObj())
                 win._syncViewVisibility()
+                // No-op for a clicked (already visible) tab; needed whenever a tab
+                // is activated programmatically from off the right edge.
+                win._scrollTabIntoView(i)
                 win.webSaveTabsState()
             }
             // Drag-to-reorder: move a tab slot; views are untouched (keyed by id).
@@ -1505,7 +1851,8 @@ Item {
                         if (o && Array.isArray(o.tabs) && o.tabs.length) {
                             win.webTabs = o.tabs.map(function (t) {
                                 return { url: win._sanitizeRestoreUrl(String(t.url || win.searxBase)),
-                                         title: String(t.title || ""), _id: win._nextTabId++ }
+                                         title: String(t.title || ""), _id: win._nextTabId++,
+                                         media: "None", muted: false, icon: "" }
                             })
                             win.activeWebTab = Math.min(Math.max(0, o.active | 0), win.webTabs.length - 1)
                             win.webRev++
@@ -1735,7 +2082,7 @@ Item {
             readonly property string wsStateDir: Config.home + "/.local/share/hyprcandy"
             readonly property string runtimeDir: Config.home
                 + "/.hyprcandy/GJS/hyprcandydock/Agents/local_runtime"
-            property bool wsEnabled: false
+            property bool wsEnabled: true
             property bool runtimeStarted: false
             property bool _wsResolved: false
 
@@ -1750,8 +2097,13 @@ Item {
                     if (win.wsEnabled && win.visible && win._wsResolved) win.ensureRuntimeBackend()
                 }
                 onLoadFailed: {
-                    win.wsEnabled = false
+                    // Default ON, same as the web policy fallback: no readable state
+                    // file is "no stored preference", not an explicit OFF (a persisted
+                    // {"enabled":false} comes through onLoaded). ensureRuntimeBackend is
+                    // cheap to repeat and the show path re-checks anyway.
+                    win.wsEnabled = true
                     win._wsResolved = true
+                    if (win.visible) win.ensureRuntimeBackend()
                 }
                 Component.onCompleted: reload()
             }
@@ -1782,10 +2134,10 @@ Item {
                     // onLoaded only fires on a successful load -- same as the web
                     // state readers above.
                     const t = wsStateFile.text()
-                    if (!t) return false
+                    if (!t) return true
                     const o = JSON.parse(t)
-                    return (o && typeof o.enabled === "boolean") ? o.enabled : false
-                } catch (e) { return false }
+                    return (o && typeof o.enabled === "boolean") ? o.enabled : true
+                } catch (e) { return true }
             }
 
             // ── Python uvicorn runtime (_agentStartPythonRuntime parity) ──
@@ -3151,6 +3503,21 @@ Item {
                 focus: true
                 Keys.onEscapePressed: { win.dismiss(); event.accepted = true }
 
+                // CTRL+N = new web tab (same action as the strip's "+"). The
+                // handler on webSearchPage covers the web view and the chrome;
+                // this one catches focus sitting elsewhere in the card. Guarded
+                // to the websearch tab so no other page loses its Ctrl+N.
+                Keys.onPressed: function (event) {
+                    if (win.tab !== "websearch" || !(event.modifiers & Qt.ControlModifier)) return
+                    if (event.key === Qt.Key_N) {
+                        win.webNewTab("")
+                        event.accepted = true
+                    } else if (event.key === Qt.Key_W) {
+                        win.webCloseActiveTab()
+                        event.accepted = true
+                    }
+                }
+
                 // Gradient-mode card fill. Kept translucent (fused-panel parity)
                 // so Hyprland's compositor behind-surface blur shows through the
                 // card: the searchBox / listFrame (each cOnSecondary @ 0.35) then
@@ -4376,6 +4743,19 @@ Item {
                         Item {
                             id: webSearchPage
                             anchors.fill: parent
+                            // CTRL+N opens a tab, exactly like the "+" at the end
+                            // of the strip. A Keys handler here covers both the
+                            // web view and the chrome rows below it in the tree.
+                            Keys.onPressed: function (event) {
+                                if (win.tab !== "websearch" || !(event.modifiers & Qt.ControlModifier)) return
+                                if (event.key === Qt.Key_N) {
+                                    win.webNewTab("")
+                                    event.accepted = true
+                                } else if (event.key === Qt.Key_W) {
+                                    win.webCloseActiveTab()
+                                    event.accepted = true
+                                }
+                            }
                             // Per-tab view pool surface: hosts ONE WebEngineView per
                             // websearch tab (plus the separate persistent agentView for
                             // the workspace) — all sharing the single win.webProfile, so
@@ -4388,13 +4768,19 @@ Item {
 
                             // Small glyph toolbar button used by the nav row.
                             component WebNavBtn: Rectangle {
+                                id: wnRoot
                                 required property string glyph
                                 required property color tint
                                 required property var handler
                                 property int glyphSize: 15
                                 property string tip: ""
+                                // containsMouse is the whole story now: the band lives below
+                                // the rows, so a control's own MouseArea always sees the pointer
+                                // (chromeHotItem only bridges a row-to-row handover).
+                                readonly property bool hcHot: win.chromeHotItem === wnRoot
+                                                             || wnMa.containsMouse
                                 width: 34; height: 30; radius: 8
-                                color: wnMa.containsMouse
+                                color: hcHot
                                        ? Qt.rgba(Theme.cSurfHi.r, Theme.cSurfHi.g, Theme.cSurfHi.b, 0.70)
                                        : Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.45)
                                 border.width: 1
@@ -4412,9 +4798,12 @@ Item {
                                     hoverEnabled: true
                                     enabled: parent.enabled
                                     cursorShape: parent.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                    onEntered: if (parent.tip.length) BarTipState.show(parent.tip, parent)
-                                    onExited: BarTipState.hide(parent)
-                                    onClicked: { BarTipState.hide(); parent.handler() }
+                                    onEntered: {
+                                        win._webHeaderEnter()
+                                        win._chromeTipShow(parent.tip, parent)
+                                    }
+                                    onExited: win._chromeTipHide(parent)
+                                    onClicked: { win._chromeTipHide(); parent.handler() }
                                 }
                             }
 
@@ -4443,17 +4832,86 @@ Item {
                                 // pointer fell into a gap, folded the header straight back,
                                 // and re-entered the handle -- an expand/collapse cancel-out.
                                 // Its top sits at the web frame (not the launcher edge, so
-                                // the launcher's own top inset never triggers it) and it is
-                                // a plain Item + passive HoverHandler, so every click, drag
-                                // and the scrollable tab strip underneath still work.
-                                Item {
+                                // the launcher's own top inset never triggers it).
+                                //
+                                // It has to stay UNDER the rows. A full-cover band ON TOP of
+                                // them swallows every click in the header: proven by posting
+                                // real synthetic events to an offscreen scene -- with the band
+                                // at z 300 a press on a tab landed on the band and the tab's
+                                // own MouseArea received nothing, even though
+                                // acceptedButtons: Qt.NoButton. That property only stops the
+                                // MouseArea acting on a button; it does not make the item
+                                // transparent to hit-testing, and an ignored press propagates
+                                // to the PARENT chain, never down to the lower siblings.
+                                //
+                                // Below the rows it still spans every gap, so the reveal keeps
+                                // one continuous hover region (the reason it exists at all);
+                                // the items above claim hover for themselves and also call
+                                // _webHeaderEnter, so handing the pointer from a gap to a chip
+                                // cannot fold the header back.
+                                MouseArea {
                                     id: webHeaderHoverZone
-                                    z: 300
+                                    z: -1
+                                    acceptedButtons: Qt.NoButton
+                                    hoverEnabled: true
                                     visible: win.tab === "websearch" && win.webEnabled
                                     anchors { top: parent.top; left: parent.left; right: parent.right }
                                     height: win.webFullscreenTabId >= 0 ? 0 : Math.max(18, webBody.y)
-                                    HoverHandler {
-                                        onHoveredChanged: hovered ? win._webHeaderEnter() : win._webHeaderExit()
+                                    onEntered: win._webHeaderEnter()
+                                    onExited: { win._webHeaderExit(); win._chromeTipHide() }
+                                    // Deliberately NO wheel handler here. A wheel route over
+                                    // the header competes with the header itself: the band spans
+                                    // the whole collapsed/expanded area, so a wheel meant for the
+                                    // page got eaten whenever the pointer grazed the chrome. The
+                                    // strip is scrolled by its overflow bar only (see tabFlick).
+                                }
+                                // Tooltip surface for the chrome rows (see _chromeTipShow).
+                                // Lives in webFrame instead of webBody so it can hang over
+                                // the rows, which sit outside the view's masked subtree. No
+                                // mouse or hover handler of its own, so it never steals the
+                                // row underneath it and cannot trigger its own dismissal.
+                                Rectangle {
+                                    id: chromeTip
+                                    z: 420
+                                    visible: win.chromeTipShown && win.chromeTipItem !== null
+                                             && win.chromeTipText.length > 0
+                                    // mapFromItem() reads the scene graph directly, so the
+                                    // binding itself has no dependencies: these reads are what
+                                    // re-anchor the tip when the card is drag-resized, the
+                                    // header reveals/collapses or the row shifts position.
+                                    property rect _anchor: {
+                                        const it = win.chromeTipItem
+                                        if (!it) return Qt.rect(0, 0, 0, 0)
+                                        void(webFrame.width); void(webFrame.height)
+                                        void(win.webHeaderShown)
+                                        void(it.x); void(it.y); void(it.width); void(it.height)
+                                        const p = webFrame.mapFromItem(it, it.width / 2, it.height + 6)
+                                        return Qt.rect(p.x, p.y, 0, 0)
+                                    }
+                                    width: Math.min(340, webFrame.width - 12, chromeTipLbl.implicitWidth + 18)
+                                    height: chromeTipLbl.implicitHeight + 10
+                                    x: Math.max(6, Math.min(webFrame.width - width - 6,
+                                                            _anchor.x - width / 2))
+                                    y: Math.max(6, Math.min(webFrame.height - height - 6, _anchor.y))
+                                    radius: 7
+                                    color: Theme.cOnSecondary
+                                    border.color: Theme.cInversePrimary
+                                    border.width: 1
+                                    Text {
+                                        id: chromeTipLbl
+                                        // Explicit width (not just the parent's) is what lets
+                                        // the label wrap; implicitWidth stays the natural text
+                                        // size, so the box->label->box measurement never loops.
+                                        width: chromeTip.width - 18
+                                        anchors.centerIn: parent
+                                        text: win.chromeTipText
+                                        color: Theme.cPrimary
+                                        font.family: Config.labelFont
+                                        font.pixelSize: Config.labelFontSize
+                                        horizontalAlignment: Text.AlignHCenter
+                                        maximumLineCount: 2
+                                        wrapMode: Text.WordWrap
+                                        elide: Text.ElideRight
                                     }
                                 }
 
@@ -4490,36 +4948,113 @@ Item {
                                     // glyph closes one (tearing its view down). The active
                                     // tab shows the live view title via win.activeView.
                                     RowLayout {
+                                        id: tabStripRow
                                         visible: win.webHeaderShown && win.webFullscreenTabId < 0
                                         Layout.fillWidth: true
                                         Layout.leftMargin: 8
                                         Layout.rightMargin: 8
                                         Layout.topMargin: 8
                                         spacing: 4
-                                        // Hover owned by webHeaderHoverZone (single region).
-                                        // Scrollable tab area: once the tabs are wider than
-                                        // the header they keep their full size and scroll
-                                        // horizontally (mouse wheel / trackpad / drag) behind a
-                                        // slim themed scrollbar instead of being squeezed. The
-                                        // "+" new-tab button stays pinned at the right edge.
+                                        // Keeps the header open wherever the pointer sits in this
+                                        // row -- a chip, the 4px gaps, the "+", the strip margins.
+                                        // A HoverHandler is used rather than a MouseArea because a
+                                        // handler never takes part in button hit-testing: sitting on
+                                        // the row it sees every hover below it and still cannot eat
+                                        // a click. (The band at z -1 covers the outer margins.)
+                                        HoverHandler {
+                                            id: tabStripHover
+                                            onHoveredChanged: hovered ? win._webHeaderEnter() : win._webHeaderExit()
+                                        }
+                                        // Browser-style tab area: tabs SHARE the strip and
+                                        // narrow as more open (title elides, then the tab
+                                        // becomes icon-only) rather than keeping their size
+                                        // and scrolling. The Flickable below stays as the
+                                        // last resort: it only scrolls once every tab has
+                                        // reached the icon floor. "+" trails the last tab.
                                         Flickable {
                                             id: tabFlick
                                             Layout.fillWidth: true
-                                            Layout.preferredHeight: 28
-                                            contentWidth: Math.max(width, tabRow.implicitWidth)
-                                            contentHeight: height
+                                            // 28px of chips plus a 10px gutter. The gutter has to
+                                            // hold the whole 9px bar: this is the only way to
+                                            // scroll the strip now, and a bar that overlaps even a
+                                            // few px of a chip steals those clicks back.
+                                            Layout.preferredHeight: 38
+                                            // NB: a Qt 6 Flickable has no `orientation`
+                                            // (that is ListView/PathView) -- the scroll range is
+                                            // implied by contentWidth vs width, which is also what
+                                            // the overflow bar's policy binds to.
+                                            // The row's own implicitWidth counts a spacing on both
+                                            // sides of the zero-width slack sink, which would add a
+                                            // phantom 4px of scroll to a strip that still fits, so
+                                            // measure the content by the last real item instead.
+                                            contentWidth: Math.max(tabFlick.width,
+                                                                   webNewTabBtn.x + webNewTabBtn.width)
+                                            contentHeight: 28
                                             boundsBehavior: Flickable.StopAtBounds
+                                            // No mouse-driven panning: the overflow bar is the only
+                                            // pointer route that scrolls the strip. An interactive
+                                            // Flickable pans on a drag that starts on its own surface
+                                            // -- the gaps between chips, the slack right of the "+",
+                                            // the gutter under the tabs -- which made the chrome feel
+                                            // like it was answering drags instead of clicks.
+                                            // The bar, _scrollTabIntoView and any contentX assignment
+                                            // keep working with panning off (verified: bar drag and
+                                            // programmatic contentX both move the strip with
+                                            // interactive false). A press on a chip is unaffected
+                                            // either way, which is what the tab reorder drag
+                                            // (webMoveTab) relies on.
+                                            interactive: false
                                             clip: true
+                                            // Own claim for the 10px gutter under the chips (and the
+                                            // overflow bar in it): the chips only reach 28px, so this
+                                            // is the strip surface that belongs to no row item below
+                                            // it. Handlers cost nothing in input terms -- no buttons.
+                                            HoverHandler {
+                                                id: tabFlickHover
+                                                onHoveredChanged: hovered ? win._webHeaderEnter() : win._webHeaderExit()
+                                            }
                                             RowLayout {
                                                 id: tabRow
-                                                height: tabFlick.height
+                                                // At least the viewport wide, so a short strip still
+                                                // fills it, and past implicitWidth once the tabs hit
+                                                // their floor -- which is what the Flickable scrolls.
+                                                // The trailing spacer inside takes the slack, so the
+                                                // tabs stay packed at their 4px spacing instead of the
+                                                // layout spreading them across the strip.
+                                                width: Math.max(tabFlick.width, implicitWidth)
+                                                height: 28
                                                 spacing: 4
-                                                Repeater {
+                                            Repeater {
+                                            id: webTabRep
                                             model: (win.webRev, win.webTabs)
                                             delegate: Rectangle {
                                                 required property int index
                                                 required property var modelData
-                                                Layout.preferredWidth: Math.min(170, Math.max(92, tabLbl.implicitWidth + 42))
+                                                id: tabDelegate
+                                                // Equal slice of the strip, less the 28px "+" and its
+                                                // gap that now share the row; _tabW clamps to the icon
+                                                // floor and the historic 170px ceiling.
+                                                readonly property real _slice: win._tabW(win.webTabs.length,
+                                                                                         tabFlick.width - 32)
+                                                readonly property string hcTip: tabLbl.text
+                                                // The close affordances carry their own tip, the way
+                                                // "+" says "New tab (CTRL + N)". Safe to show here
+                                                // instead of the title: a chip only offers a close
+                                                // button past 62px, where its title is still legible.
+                                                readonly property string hcCloseTip: "Close tab (CTRL + W)"
+                                                // Which chip the pointer is on. The chip's own
+                                                // MouseAreas are authoritative (they sit above the
+                                                // band now); chromeHotItem only bridges the 140ms
+                                                // grace window of a handover from a neighbour, and a
+                                                // press-drag reorder hides the overlay deliberately.
+                                                readonly property bool hcHot: !tabSwitchMa.pressed
+                                                                            && (tabSwitchMa.containsMouse
+                                                                                || tabCloseMa.containsMouse
+                                                                                || tabCloseGlyphMa.containsMouse
+                                                                                || win.chromeHotItem === tabDelegate)
+                                                Layout.preferredWidth: _slice
+                                                Layout.minimumWidth: win.tabFloorW
+                                                Layout.maximumWidth: win.tabCeilW
                                                 Layout.preferredHeight: 28
                                                 radius: 8
                                                 color: index === win.activeWebTab
@@ -4532,11 +5067,62 @@ Item {
                                                     // per-tab close glyph stays clickable.
                                                     z: 2
                                                     anchors.fill: parent
-                                                    anchors.leftMargin: 8
+                                                    anchors.leftMargin: tabDelegate.width < 50 ? 4 : 8
                                                     anchors.rightMargin: 4
                                                     spacing: 4
+                                                    // Site icon, read from the page's own <link>
+                                                    // tags (see webIconProbeJs); the websearch
+                                                    // glyph stands in until one loads.
+                                                    Image {
+                                                        id: tabIcon
+                                                        readonly property string _src: (win.webRev, String(modelData.icon || ""))
+                                                        // Sites regularly declare a <link> icon that
+                                                        // 404s, so the bare /favicon.ico is kept as a
+                                                        // second attempt before the glyph returns.
+                                                        readonly property string _alt: {
+                                                            const m = String(modelData.url || "").match(/^(https?:\/\/[^\/]+)/)
+                                                            return m ? m[1] + "/favicon.ico" : ""
+                                                        }
+                                                        property bool _altTried: false
+                                                        visible: _src.length > 0 && status === Image.Ready
+                                                        source: _src
+                                                        onSourceChanged: if (source.toString() !== _alt) _altTried = false
+                                                        onStatusChanged: {
+                                                            if (status !== Image.Error || _altTried) return
+                                                            if (!_alt.length || _src === _alt) return
+                                                            _altTried = true
+                                                            const t = win.webTabs[index]
+                                                            if (t) { t.icon = _alt; win.webRev++ }
+                                                        }
+                                                        sourceSize.width: 32; sourceSize.height: 32
+                                                        Layout.preferredWidth: 14
+                                                        Layout.preferredHeight: 14
+                                                        fillMode: Image.PreserveAspectFit
+                                                        smooth: true; asynchronous: true; cache: true
+                                                    }
+                                                    Text {
+                                                        visible: !tabIcon.visible
+                                                        text: "\u{F059F}"
+                                                        font.family: Theme.fontFamily
+                                                        font.pixelSize: 12
+                                                        color: Qt.alpha(Theme.cOnSurf, 0.55)
+                                                    }
+                                                    // Volume glyph while this tab's document has a
+                                                    // live <video>/<audio>; dimmed when it is muted.
+                                                    Text {
+                                                        id: tabMediaBadge
+                                                        readonly property bool _playing: (win.webRev, modelData.media === "Playing")
+                                                        visible: _playing
+                                                        text: modelData.muted ? "\u{F026}" : "\u{F028}"
+                                                        font.family: Theme.fontFamily
+                                                        font.pixelSize: 11
+                                                        color: modelData.muted ? Qt.alpha(Theme.cOnSurf, 0.5) : Theme.cPrimary
+                                                    }
                                                     Text {
                                                         id: tabLbl
+                                                        // Narrowed past this point the title is
+                                                        // dropped and the tab is icon-only.
+                                                        visible: tabDelegate.width > 62
                                                         Layout.fillWidth: true
                                                         text: (win.webRev, index === win.activeWebTab && win.tab === "websearch" && win.activeView)
                                                               ? (win.activeView.title || (win.activeView.url ? win.activeView.url.toString() : "New Tab"))
@@ -4547,20 +5133,56 @@ Item {
                                                     }
                                                     Item {
                                                         Layout.preferredWidth: 18; Layout.preferredHeight: 18
-                                                        visible: win.webTabs.length > 1
+                                                        visible: win.webTabs.length > 1 && tabDelegate.width > 84
                                                         Text { anchors.centerIn: parent; text: "\u{F0156}"; font.family: Theme.fontFamily; font.pixelSize: 11; color: Qt.alpha(Theme.cOnSurf, 0.6) }
-                                                        MouseArea { anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.webCloseTab(index) }
+                                                        MouseArea {
+                                                            id: tabCloseGlyphMa
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            // Hovering the glyph covers the chip's own
+                                                            // MouseArea, so claim the tip/hot state here
+                                                            // to keep it from dropping mid-chip.
+                                                            onEntered: win._chromeTipShow(tabDelegate.hcCloseTip, tabDelegate, tabCloseGlyphMa)
+                                                            onExited: win._chromeTipHide(tabDelegate, tabCloseGlyphMa)
+                                                            onClicked: win.webCloseTab(index)
+                                                        }
                                                     }
                                                 }
                                                 MouseArea {
+                                                    id: tabSwitchMa
                                                     anchors.fill: parent
                                                     hoverEnabled: true
+                                                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                                                     cursorShape: Qt.PointingHandCursor
+                                                    // Every chrome item claims its own hover now: the
+                                                    // band sits BELOW the rows, so nothing up here can
+                                                    // eat a click and containsMouse is trustworthy.
                                                     // Click switches tab; press-and-drag horizontally
                                                     // past ~60% of a tab reorders it (webMoveTab).
+                                                    onEntered: win._chromeTipShow(tabDelegate.hcTip, tabDelegate, tabSwitchMa)
+                                                    onExited: win._chromeTipHide(tabDelegate, tabSwitchMa)
                                                     property real _sx: 0
                                                     property int _di: -1
-                                                    onPressed: function (m) { _sx = m.x; _di = index }
+                                                    onPressed: function (m) {
+                                                        // Middle-click closes the tab, the way
+                                                        // every browser does it: the reliable
+                                                        // exit for a chip too narrow to show a
+                                                        // glyph at all.
+                                                        if (m.button === Qt.MiddleButton) {
+                                                            win._chromeTipHide()
+                                                            win.chromeHotItem = null
+                                                            win.webCloseTab(index)
+                                                            return
+                                                        }
+                                                        _sx = m.x; _di = index
+                                                        // A reorder drag moves the chip out from under
+                                                        // the pointer, so drop the tip and the hot flag
+                                                        // instead of leaving them frozen on a tab that is
+                                                        // no longer where it was.
+                                                        win._chromeTipHide()
+                                                        win.chromeHotItem = null
+                                                    }
                                                     onPositionChanged: function (m) {
                                                         if (_di < 0) return
                                                         const dx = m.x - _sx
@@ -4572,35 +5194,157 @@ Item {
                                                         }
                                                     }
                                                     onReleased: {
-                                                        if (_di === index) win.webSwitchTab(index)
+                                                        // A click (no reorder) switches the tab. The
+                                                        // pointer is still on the chip, so re-claim the
+                                                        // tip instead of letting it fade: nothing else
+                                                        // will deliver an enter until it leaves and
+                                                        // comes back.
+                                                        if (_di === index) {
+                                                            win._chromeTipShow(tabDelegate.hcTip, tabDelegate, tabSwitchMa)
+                                                            win.webSwitchTab(index)
+                                                        }
                                                         _di = -1
                                                     }
                                                 }
-                                            }
-                                        }
-                                            }
-                                            WheelHandler {
-                                                acceptedModifiers: Qt.NoModifier
-                                                onWheel: function (event) {
-                                                    var dy = event.angleDelta.y
-                                                    var dx = event.angleDelta.x
-                                                    var d = (dx !== 0 && (dy === 0 || Math.abs(dx) > Math.abs(dy))) ? dx : dy
-                                                    if (d === 0) return
-                                                    var maxX = Math.max(0, tabFlick.contentWidth - tabFlick.width)
-                                                    tabFlick.contentX = Math.max(0, Math.min(maxX, tabFlick.contentX - d))
-                                                    event.accepted = true
+                                                // Narrow-chip close. Past 84px the glyph
+                                                // lives in the row; below that it is dropped
+                                                // for space, which left a small tab with no
+                                                // reachable close at all. On hover it is
+                                                // painted OVER the chip instead: a 18px
+                                                // button on the right at medium width (the
+                                                // left of the chip still selects the tab),
+                                                // and the whole face at the icon floor,
+                                                // where there is nothing else on it to hit.
+                                                // Hover state is the chip's own hcHot (its
+                                                // MouseAreas are above the band now), with
+                                                // chromeHotItem only covering the short grace
+                                                // window of a handover from a neighbouring tab.
+                                                Rectangle {
+                                                    id: tabCloseOverlay
+                                                    z: 3
+                                                    // "Absolute min size" is now the chip
+                                                    // floor itself (tabFloorW), not the old
+                                                    // 40px sliver, so the full-face cover
+                                                    // starts there: at the floor the whole
+                                                    // chip becomes the close target on hover,
+                                                    // a few px wider it only overlays the
+                                                    // title end.
+                                                    readonly property bool _full:
+                                                        tabDelegate.width <= win.tabFloorW + 4
+                                                        && index === win.activeWebTab
+                                                    visible: win.webTabs.length > 1
+                                                             && tabDelegate.width <= 84
+                                                             && tabDelegate.hcHot
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    anchors.right: parent.right
+                                                    anchors.rightMargin: _full ? 0 : 3
+                                                    width: _full ? tabDelegate.width : 18
+                                                    height: _full ? tabDelegate.height : 18
+                                                    radius: _full ? tabDelegate.radius : 6
+                                                    color: _full
+                                                           ? Qt.rgba(Theme.cSurfHi.r, Theme.cSurfHi.g, Theme.cSurfHi.b, 0.85)
+                                                           : "transparent"
+                                                    Text {
+                                                        anchors.centerIn: parent
+                                                        text: "\u{F0156}"
+                                                        font.family: Theme.fontFamily
+                                                        font.pixelSize: 11
+                                                        color: Qt.alpha(Theme.cOnSurf, 0.85)
+                                                    }
+                                                    MouseArea {
+                                                        id: tabCloseMa
+                                                        anchors.fill: parent
+                                                        hoverEnabled: true
+                                                        cursorShape: Qt.PointingHandCursor
+                                                        // The overlay covers the chip's switch area, so
+                                                        // it has to hold the hover claim itself or the
+                                                        // overlay would withdraw the moment it is reached
+                                                        // (it covers its own trigger). NB: keep the claim
+                                                        // pointed at the chip, not the overlay.
+                                                        onEntered: win._chromeTipShow(tabDelegate.hcCloseTip, tabDelegate, tabCloseMa)
+                                                        onExited: win._chromeTipHide(tabDelegate, tabCloseMa)
+                                                        onClicked: {
+                                                            win._chromeTipHide()
+                                                            win.chromeHotItem = null
+                                                            win.webCloseTab(index)
+                                                        }
+                                                    }
                                                 }
                                             }
-                                            ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
-                                        }
-                                        // New tab.
-                                        Rectangle {
-                                            Layout.preferredWidth: 28; Layout.preferredHeight: 28; radius: 8
-                                            color: "transparent"
-                                            border.width: 1
-                                            border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.18)
-                                            Text { anchors.centerIn: parent; text: "\u{F0415}"; font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.cOnSurf }
-                                            MouseArea { anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.webNewTab("") }
+                                            }
+                                            // New tab, packed directly after the last tab
+                                            // instead of pinned to the strip's right edge.
+                                            // The filler below eats the leftover width, which
+                                            // is also what keeps the tabs at their 4px gaps
+                                            // rather than letting the layout spread them out.
+                                            Rectangle {
+                                                id: webNewTabBtn
+                                                readonly property string hcTip: "New tab (CTRL + N)"
+                                                readonly property bool hcHot: win.chromeHotItem === webNewTabBtn
+                                                                            || webNewTabMa.containsMouse
+                                                Layout.preferredWidth: 28; Layout.preferredHeight: 28; radius: 8
+                                                color: hcHot
+                                                       ? Qt.rgba(Theme.cSurfHi.r, Theme.cSurfHi.g, Theme.cSurfHi.b, 0.70)
+                                                       : "transparent"
+                                                border.width: 1
+                                                border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.18)
+                                                Text { anchors.centerIn: parent; text: "\u{F0415}"; font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.cOnSurf }
+                                                MouseArea {
+                                                    id: webNewTabMa
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onEntered: {
+                                                        win._webHeaderEnter()
+                                                        win._chromeTipShow(parent.hcTip, parent)
+                                                    }
+                                                    onExited: win._chromeTipHide(parent)
+                                                    onClicked: { win._chromeTipHide(); win.webNewTab("") }
+                                                }
+                                            }
+                                            Item {
+                                                Layout.fillWidth: true
+                                                Layout.preferredWidth: 0
+                                                Layout.preferredHeight: 1
+                                            }
+                                            }
+                                            // Overflow bar: 3px of cPrimary with fully
+                                            // rounded ends (radius 6 on a 3px rail). The
+                                            // style's own handle fades out when the strip
+                                            // is idle, which is useless for a tab row you
+                                            // are trying to find a tab in, so the content
+                                            // item is replaced with a solid pill and the
+                                            // track is dropped.
+                                            ScrollBar.horizontal: ScrollBar {
+                                                id: tabScrollBar
+                                                // AsNeeded does NOT hide the bar again once
+                                                // the strip fits in this style, which would
+                                                // leave a stray pill under a one-tab strip.
+                                                policy: tabFlick.contentWidth > tabFlick.width + 1
+                                                        ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                                                implicitHeight: 9
+                                                implicitWidth: 9
+                                                // The control sizes the handle to the bar minus
+                                                // its own padding (9 -> 5px here), so the pill is
+                                                // drawn inside it at the requested 3px: a 3px
+                                                // interactive strip cannot be caught with a
+                                                // pointer, and this keeps the bar draggable and
+                                                // hoverable without changing how it looks. The
+                                                // strip reserves a 10px gutter under the chips, so
+                                                // the 9px bar sits clear of them (measured in the
+                                                // offscreen harness: bar y=29..38, pill centred at
+                                                // y=32, chips end at 28).
+                                                contentItem: Item {
+                                                    Rectangle {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        width: parent.width
+                                                        height: 3
+                                                        radius: 6
+                                                        color: Theme.cPrimary
+                                                    }
+                                                }
+                                                background: Item {}
+                                            }
                                         }
                                     }
 
@@ -4612,6 +5356,7 @@ Item {
                                     // carries the apps toggle). back/forward/home use
                                     // a larger glyph so they match the reload circle.
                                     RowLayout {
+                                        id: webNavRow
                                         visible: win.webHeaderShown && win.webFullscreenTabId < 0
                                         Layout.fillWidth: true
                                         Layout.leftMargin: 10
@@ -4619,7 +5364,13 @@ Item {
                                         Layout.topMargin: 10
                                         Layout.bottomMargin: 2
                                         spacing: 6
-                                        // Hover owned by webHeaderHoverZone (single region).
+                                        // See the tab strip row: keeps the header open over any part
+                                        // of this row (glyphs, address bar, gaps) without ever
+                                        // competing with them for a click.
+                                        HoverHandler {
+                                            id: navRowHover
+                                            onHoveredChanged: hovered ? win._webHeaderEnter() : win._webHeaderExit()
+                                        }
                                         WebNavBtn { glyphSize: 19; glyph: "\u{2302}"; tint: Theme.cOnSurf; tip: "Home"; handler: function () { win.webNavigateActive(win.searxBase) } }
                                         WebNavBtn { glyph: "\u{F0453}"; tint: Theme.cOnSurf; tip: "Reload"; handler: function () { if (win.activeView) win.activeView.reload() } }
                                         WebNavBtn {
@@ -5134,6 +5885,22 @@ Item {
                                                 anchors.fill: parent
                                                 visible: false
                                                 focus: true
+                                                // CTRL+N = new tab, handled on the focused view
+                                                // itself: an item's Keys handler runs before
+                                                // keyPressEvent forwards the key to Chromium, so
+                                                // the shortcut works even with the page focused
+                                                // instead of depending on it bubbling back out.
+                                                // Any other key is left untouched for the page.
+                                                Keys.onPressed: function (event) {
+                                                    if (win.tab !== "websearch" || !(event.modifiers & Qt.ControlModifier)) return
+                                                    if (event.key === Qt.Key_N) {
+                                                        win.webNewTab("")
+                                                        event.accepted = true
+                                                    } else if (event.key === Qt.Key_W) {
+                                                        win.webCloseActiveTab()
+                                                        event.accepted = true
+                                                    }
+                                                }
                                                 profile: win.webProfile
                                                 backgroundColor: "transparent"
                                                 settings.javascriptEnabled: true
@@ -5178,6 +5945,14 @@ Item {
                                                     // and reload (HttpOnly cookies are unreachable from JS).
                                                     if (message === "__HC_FAB_CLEAR__") {
                                                         win._clearYouTubeCookiesAndReload(tabId)
+                                                        return
+                                                    }
+                                                    if (message === "__HC_NEWTAB__") {
+                                                        win.webHotkey("new")
+                                                        return
+                                                    }
+                                                    if (message === "__HC_CLOSETAB__") {
+                                                        win.webHotkey("close")
                                                         return
                                                     }
                                                     if (message.indexOf("__HC_SELECT__") === 0) {

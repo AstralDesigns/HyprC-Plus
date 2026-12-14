@@ -31,8 +31,11 @@ Item {
     readonly property bool anyPlaying: playing || mediaPlayers.some(p => p.status === "Playing")
     readonly property int  thumbSize: Config.mediaThumbSize
 
-    // Run playerctl only when a bar module actually needs MPRIS state.
-    readonly property bool _watchMedia: Config.showMediaPlayer || Config.showCava
+    // Run playerctl only when a consumer actually needs MPRIS state: a bar
+    // module, or the launcher's websearch tab while it badges its media tabs
+    // (LauncherWindow drives launcherWantsMedia from its own visibility).
+    property bool launcherWantsMedia: false
+    readonly property bool _watchMedia: Config.showMediaPlayer || Config.showCava || launcherWantsMedia
 
     readonly property string label: {
         const full = artist ? (title + " \u2013 " + artist) : title
@@ -265,6 +268,7 @@ Item {
         function onShowMediaPlayerChanged() { root._syncPlayerctl() }
         function onShowCavaChanged() { root._syncPlayerctl() }
     }
+    onLauncherWantsMediaChanged: _syncPlayerctl()
     function _syncPlayerctl() {
         if (root._watchMedia) {
             if (!playerctlProc.running) playerctlProc.running = true

@@ -17,6 +17,31 @@ ensure_section() {
     grep -q '^\[hyprland\]' "$STATE_CONF" 2>/dev/null || printf '\n[hyprland]\n' >> "$STATE_CONF"
 }
 
+# In-memory mirror of the [hyprland] section. The input registry below has ~54
+# keys, so re-grepping the conf per key would fork an awk per rendered line;
+# one pass per invocation instead. An empty stored value always means "no
+# override" (same rule read_state has always used), so empty keys are not cached.
+declare -A _STATE=()
+_STATE_LOADED=""
+
+state_load() {
+    if [ -n "$_STATE_LOADED" ]; then return 0; fi
+    _STATE_LOADED=1
+    local line key value
+    while IFS= read -r line; do
+        case "$line" in *=*) ;; *) continue ;; esac
+        key="${line%%=*}"
+        value="${line#*=}"
+        if [ -n "$value" ]; then _STATE["$key"]="$value"; fi
+    done < <(awk '/^\[hyprland\]/{s=1;next} /^\[/{s=0} s' "$STATE_CONF" 2>/dev/null || true)
+    return 0
+}
+
+state_value() {
+    state_load
+    printf '%s\n' "${_STATE[$1]:-}"
+}
+
 read_state() {
     local key="$1"
     awk -F= -v key="$key" '
@@ -30,6 +55,7 @@ read_state() {
 write_state() {
     local key="$1" value="$2" tmp
     ensure_section
+    _STATE_LOADED=""      # drop the mirror so the next read sees the new file
     tmp="$(mktemp)"
     awk -v key="$key" -v val="$value" '
         BEGIN{section=0; done=0}
@@ -100,7 +126,7 @@ legacy_default() {
 
 get_value() {
     local key="$1" value
-    value="$(read_state "$key")"
+    value="$(state_value "$key")"
     [ -n "$value" ] || value="$(legacy_default "$key")"
     printf '%s\n' "$value"
 }
@@ -130,22 +156,387 @@ emit_num_key() {
     return 0
 }
 
+# ── Hyprland input option registry ────────────────────────────────────────────
+# Single source of truth for every tunable input option: which [hyprland] conf key
+# holds it, which Hyprland option it maps to, how to type the Lua literal, and the
+# bounds used to clamp incoming values (also published to the Control Center so its
+# sliders cannot offer a range Hyprland would reject).
+#
+# Row: option-path|type|min|max|default|step
+#   option-path  Hyprland option after the "input:" prefix. The conf key is the same
+#                string with ':' turned into '_'
+#                (touchpad:scroll_factor -> touchpad_scroll_factor), which keeps the
+#                pre-existing kb_layout / kb_variant / kb_model / kb_options keys and
+#                their stored values working unchanged.
+#   type         str | bool | int | float
+#   min/max      clamp bounds, empty for str/bool
+#   default      documented Hyprland default; only a last-resort fallback for
+#                `input-get` when hyprctl is unavailable, never written implicitly
+#   step         slider increment hint for the UI (empty = not a slider)
+#
+# Verified against Hyprland 0.57.2 (`hyprctl -j --batch getoption input:...`) and the
+# config-options table on wiki.hypr.land. vec2 options (tablet active_area_*/region_*)
+# are deliberately absent: they need two fields per value and the Lua renderer here
+# only emits scalars.
+# Held as a string instead of a `cat` heredoc so it can be parsed without forking;
+# see input_rows_load(). No row contains a single quote, hence the plain quoting.
+INPUT_ROWS='kb_layout|str|||us|
+kb_variant|str||||
+kb_model|str||||
+kb_options|str||||
+kb_rules|str||||
+kb_file|str||||
+numlock_by_default|bool|||false|
+repeat_rate|int|0|200|25|1
+repeat_delay|int|0|2000|600|10
+resolve_binds_by_sym|bool|||false|
+sensitivity|float|-1|1|0|0.05
+accel_profile|str||||
+follow_mouse|int|0|3|1|1
+follow_mouse_threshold|float|0|500|0|1
+follow_mouse_shrink|int|0|300|0|1
+mouse_refocus|bool|||true|
+float_switch_override_focus|int|0|2|1|1
+focus_on_close|int|0|2|0|1
+off_window_axis_events|int|0|3|1|1
+swallow_focus_click|bool|||false|
+special_fallthrough|bool|||false|
+left_handed|bool|||false|
+force_no_accel|bool|||false|
+natural_scroll|bool|||false|
+scroll_factor|float|0|100|1|0.1
+scroll_button|int|0|300|0|1
+scroll_button_lock|bool|||false|
+scroll_method|str||||
+scroll_points|str||||
+rotation|int|0|359|0|1
+emulate_discrete_scroll|int|0|2|1|1
+touchpad:natural_scroll|bool|||false|
+touchpad:scroll_factor|float|0|100|1|0.1
+touchpad:tap_to_click|bool|||true|
+touchpad:tap_and_drag|bool|||true|
+touchpad:drag_lock|int|0|2|0|1
+touchpad:drag_3fg|int|0|2|0|1
+touchpad:tap_button_map|str|||lrm|
+touchpad:clickfinger_behavior|bool|||false|
+touchpad:middle_button_emulation|bool|||false|
+touchpad:flip_x|bool|||false|
+touchpad:flip_y|bool|||false|
+touchpad:disable_while_typing|bool|||true|
+touchdevice:enabled|bool|||true|
+touchdevice:output|str|||auto|
+touchdevice:transform|int|0|6|0|1
+virtualkeyboard:release_pressed_on_close|bool|||false|
+virtualkeyboard:share_states|int|0|2|2|1
+tablet:enabled|bool|||true|
+tablet:output|str||||
+tablet:transform|int|0|6|0|1
+tablet:left_handed|bool|||false|
+tablet:relative_input|bool|||false|
+tablet:absolute_region_position|bool|||false|
+'
+
+input_registry() { printf '%s\n' "$INPUT_ROWS"; }
+
+# The registry is parsed into parallel arrays once per invocation. Walking it with
+# `read` plus a command substitution per key measured ~1.1s for a single render, and
+# every slider drag runs `set` -> write_state -> render_lua, so the hot path is kept
+# fork-free: direct array reads, bash-only escaping and normalising.
+declare -a IN_PATH=() IN_TYPE=() IN_MIN=() IN_MAX=() IN_DEF=() IN_STEP=()
+IN_COUNT=0
+
+input_rows_load() {
+    if [ "$IN_COUNT" -gt 0 ]; then return 0; fi
+    local path type min max def step
+    while IFS='|' read -r path type min max def step; do
+        if [ -z "$path" ]; then continue; fi
+        case "$path" in \#*) continue ;; esac
+        IN_PATH+=("$path"); IN_TYPE+=("$type"); IN_MIN+=("$min")
+        IN_MAX+=("$max"); IN_DEF+=("$def"); IN_STEP+=("$step")
+        IN_COUNT=$((IN_COUNT + 1))
+    done <<< "$INPUT_ROWS"
+    return 0
+}
+
+# hyprctl answers 1.000000 / -0.500000; the config should read 1 / -0.5. Result in
+# $TRIMMED (out-parameter, again to avoid a subshell per key).
+float_trim() {
+    TRIMMED="$1"
+    case "$TRIMMED" in *.*) ;; *) return 0 ;; esac
+    while [[ "$TRIMMED" == *.* && "$TRIMMED" == *0 ]]; do TRIMMED="${TRIMMED%0}"; done
+    TRIMMED="${TRIMMED%.}"
+    if [ -z "$TRIMMED" ] || [ "$TRIMMED" = "-" ]; then TRIMMED="0"; fi
+    return 0
+}
+
+# Signed-safe numeric clamp. clamp_float() above strips the leading '-', which
+# would snap every negative input:sensitivity to its default, and clamp_int() is
+# int-only; this one handles both types and both signs and falls back to the
+# registry default for anything that is not a number at all.
+num_clamp() {
+    awk -v v="${1:-}" -v min="${2:-}" -v max="${3:-}" -v fb="${4:-0}" -v mode="${5:-int}" '
+        BEGIN {
+            if (v !~ /^-?[0-9]+([.][0-9]+)?$/) { v = fb }
+            if (min != "" && v + 0 < min + 0) { v = min }
+            if (max != "" && v + 0 > max + 0) { v = max }
+            if (mode == "float") { printf "%g", v } else { printf "%d", v }
+        }'
+}
+
+# Registry type -> Lua literal, returned in $INPUT_LIT so the render loop stays
+# fork-free. A non-zero status means "not a valid literal for this type" and the
+# caller skips the key: hyprviz-state.lua is loaded on every reload, so one
+# malformed line would cost the whole config. Values are already inside their
+# registry bounds (set clamped them through input_clamp); this only checks shape.
+input_lua_literal() {
+    local type="$1" value="$2"
+    INPUT_LIT=""
+    case "$type" in
+        str)
+            value="${value//\\/\\\\}"
+            value="${value//\"/\\\"}"
+            INPUT_LIT="\"$value\"" ;;
+        bool)
+            case "$value" in true|1|on|yes|y|t) INPUT_LIT='true' ;; *) INPUT_LIT='false' ;; esac ;;
+        int)
+            if [[ "$value" =~ ^-?[0-9]+$ ]]; then
+                INPUT_LIT="$value"
+            else
+                return 1
+            fi ;;
+        float)
+            if [[ "$value" =~ ^-?[0-9]+([.][0-9]+)?$ ]]; then
+                float_trim "$value"
+                INPUT_LIT="$TRIMMED"
+            else
+                return 1
+            fi ;;
+        *)
+            return 1 ;;
+    esac
+    return 0
+}
+
+# Normalise a stored value to the kind of literal the registry expects for its key,
+# for `set KEY VALUE`. Unknown keys return 1 so the caller's legacy handling stays
+# in charge of them.
+input_clamp() {
+    local key="$1" value="$2" i path type
+    input_rows_load
+    for (( i = 0; i < IN_COUNT; i++ )); do
+        path="${IN_PATH[i]}"
+        if [ "$key" != "${path//:/_}" ]; then continue; fi
+        type="${IN_TYPE[i]}"
+        case "$type" in
+            str) printf '%s\n' "$value" ;;
+            bool) num_clamp_bool "$value" ;;
+            int) num_clamp "$value" "${IN_MIN[i]}" "${IN_MAX[i]}" "${IN_DEF[i]}" int ;;
+            float) num_clamp "$value" "${IN_MIN[i]}" "${IN_MAX[i]}" "${IN_DEF[i]}" float ;;
+            *) return 1 ;;
+        esac
+        return 0
+    done
+    return 1
+}
+
+num_clamp_bool() {
+    case "${1:-}" in
+        true|1|on|yes|y|t) printf 'true\n' ;;
+        *) printf 'false\n' ;;
+    esac
+}
+
+# Remove every registered input key from the conf and re-render. One awk pass (not a
+# write_state per key) so the Control Center's "reset" stays instant.
+input_clear_all() {
+    input_rows_load
+    ensure_section
+    local keys="" i tmp
+    for (( i = 0; i < IN_COUNT; i++ )); do
+        keys+="${IN_PATH[i]//:/_}"$'\n'
+    done
+    tmp="$(mktemp)"
+    awk -v keys="$keys" '
+        BEGIN { n = split(keys, a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") drop[a[i]] = 1 }
+        /^\[hyprland\]/ { s = 1; print; next }
+        /^\[/           { s = 0; print; next }
+        s {
+            eq = index($0, "=")
+            if (eq > 0 && substr($0, 1, eq - 1) in drop) next
+            print; next
+        }
+        { print }
+    ' "$STATE_CONF" > "$tmp"
+    mv "$tmp" "$STATE_CONF"
+    _STATE_LOADED=""
+    render_lua
+    return 0
+}
+
+# Accept either spelling of an input key (touchpad:natural_scroll or the conf's
+# touchpad_natural_scroll) and always return the conf form, so a caller cannot
+# accidentally persist a colon key that render_input_block would never look up.
+# Keys outside the registry (opacity, blur_size, …) pass through untouched.
+input_key_of() {
+    local k="$1" u i
+    u="${k//:/_}"
+    input_rows_load
+    for (( i = 0; i < IN_COUNT; i++ )); do
+        if [ "${IN_PATH[i]//:/_}" = "$u" ]; then printf '%s\n' "$u"; return 0; fi
+    done
+    printf '%s\n' "$k"
+    return 0
+}
+
+# Batch write for `set-all k=v ...`: clamps like `set`, renders once at the end.
+# An empty value clears the override (argv cannot carry a null `set` argument).
+# Called with a real argv list from Quickshell, so no shell quoting is involved.
+input_set_all() {
+    local kv key value _c
+    for kv in "$@"; do
+        key="${kv%%=*}"
+        value="${kv#*=}"
+        if [ -z "$key" ] || [ "$key" = "$kv" ]; then continue; fi
+        key="$(input_key_of "$key")"
+        if [ -n "$value" ]; then
+            if _c="$(input_clamp "$key" "$value")"; then value="$_c"; fi
+        fi
+        write_state "$key" "$value"
+    done
+    render_lua
+    return 0
+}
+
+# Emit `input = { ... }` from every override present in the state conf. Keys whose
+# stored value is empty are skipped, which preserves the long-standing kb_* rule
+# that "unset" means "let hyprviz.lua decide" rather than "force the factory
+# default". Nested blocks (touchpad, touchdevice, virtualkeyboard, tablet) are
+# emitted in the order they first appear in the registry.
+render_input_block() {
+    input_rows_load
+    state_load
+    local i path type key value name leaf lit top=""
+    local -a sub_order=()
+    local -A sub_body=()
+
+    for (( i = 0; i < IN_COUNT; i++ )); do
+        path="${IN_PATH[i]}"
+        key="${path//:/_}"
+        value="${_STATE[$key]:-}"
+        if [ -z "$value" ]; then continue; fi
+        if ! input_lua_literal "${IN_TYPE[i]}" "$value"; then continue; fi
+        lit="$INPUT_LIT"
+
+        if [[ "$path" == *:* ]]; then
+            name="${path%%:*}"
+            leaf="${path#*:}"
+            if [ -z "${sub_body[$name]+set}" ]; then
+                sub_order+=("$name")
+                sub_body["$name"]=""
+            fi
+            sub_body["$name"]+="            $leaf = $lit,"
+            sub_body["$name"]+=$'\n'
+        else
+            top+="        $path = $lit,"
+            top+=$'\n'
+        fi
+    done
+
+    if [ -z "$top" ] && [ "${#sub_order[@]}" -eq 0 ]; then
+        return 0
+    fi
+
+    printf '%s\n' '    input = {'
+    if [ -n "$top" ]; then printf '%s' "$top"; fi
+    for name in "${sub_order[@]}"; do
+        printf '        %s = {\n' "$name"
+        printf '%s' "${sub_body[$name]}"
+        printf '%s\n' '        },'
+    done
+    printf '%s\n' '    },'
+    return 0
+}
+
+# "key<TAB>value<TAB>type<TAB>min<TAB>max<TAB>step" for every registered option, in
+# registry order. The Control Center's Input tab seeds itself with one call to this
+# instead of reading the conf (which knows nothing about what hyprviz.lua sets).
+# Value precedence: stored override -> live hyprctl -> registry default, so the tab
+# is right even in the window between a write and the reload that applies it.
+input_get_all() {
+    input_rows_load
+    state_load
+    local i path type min max def step key value name opt kind line
+    local -A live=()
+    # Patterns kept in variables: quoting them inside [[ ]] would make bash treat
+    # them as literal strings rather than EREs.
+    local re_opt='"option":[[:space:]]*"input:([^"]*)"'
+    local re_str='"str":[[:space:]]*"([^"]*)"'
+    local re_num='"(int|float|bool)":[[:space:]]*([^,}[:space:]]+)'
+
+    local reqs=""
+    for (( i = 0; i < IN_COUNT; i++ )); do
+        if [ -n "$reqs" ]; then reqs+=";"; fi
+        reqs+="getoption input:${IN_PATH[i]}"
+    done
+
+    # One batched request: 54 individual hyprctl calls measured at ~2s, this is ~40ms.
+    # str is matched first and up to its closing quote so a comma inside a value
+    # (kb_options "ctrl:swapcaps,altwin:swap_alt_win") is not truncated.
+    while IFS= read -r line; do
+        if [ -z "$line" ]; then continue; fi
+        if [[ "$line" =~ $re_opt ]]; then
+            opt="${BASH_REMATCH[1]}"
+        else
+            continue
+        fi
+        if [[ "$line" =~ $re_str ]]; then
+            kind="str"
+            value="${BASH_REMATCH[1]}"
+        elif [[ "$line" =~ $re_num ]]; then
+            kind="${BASH_REMATCH[1]}"
+            value="${BASH_REMATCH[2]}"
+        else
+            continue
+        fi
+        # Hyprland reports an unset string as [[EMPTY]] and touchdevice:output's
+        # auto-detection as [[Auto]]; both mean "no explicit value" here.
+        case "$value" in \[\[*\]\]) value="" ;; esac
+        if [ "$kind" = "float" ]; then
+            float_trim "$value"
+            value="$TRIMMED"
+        fi
+        live["$opt"]="$value"
+    done < <(hyprctl -j --batch "$reqs" 2>/dev/null || true)
+
+    for (( i = 0; i < IN_COUNT; i++ )); do
+        path="${IN_PATH[i]}"
+        type="${IN_TYPE[i]}"
+        min="${IN_MIN[i]}"; max="${IN_MAX[i]}"; def="${IN_DEF[i]}"; step="${IN_STEP[i]}"
+        key="${path//:/_}"
+        value="${_STATE[$key]:-}"
+        if [ -z "$value" ] && [ -n "${live[$path]+set}" ]; then
+            value="${live[$path]}"
+        fi
+        if [ -z "$value" ] && [ -n "$def" ] && [ "$type" != "str" ]; then
+            value="$def"
+        fi
+        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$key" "$value" "$type" "$min" "$max" "$step"
+    done
+    return 0
+}
+
 render_lua() {
-    local opacity blur_size blur_passes gaps_in gaps_out border_size rounding active_border inactive_border kb_layout kb_variant kb_model kb_options xray
-    opacity="$(read_state opacity)"
-    blur_size="$(read_state blur_size)"
-    blur_passes="$(read_state blur_passes)"
-    gaps_in="$(read_state gaps_in)"
-    gaps_out="$(read_state gaps_out)"
-    border_size="$(read_state border_size)"
-    rounding="$(read_state rounding)"
-    active_border="$(read_state active_border)"
-    inactive_border="$(read_state inactive_border)"
-    kb_layout="$(read_state kb_layout)"
-    kb_variant="$(read_state kb_variant)"
-    kb_model="$(read_state kb_model)"
-    kb_options="$(read_state kb_options)"
-    xray="$(read_state xray)"
+    local opacity blur_size blur_passes gaps_in gaps_out border_size rounding active_border inactive_border xray
+    opacity="$(state_value opacity)"
+    blur_size="$(state_value blur_size)"
+    blur_passes="$(state_value blur_passes)"
+    gaps_in="$(state_value gaps_in)"
+    gaps_out="$(state_value gaps_out)"
+    border_size="$(state_value border_size)"
+    rounding="$(state_value rounding)"
+    active_border="$(state_value active_border)"
+    inactive_border="$(state_value inactive_border)"
+    xray="$(state_value xray)"
 
     {
         printf '%s\n' '-- HyprCandyPlus mutable Hyprland Lua state.'
@@ -177,14 +568,7 @@ render_lua() {
         fi
         printf '%s\n' '        },'
         printf '%s\n' '    },'
-        if [ -n "$kb_layout" ] || [ -n "$kb_variant" ] || [ -n "$kb_model" ] || [ -n "$kb_options" ]; then
-            printf '%s\n' '    input = {'
-            [ -n "$kb_layout" ]  && printf '        kb_layout = "%s",\n'  "$(lua_string "$kb_layout")"
-            [ -n "$kb_variant" ] && printf '        kb_variant = "%s",\n' "$(lua_string "$kb_variant")"
-            [ -n "$kb_model" ]   && printf '        kb_model = "%s",\n'   "$(lua_string "$kb_model")"
-            [ -n "$kb_options" ] && printf '        kb_options = "%s",\n' "$(lua_string "$kb_options")"
-            printf '%s\n' '    },'
-        fi
+        render_input_block
         printf '%s\n' '})'
         printf '%s\n' ''
         printf '%s\n' 'hl.layer_rule({'
@@ -231,8 +615,11 @@ adjust_key() {
 case "${1:-}" in
     render) render_lua ;;
     get) get_value "${2:?missing key}" ;;
+    input-get) input_get_all ;;
+    input-keys) input_registry | awk -F'|' '$1 !~ /^#/ && $1 != "" {gsub(/:/, "_", $1); print $1}' ;;
     set)
         key="${2:?missing key}"; value="${3:?missing value}"
+        key="$(input_key_of "$key")"
         case "$key" in
             opacity) value="$(clamp_float "$value" 0 1 1)" ;;
             blur_size) value="$(clamp_int "$value" 0 50 6)" ;;
@@ -241,10 +628,24 @@ case "${1:-}" in
             border_size) value="$(clamp_int "$value" 0 20 3)" ;;
             rounding) value="$(clamp_int "$value" 0 50 8)" ;;
             xray) [[ "$value" == "true" || "$value" == "1" || "$value" == "on" ]] && value="true" || value="false" ;;
+            *) if _clamped="$(input_clamp "$key" "$value")"; then value="$_clamped"; fi ;;
         esac
         set_key "$key" "$value"
         printf '%s\n' "$value"
         ;;
+    clear)
+        # Drop an override so the key falls back to hyprviz.lua / Hyprland again.
+        # `set KEY ""` cannot express this: it rejects a null argument.
+        key="${2:?missing key}"
+        write_state "$(input_key_of "$key")" ""
+        render_lua
+        printf '%s\n' ""
+        ;;
+    set-all)
+        shift
+        input_set_all "$@"
+        ;;
+    input-clear) input_clear_all ;;
     adjust)
         key="${2:?missing key}"; delta="${3:?missing delta}"
         case "$key" in
@@ -259,7 +660,7 @@ case "${1:-}" in
         esac
         ;;
     *)
-        echo "Usage: $0 render|get KEY|set KEY VALUE|adjust KEY DELTA" >&2
+        echo "Usage: $0 render|get KEY|set KEY VALUE|set-all K=V ...|clear KEY|input-get|input-keys|input-clear|adjust KEY DELTA" >&2
         exit 2
         ;;
 esac
