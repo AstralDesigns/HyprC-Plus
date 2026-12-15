@@ -359,18 +359,26 @@ Item {
                        || (bodyUrl ? bodyUrl[0] : "")
                        || storedUrl
 
-        // 3a. Try to find a running Hyprland window
+        // 3a. Try to find a running Hyprland window.
+        // This build exposes Hyprland.toplevels — the old `Hyprland.windows`
+        // name is undefined, so the previous `if (Hyprland.windows)` guard made
+        // the entire lookup dead code — and class/initialClass only live on
+        // lastIpcObject (see DockWindow._toplevelClass), not on the toplevel.
         let client = null
-        if (Hyprland.windows) {
-            const vals = Hyprland.windows.values
+        const tlModel = Hyprland.toplevels
+        if (tlModel && tlModel.values) {
+            const vals = tlModel.values
             const normAp = ap.split(".").pop()
             const normId = desktopId.replace(/\.desktop$/, "").toLowerCase()
             for (let i = 0; i < vals.length; i++) {
                 const w = vals[i]
                 if (!w) continue
-                const wc = (w.class        || "").toLowerCase()
-                const wi = (w.initialClass || "").toLowerCase()
-                if (wc.includes(normAp) || wi.includes(normAp) ||
+                const ipc = w.lastIpcObject || {}
+                const wc = String(ipc.class || ipc.initialClass || "").toLowerCase()
+                const wi = String(ipc.initialClass || ipc.class || "").toLowerCase()
+                // An empty app name must not match every window: only compare
+                // the parts that actually say something.
+                if ((normAp && (wc.includes(normAp) || wi.includes(normAp))) ||
                     (normId && (wc.includes(normId) || wi.includes(normId)))) {
                     client = w
                     break
@@ -379,8 +387,15 @@ Item {
         }
 
         if (client) {
-            // 3b. Focus running window
-            Hyprland.dispatch("focuswindow", "address:" + client.address)
+            // 3b. Raise the running window through the dock's rules: a window
+            // the user minimized is summoned onto the workspace in view, any
+            // other window is focused (which navigates to it). The legacy
+            // `focuswindow address:...` form used here is not a dispatcher in
+            // hyprland 0.57's lua dispatch API (it errors out), and Quickshell
+            // reports toplevel addresses without the 0x prefix hyprctl wants —
+            // so a notification click could never raise the app, only spawn a
+            // second instance.
+            MinimizeState.raise(client)
         } else if (desktopId) {
             // 3c. Launch via DesktopEntry (TuiLaunch handles Terminal=true)
             const entry = DesktopEntries.byId(desktopId)

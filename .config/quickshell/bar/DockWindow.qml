@@ -666,6 +666,7 @@ PanelWindow {
             } else {
                 const n = dock._displayName(b.app)
                 dock._tipText = b.instances.length > 1 ? n + " (" + b.instances.length + ")" : n
+                if (b.allMin) dock._tipText += " (minimized)"
             }
             const p = b.mapToItem(dock.contentItem, b.width / 2, b.height / 2)
             dock._tipSX = dock.originX + p.x
@@ -753,19 +754,19 @@ PanelWindow {
     }
 
     // ── Hyprland window actions (dock-main.js / daemon.js parity) ────────
-    // Lua-style dispatches go through hyprctl exactly like the GJS daemon —
-    // Quickshell's Hyprland.dispatch mangles the brace arguments, which
-    // silently breaks focus / move / minimize.
+    // Lua-style dispatch strings go through hyprctl, exactly as the GJS daemon
+    // did. Hyprland.dispatch delivers them intact on this build too, but it only
+    // logs its own failures, so the dock keeps the observable path.
     function _hlDispatch(cmd) {
         Quickshell.execDetached(["hyprctl", "dispatch", cmd])
     }
 
-    function _wsName(tl) { return tl && tl.workspace ? String(tl.workspace.name) : "" }
-    // Robust against both plain and special-workspace naming.
-    function _isMin(tl) {
-        const w = dock._wsName(tl)
-        return w === "hidden" || w === "special:hidden"
-    }
+    function _wsName(tl) { return MinimizeState.wsName(tl) }
+    // Robust against both plain and special-workspace naming, plus the
+    // `minimized` park name other tooling uses. See MinimizeState.
+    function _isMin(tl) { return MinimizeState.isMin(tl) }
+    // An app whose every window is parked: recede its icon.
+    function _allMin(list) { return MinimizeState.allMin(list) }
     // Quickshell exposes toplevel addresses WITHOUT the 0x prefix — hyprland
     // address: lookups need the full form, else every window op silently
     // resolves to nothing ("window not found").
@@ -777,31 +778,12 @@ PanelWindow {
     function _titleOf(tl) {
         return (tl && tl.lastIpcObject && tl.lastIpcObject.title) || (tl && tl.title) || ""
     }
-    function _minimizeAddr(a) {
-        dock._hlDispatch("hl.dsp.window.move({ window = 'address:" + dock._addr(a)
-            + "', workspace = 'name:hidden', silent = true, follow = false })")
-    }
-    // Restore = move to current ws, THEN focus. The focus dispatch is
-    // serialised behind a short timer: two back-to-back async hyprctl
-    // spawns can reorder, and a focus that wins the race drags the view
-    // onto the hidden workspace instead of bringing the window back.
-    property string _restorePendingAddr: ""
-    Timer {
-        id: _restoreFocusTimer
-        interval: 80
-        repeat: false
-        onTriggered: {
-            if (dock._restorePendingAddr !== "")
-                dock._hlDispatch("hl.dsp.focus({ window = 'address:" + dock._restorePendingAddr + "' })")
-            dock._restorePendingAddr = ""
-        }
-    }
-    function _restoreAddr(a) {
-        const addr = dock._addr(a)
-        dock._hlDispatch("hl.dsp.window.move({ window = 'address:" + addr + "', workspace = 'e+0' })")
-        dock._restorePendingAddr = addr
-        _restoreFocusTimer.restart()
-    }
+    // Minimize / restore are MinimizeState's, not this file's: the launcher's
+    // window list needs the same rules and the two private copies had drifted
+    // (neither knew about a window parked by another tool, both re-declared
+    // their own focus timer). Click semantics are unchanged: a parked window is
+    // summoned onto the workspace in view, a window on another workspace simply
+    // navigates there.
     function _closeAddr(a) {
         dock._hlDispatch("hl.dsp.window.close({ window = 'address:" + dock._addr(a) + "' })")
     }
@@ -819,8 +801,7 @@ PanelWindow {
     }
     function _raiseToplevel(tl) {
         if (!tl || !tl.address) return
-        if (dock._isMin(tl)) dock._restoreAddr(tl.address)
-        else dock._focusAddr(tl.address)
+        MinimizeState.raise(tl)
     }
 
     // ── dGPU list via switcheroo DBus (identical to DesktopLayer) ────────
@@ -1496,8 +1477,8 @@ PanelWindow {
                         const t = dock._sideTl
                         dock._hideMenu()
                         if (!t) return
-                        if (dock._isMin(t)) dock._restoreAddr(String(t.address))
-                        else dock._minimizeAddr(String(t.address))
+                        if (dock._isMin(t)) MinimizeState.restore(t)
+                        else MinimizeState.minimize(t)
                     }
                 }
                 DockMenuBtn {
@@ -1850,6 +1831,9 @@ PanelWindow {
         readonly property bool hovered: hover.hovered
 
         readonly property real iconSize: dock.buttonSize - 2 * dock.dockPadding
+        // Every window of this app is parked: recede the button (GNOME dash
+        // semantics) so "minimized to the dock" is actually visible in the dock.
+        readonly property bool allMin: dock._allMin(btn.instances)
         width: iconSize + 2 * dock.dockPadding
         height: width   // square; indicator dots overlay the screen-facing edge
 
@@ -1886,6 +1870,10 @@ PanelWindow {
             // Candidate chain lives in dock._iconSource (shared with picker).
             source: dock._iconSource(btn.app)
             asynchronous: true
+            // The button itself keeps its own hover fade, so the recede is
+            // bound to the icon only.
+            opacity: btn.allMin ? 0.45 : 1.0
+            Behavior on opacity { NumberAnimation { duration: Config.hoverDuration } }
         }
 
         // Fallback nerd-font glyph (U+F165D) when there is no icon —
@@ -1899,6 +1887,8 @@ PanelWindow {
             color: Theme.cSurfaceTint
             font.family: Theme.fontFamily
             font.pixelSize: Math.round(btn.iconSize * 0.75)
+            // Iconless apps get the same recede as the image above.
+            opacity: btn.allMin ? 0.45 : 1.0
         }
 
         // Indicator dots: radius 2.5, gap 2, max 2, cSurfaceTint. Placed
@@ -1915,8 +1905,12 @@ PanelWindow {
             Repeater {
                 model: Math.min(2, btn.instances.length)
                 Rectangle {
+                    // Parked app: hollow ring instead of a filled dot, so the
+                    // state reads at a glance without colour-dependant cues.
                     width: 5; height: 5; radius: 2.5
-                    color: Theme.cPrimary
+                    color: btn.allMin ? "transparent" : Theme.cPrimary
+                    border.width: btn.allMin ? 1 : 0
+                    border.color: Theme.cPrimary
                 }
             }
         }
@@ -1928,7 +1922,12 @@ PanelWindow {
             x: dock.isLeft ? -2 - width : btn.width + 2
             Repeater {
                 model: Math.min(2, btn.instances.length)
-                Rectangle { width: 5; height: 5; radius: 2.5; color: Theme.cSurfaceTint }
+                Rectangle {
+                    width: 5; height: 5; radius: 2.5
+                    color: btn.allMin ? "transparent" : Theme.cSurfaceTint
+                    border.width: btn.allMin ? 1 : 0
+                    border.color: Theme.cSurfaceTint
+                }
             }
         }
 

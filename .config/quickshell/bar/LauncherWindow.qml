@@ -2861,31 +2861,14 @@ Item {
             function _focusAddr(a) {
                 win._hlDispatch("hl.dsp.focus({ window = 'address:" + win._addr(a) + "' })")
             }
-            function _isMin(tl) {
-                const w = tl && tl.workspace ? String(tl.workspace.name) : ""
-                return w === "hidden" || w === "special:hidden"
-            }
-            property string _restorePendingAddr: ""
-            Timer {
-                id: restoreFocusTimer
-                interval: 80
-                repeat: false
-                onTriggered: {
-                    if (win._restorePendingAddr !== "")
-                        win._hlDispatch("hl.dsp.focus({ window = 'address:" + win._restorePendingAddr + "' })")
-                    win._restorePendingAddr = ""
-                }
-            }
-            function _restoreAddr(a) {
-                const addr = win._addr(a)
-                win._hlDispatch("hl.dsp.window.move({ window = 'address:" + addr + "', workspace = 'e+0' })")
-                win._restorePendingAddr = addr
-                restoreFocusTimer.restart()
-            }
+            // Minimized means "parked on the shell's special workspace"; the
+            // rules live in MinimizeState so a window minimized from the dock
+            // can be summoned from here and vice versa, always onto whichever
+            // workspace is in view when the row is clicked.
+            function _isMin(tl) { return MinimizeState.isMin(tl) }
             function _raiseToplevel(tl) {
                 if (!tl || !tl.address) return
-                if (win._isMin(tl)) win._restoreAddr(tl.address)
-                else win._focusAddr(tl.address)
+                MinimizeState.raise(tl)
             }
 
             // ── Launching ─────────────────────────────────────────────────
@@ -3045,10 +3028,15 @@ Item {
                     if (inst.length > 1) rows.push({ kind: "hdr", text: "Running Windows" })
                     for (let i = 0; i < inst.length; i++) {
                         const t = String(inst[i].title ?? "")
+                        // A parked window is summoned onto the workspace in view
+                        // rather than navigated to, so the row says so (the dock
+                        // picker marks the same case with "min").
+                        const parked = win._isMin(inst[i])
+                        const name = t.length > 34 ? t.slice(0, 34) + "\u2026" : (t === "" ? "Window" : t)
                         rows.push({
                             kind: "item", key: "inst:" + i,
-                            text: inst.length === 1 ? "Switch to Window"
-                                 : (t.length > 34 ? t.slice(0, 34) + "\u2026" : (t === "" ? "Window" : t)),
+                            text: inst.length === 1 ? (parked ? "Restore Window" : "Switch to Window")
+                                 : (parked ? name + "  (minimized)" : name),
                         })
                     }
                     rows.push({ kind: "sep" })

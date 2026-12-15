@@ -452,10 +452,14 @@ function loadInitialState(): AppState {
     memoryPanelOpen: false,
     workspaceStartupEnabled: true,
     
-    // Floating panels default: both visible, matching CandyCode
-    sidebarVisible: true,
+    // Floating panels default: hidden on a very first launch, so a new workspace
+    // opens on the editor alone. They are pure overlays (theme.css keeps them
+    // display:none until *-visible is applied) and are reachable from the Header
+    // icon buttons, CTRL+1 / CTRL+2 and the click-away backdrop; once the user has
+    // toggled one, their choice persists through the blob below.
+    sidebarVisible: false,
     sidebarWidth: 260,
-    chatVisible: true,
+    chatVisible: false,
     chatWidth: 380,
     terminalVisible: false,
     terminalHeight: 240,
@@ -685,9 +689,11 @@ function sanitizePersisted(defaultState: AppState, defSession: Session, parsed: 
     workspaceStartupEnabled: typeof parsed.workspaceStartupEnabled === 'boolean' ? parsed.workspaceStartupEnabled : true,
     panes: Array.isArray(parsed.panes) ? parsed.panes : [],
     activePaneId: parsed.activePaneId || null,
-    sidebarVisible: typeof parsed.sidebarVisible === 'boolean' ? parsed.sidebarVisible : true,
-    chatVisible: typeof parsed.chatVisible === 'boolean' ? parsed.chatVisible : true,
-    terminalVisible: typeof parsed.terminalVisible === 'boolean' ? parsed.terminalVisible : false,
+    // Absent key = first-ever launch (defaults decide); a persisted boolean is the
+    // user's own choice and always wins. Both panels ship hidden.
+    sidebarVisible: typeof parsed.sidebarVisible === 'boolean' ? parsed.sidebarVisible : defaultState.sidebarVisible,
+    chatVisible: typeof parsed.chatVisible === 'boolean' ? parsed.chatVisible : defaultState.chatVisible,
+    terminalVisible: typeof parsed.terminalVisible === 'boolean' ? parsed.terminalVisible : defaultState.terminalVisible,
     editorFocusToken: 0,
     sidebarFocusToken: 0,
     passwordPrompt: {
