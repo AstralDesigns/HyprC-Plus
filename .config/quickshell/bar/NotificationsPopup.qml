@@ -729,7 +729,7 @@ Item {
                     visible: _panelAtMax && histFlickable.contentHeight > histFlickable.height && size < 1.0
                     contentItem: Rectangle {
                         implicitWidth: 3
-                        color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.15)
+                        color: "transparent"
                         radius: 10
                     }
                     background: Rectangle { color: "transparent" }
