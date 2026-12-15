@@ -1067,7 +1067,11 @@ const CloudTab: FC = () => {
             <IosToggle
               checked={isCurrentActive}
               onChange={val => handleToggleProvider(currentProvider.id, val)}
-              disabled={!isCurrentConfigured && !keyInputs[currentProvider.id]?.trim()}
+              /* A key is only needed to switch a provider ON. Turning one OFF
+                 must never be gated: state restored from an older blob can name
+                 a provider whose key was later removed (or never existed), and a
+                 disabled "Active" toggle then reads as permanently locked on. */
+              disabled={!isCurrentActive && !isCurrentConfigured && !keyInputs[currentProvider.id]?.trim()}
               label={isCurrentActive ? 'Active' : 'Inactive'}
             />
           </div>
@@ -1738,7 +1742,9 @@ const CompletionsTab: FC = () => {
           <span style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
             {isUsingThis ? `Ghost text uses ${provider.name}` : 'Use this provider for completions'}
           </span>
-          <IosToggle checked={isUsingThis} disabled={!savedKey && !keyInputs[provider.id]?.trim()}
+          {/* Same rule as the Agents tab: the key gate only applies to turning a
+              provider on, so an active one can always be switched back off. */}
+          <IosToggle checked={isUsingThis} disabled={!isUsingThis && !savedKey && !keyInputs[provider.id]?.trim()}
             onChange={v => { if (v) useForCompletions(provider.id); else setStore({ completionsProvider: null, inlineCompletionsEnabled: false }); }}
             label={isUsingThis ? 'Active' : 'Inactive'} />
         </div>

@@ -432,7 +432,10 @@ function loadInitialState(): AppState {
   const defaultState: AppState = {
     sessions: [defSession],
     activeSessionId: defSession.id,
-    activeModel: 'openrouter/free',
+    // No model is active until the user picks a provider/backend. Seeding a
+    // model here makes the header chip and the Model Manager report an agent as
+    // configured on a brand-new install (see the BYOK defaults below).
+    activeModel: '',
     modelStatus: 'ready',
     downloadProgress: { progress: 0, text: '' },
     // Projects stay empty until the user picks a folder in the Project tab
@@ -508,10 +511,19 @@ function loadInitialState(): AppState {
     cloudCredits: 0,
     runtimeServerReady: true,
 
-    // BYOK defaults
-    byokProvider: 'openrouter',
+    // BYOK defaults. No provider is active on a fresh install: the app's own
+    // invariant is that `byokProvider` is non-null only once that provider has
+    // an API key (or is the local Ollama backend), and `handleRevokeProvider`
+    // / the license-revoke button already write `null` + `''`, so "nothing
+    // selected yet" is a fully supported, fully rendered state -- the header
+    // chip reads "Select an agent" and each provider shows "API key required to
+    // activate". Pre-seeding 'openrouter' here broke that: the Agents tab lit
+    // OpenRouter up as the Active Provider with openrouter/free pinned, and
+    // because its pill toggle is disabled while no key exists, it read as
+    // locked on with no way back off.
+    byokProvider: null,
     byokKeys: {},
-    byokModel: 'openrouter/free',
+    byokModel: '',
     byokLicenseKey: '',
     byokLicenseInstanceId: '',
     licenseLastActiveAt: 0,
@@ -519,9 +531,12 @@ function loadInitialState(): AppState {
     editorFontFamily: 'FantasqueSansM Nerd Font Mono',
     editorFontSize: 13,
 
-    // Inline completions defaults (opt-in; OpenRouter is the only provider whose
-    // free-tier models reliably return inline completions, see below).
-    completionsProvider: 'openrouter',
+    // Inline completions defaults (opt-in). Off by default: a key-less provider
+    // cannot serve ghost text, so pre-selecting one only made the Completions
+    // tab look active-and-locked. OpenRouter remains the suggested provider in
+    // the UI and the provider's own `defaultModel` still applies the moment a
+    // key is actually saved.
+    completionsProvider: null,
     completionsModel: '',
     inlineCompletionsEnabled: false,
     jumpSuggestionsEnabled: false,
@@ -653,11 +668,14 @@ function sanitizePersisted(defaultState: AppState, defSession: Session, parsed: 
           : (typeof parsed.activeModel === 'string' ? parsed.activeModel : 'google/gemini-2.5-flash');
       }
       if (parsed.inferenceMode === 'byok') {
+        // No BYOK model means no agent is configured -- carry the emptiness
+        // through instead of conjuring a default, or the restored blob would
+        // claim an active model the user never picked.
         return (typeof parsed.byokModel === 'string' && parsed.byokModel)
           ? parsed.byokModel
-          : (typeof parsed.activeModel === 'string' ? parsed.activeModel : 'openrouter/free');
+          : (typeof parsed.activeModel === 'string' ? parsed.activeModel : '');
       }
-      return (typeof parsed.byokModel === 'string' && parsed.byokModel) || 'openrouter/free';
+      return (typeof parsed.byokModel === 'string' && parsed.byokModel) || '';
     })(),
     modelStatus: 'ready',
     downloadProgress: { progress: 0, text: '' },
@@ -688,17 +706,23 @@ function sanitizePersisted(defaultState: AppState, defSession: Session, parsed: 
       ? parsed.customModels.filter((model: ModelInfo) => model?.id)
       : [],
     inferenceMode: parsed.inferenceMode === 'cloud' ? 'cloud' : 'byok',
-    byokProvider: typeof parsed.byokProvider === 'string' && parsed.byokProvider ? parsed.byokProvider : 'openrouter',
-    byokModel: typeof parsed.byokModel === 'string' && parsed.byokModel ? parsed.byokModel : 'openrouter/free',
+    // Same rule the completions backend got below: honour what was persisted,
+    // including an explicit "nothing selected". A BYOK provider is only ever
+    // meaningful alongside its key (which never enters this blob), and revoke /
+    // license-revoke deliberately persist null + '' -- coercing them back to
+    // openrouter re-activated a provider the user had just switched off, which
+    // is what made OpenRouter look permanently locked on.
+    byokProvider: typeof parsed.byokProvider === 'string' && parsed.byokProvider ? parsed.byokProvider : null,
+    byokModel: typeof parsed.byokModel === 'string' ? parsed.byokModel : '',
     cloudModel: typeof parsed.cloudModel === 'string' ? parsed.cloudModel : defaultState.cloudModel,
-    // Respect the user's persisted completions backend. Only fall back to the
-    // default (openrouter) on a genuinely first-ever launch where the key is
-    // absent. Previously this coerced any non-openrouter value — including an
-    // explicit null "off" or a local 'ollama' choice — back to 'openrouter',
-    // which (a) re-enabled OpenRouter completions on every new session and (b)
-    // left the OpenRouter provider wearing the preserved Ollama model id
-    // (completionsModel is kept verbatim below), so it also looked "active" with
-    // the wrong model even though the user's last choice was something else.
+    // Respect the user's persisted completions backend. An absent or explicit
+    // null stays "off" (defaultState.completionsProvider). Previously this
+    // coerced any non-openrouter value — including an explicit null "off" or a
+    // local 'ollama' choice — back to 'openrouter', which (a) re-enabled
+    // OpenRouter completions on every new session and (b) left the OpenRouter
+    // provider wearing the preserved Ollama model id (completionsModel is kept
+    // verbatim below), so it also looked "active" with the wrong model even
+    // though the user's last choice was something else.
     completionsProvider: typeof parsed.completionsProvider === 'string'
       ? (['openrouter', 'ollama', 'cerebras', 'groq'].includes(parsed.completionsProvider) ? parsed.completionsProvider : null)
       : (parsed.completionsProvider === null ? null : defaultState.completionsProvider),
