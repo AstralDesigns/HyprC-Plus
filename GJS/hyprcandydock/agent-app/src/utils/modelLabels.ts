@@ -37,8 +37,10 @@ export function formatModelName(raw: string): string {
 }
 
 export function getActiveModelLabel(store: any): string {
-  // Local (Ollama)
-  if (store.activeBackendCategory === 'local' || store.byokProvider === 'ollama') {
+  // Local (Ollama). Keyed on the provider actually being picked, not on which
+  // tab is showing -- browsing the Local pane is not an activation, so it must
+  // not make the pill advertise a model that nothing will run on.
+  if (store.byokProvider === 'ollama') {
     const raw = store.byokModel || store.ollamaModel;
     if (raw) return formatModelName(raw);
     return 'Select a model';
@@ -58,15 +60,19 @@ export function getActiveModelLabel(store: any): string {
     return 'Select a model';
   }
 
-  if (store.activeModel) {
-    return formatModelName(store.activeModel);
-  }
-
-  return 'Select a model';
+  // The tail used to render store.activeModel unconditionally. Nothing above
+  // matches only when no backend/provider is in play (fresh install, or the
+  // active provider was just toggled off), and a deactivation leaves the last
+  // activeModel in place -- surfacing it here would have the composer pill name
+  // a model that is not running. Fall back to the same hint pair the Header
+  // chip uses so the two never disagree.
+  return isAgentProviderActive(store) ? 'Select a model' : 'Select an agent';
 }
 
 export function hasActiveAgentConfig(store: any): boolean {
-  if (store.activeBackendCategory === 'local' || store.byokProvider === 'ollama') {
+  // Same trigger rule as getActiveModelLabel: local counts only once Ollama is
+  // the chosen provider (OllamaModelView.selectModel sets both together).
+  if (store.byokProvider === 'ollama') {
     return !!(store.byokModel || store.ollamaModel);
   }
   if (store.inferenceMode === 'byok') {
