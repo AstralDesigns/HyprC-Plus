@@ -475,7 +475,8 @@ Item {
         // ── Dynamic extent: how far the card list may reach ──────────────────
         // The surface hangs off the bar edge and runs to the opposite screen
         // edge, so the room the panel can take is that span minus whatever the
-        // OTHER layer surfaces already claim on the free end, less a 2px gap.
+        // OTHER layer surfaces already claim on the free end, less a gap sized
+        // to the panel's own corner (see _freeEndGap below).
         // Deliberately NOT an exclusive zone: this window is also the full
         // screen click-outside backdrop (ExclusionMode.Ignore, anchors on all
         // four edges), so ExclusionMode.Normal would hand hyprland a
@@ -496,7 +497,19 @@ Item {
                                            ? (Config.dockIconSize + 2 * Config.dockPadding
                                               + 2 * Config.dockInnerPadding + Config.dockMargin)
                                            : 0
-        readonly property real _freeEndGap: 2
+        // Radius the panel actually shows on its FREE end (the edge away from the
+        // bar). Both free-end corners resolve to 20 in every mode: the
+        // shellInnerRadius corners of the fused/combo shapes only ever land on the
+        // bar-anchored edge, and the other one stays square. Mirrors the radii set
+        // on histPanel below -- keep the two in step if those ever change.
+        readonly property real _freeEndRadius: 20
+        // Measuring only 2px from a ROUNDED free end parks the neighbouring
+        // shell's straight edge against the panel's arc: across the last radius the
+        // panel curves inward, so the two read as slightly detached (clearest with
+        // the bar at the bottom, where the panel grows up toward the top arm). The
+        // gap therefore starts where the panel's edge stops being straight, which is
+        // exactly one free-end radius, so the curve never eats into the clearance.
+        readonly property real _freeEndGap: _freeEndRadius
         readonly property real _maxPanelH: {
             if (!_verticalBar) return 540          // side bars: keep the capped panel
             const sh = screen ? screen.height : 1080

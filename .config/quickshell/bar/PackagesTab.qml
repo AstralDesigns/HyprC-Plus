@@ -49,32 +49,51 @@ Item {
     // Persisted installed set (instant; refreshed by PackagesIndex).
     readonly property var index: PackagesIndex.installed
 
-    // What the list shows. Empty query -> the whole installed index. Otherwise
-    // the instant local natural matches (see localFilter) merged with any remote
-    // results, ordered installed-first, then native / AUR / Flathub, then name.
+    // What the list shows. Empty query -> the whole installed index, which is already
+    // grouped by repo. Otherwise the instant local natural matches (see localFilter)
+    // merged with any remote results: installed first, then closest name to the query,
+    // then native / AUR / Flathub, then shortest name, then alphabetical.
     readonly property var packages: {
         const q = query.trim().toLowerCase()
         if (q === "") return index
         const rank = { native: 0, aur: 1, flatpak: 2 }
-        // Sort first (installed, then native/aur/flatpak, then name) and only then
-        // de-dupe by name, so a package that exists in both Chaotic-Aur (native,
-        // arrives with sizes) and the live AUR is shown once as the binary row -
-        // regardless of which backend streamed in first.
+        // Sort first (installed, then relevance, then native/aur/flatpak, then name)
+        // and only then de-dupe by name, so a package that exists in both Chaotic-Aur
+        // (native, arrives with sizes) and the live AUR is shown once as the binary
+        // row - regardless of which backend streamed in first. Same-name duplicates
+        // always score identically, so the repo rank right after relevance is what
+        // still decides those, and the binary row keeps winning.
+        //
+        // Relevance deliberately outranks the repo here, unlike the empty-query view:
+        // while you are typing, the closest name is the result you came for, and a
+        // native row that only mentions the term in its description must not bury an
+        // AUR row literally called that. Repo rank still breaks every tie, so among the
+        // description-only matches native leads AUR leads Flathub.
         const all = localFilter(q).concat(remote)
-        all.sort((a, b) => {
-            const ai = a.installed === true ? 0 : 1
-            const bi = b.installed === true ? 0 : 1
+        const toks = qTokens(q)
+        // Score each row once up front rather than re-running the matcher on every
+        // comparison: the list is rebuilt per keystroke.
+        const dec = all.map(r => ({
+            r: r,
+            n: String(r.name || "").toLowerCase(),
+            s: qRel(toks, q, r.name)
+        }))
+        dec.sort((a, b) => {
+            const ai = a.r.installed === true ? 0 : 1
+            const bi = b.r.installed === true ? 0 : 1
             if (ai !== bi) return ai - bi
-            const ar = rank[a.source] ?? 9, br = rank[b.source] ?? 9
+            if (a.s !== b.s) return a.s - b.s
+            const ar = rank[a.r.source] ?? 9, br = rank[b.r.source] ?? 9
             if (ar !== br) return ar - br
-            return String(a.name).toLowerCase() < String(b.name).toLowerCase() ? -1 : 1
+            if (a.n.length !== b.n.length) return a.n.length - b.n.length
+            return a.n < b.n ? -1 : (a.n > b.n ? 1 : 0)
         })
         const seen = {}, out = []
-        for (const r of all) {
-            const k = String(r.name)
+        for (const d of dec) {
+            const k = String(d.r.name)
             if (seen[k]) continue
             seen[k] = 1
-            out.push(r)
+            out.push(d.r)
         }
         return out
     }
@@ -138,6 +157,30 @@ Item {
     // queries keep the plain substring behaviour.
     function qTokens(q) {
         return String(q || "").toLowerCase().split(/[\-_.\s]+/).filter(t => t.length > 0)
+    }
+    function qCompact(s) { return String(s || "").toLowerCase().replace(/[\-_.]/g, "") }
+    // How closely a NAME matches the query, for list order (not filtering):
+    // 0 exact, 1 prefix, 2 substring, 3 every token in the name, 4 some token in
+    // the name, 5 reached only through the description. Comparing the separator-
+    // stripped forms is what makes "upscaler" beat "jdpixelupscaler" while still
+    // letting "qoder ide bin" score qoder-ide-bin as an exact hit.
+    function qRel(toks, q, name) {
+        const n = String(name || "").toLowerCase()
+        const nc = qCompact(name)
+        const qc = qCompact(q)
+        if (qc !== "") {
+            if (nc === qc) return 0
+            if (nc.indexOf(qc) === 0) return 1
+            if (nc.indexOf(qc) > 0) return 2
+        }
+        if (toks.length === 0) return 5
+        let all = true, any = false
+        for (const t of toks) {
+            if (n.indexOf(t) !== -1 || nc.indexOf(t) !== -1) any = true
+            else all = false
+        }
+        if (all) return 3
+        return any ? 4 : 5
     }
     function qMatch(toks, name, desc) {
         if (toks.length === 0) return true
@@ -253,6 +296,11 @@ Item {
     property string txAuthError: ""
     ListModel { id: txLogModel }
     property int    txExitCode: -1
+    // Whether the log should keep following the tail of the stream. Driven only by
+    // user intent (see txLogList): scrolling away clears it, reaching the bottom or
+    // the "Jump to latest" pill restores it. Never derived from atYEnd alone, because
+    // appending a line moves the tail away for a frame and would clear it by itself.
+    property bool   _txStick: true
 
     // The stream is a log, not a terminal, so escape sequences must never survive as
     // text. Two families were leaking:
@@ -288,18 +336,31 @@ Item {
         const seg = (isCr ? s.slice(1) : s).replace(/\r$/, "").split("\r")
         const clean = _stripAnsi(seg[seg.length - 1]).replace(/\s+$/, "")
         if (clean === "") return
+        // Where the reader is parked, captured before the model can shift under them.
+        // Content coordinates: indexAt() speaks the contentItem's space, not the view's.
+        const pin = (!isCr && !_txStick)
+                    ? txLogList.indexAt(txLogList.width / 2, txLogList.contentY + 2) : -1
+        let trimmed = false
         if (isCr && _txLogLastCr && txLogModel.count > 0) {
             txLogModel.setProperty(txLogModel.count - 1, "lineText", clean)
         } else {
             txLogModel.append({ lineText: clean })
-            if (txLogModel.count > 350) txLogModel.remove(0)
+            if (txLogModel.count > 350) { txLogModel.remove(0); trimmed = true }
         }
         _txLogLastCr = isCr
-        if (!isCr) {
-            Qt.callLater(function() {
-                if (txLogList.count > 0) txLogList.positionViewAtEnd()
-            })
-        }
+        if (isCr) return
+        Qt.callLater(function() {
+            if (txLogList.count === 0) return
+            if (_txStick) { txLogList.positionViewAtEnd(); return }
+            // The trim dropped a line above the viewport, so every index moved down by
+            // one; re-pin the line they are reading. The removed row itself cannot be
+            // measured - it is off-screen and never realised - but its successor's
+            // content y is exact whatever the delegate heights are.
+            if (trimmed && pin > 0) {
+                const it = txLogList.itemAtIndex(pin - 1)
+                if (it) txLogList.contentY = it.y
+            }
+        })
     }
 
     // One spawn, one authentication. pkg-priv-run.sh allocates the PTY, opens the
@@ -313,6 +374,7 @@ Item {
         txLogOpen = true
         txLogModel.clear()
         _txLogLastCr = false
+        _txStick = true          // a new transaction starts parked at the tail
         txExitCode = -1
         busy = true
         dispatchProc.environment = password ? ({ HC_SUDO_PW: password }) : ({})
@@ -776,6 +838,8 @@ Item {
     MouseArea {
         anchors.fill: parent
         visible: tabRoot.ctxMenu.open
+        // Claim the wheel too, not just the clicks (see the transaction overlays).
+        onWheel: function(wheel) { wheel.accepted = true }
         onClicked: tabRoot.ctxMenu = ({ open: false, x: 0, y: 0, rec: null })
     }
     Rectangle {
@@ -844,7 +908,13 @@ Item {
         color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g, Theme.cScrim.b, 0.55)
         radius: 12        // follow the launcher's own rounded corners, no square block
         z: 40
-        MouseArea { anchors.fill: parent }
+        // Modal: swallow clicks AND wheel so nothing reaches the package list behind.
+        // Qt hands a wheel event to the items under the cursor front-to-back, so a
+        // MouseArea that only handles clicks lets scrolling fall through the scrim.
+        MouseArea {
+            anchors.fill: parent
+            onWheel: function(wheel) { wheel.accepted = true }
+        }
         Rectangle {
             anchors.centerIn: parent
             width: Math.min(340, parent.width - 32)
@@ -940,7 +1010,15 @@ Item {
         color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g, Theme.cScrim.b, 0.55)
         radius: 12        // matches the auth backdrop; set to 0 for a plain full-bleed scrim
         z: 41
-        MouseArea { anchors.fill: parent }
+        // Same modal contract as the auth backdrop: without the wheel claim, scrolling
+        // over the scrim -- or over the log once it stops at its bounds -- reaches the
+        // package list behind the pane, so rows move while the user reads the log.
+        // The log ListView is a sibling ABOVE this MouseArea, so it still takes its own
+        // wheel events first; only what it does not consume lands here, where it dies.
+        MouseArea {
+            anchors.fill: parent
+            onWheel: function(wheel) { wheel.accepted = true }
+        }
         Rectangle {
             anchors { fill: parent; margins: 14 }
             radius: 14
@@ -1002,6 +1080,13 @@ Item {
                         model: txLogModel
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
+                        // Follow-state from input only: a flick (wheel / touchpad) or a
+                        // drag away from the tail stops the follow, and landing back on
+                        // the tail re-arms it. Clearing on atYEnd == false is the one
+                        // thing not done here -- appends flip it for a frame.
+                        onFlickStarted: tabRoot._txStick = false
+                        onMovementStarted: tabRoot._txStick = false
+                        onAtYEndChanged: if (txLogList.atYEnd) tabRoot._txStick = true
                         delegate: Text {
                             required property string lineText
                             width: txLogList.width
@@ -1010,6 +1095,49 @@ Item {
                             font.pixelSize: 11
                             color: Theme.cOnSurf
                             wrapMode: Text.WrapAnywhere
+                        }
+                    }
+                    // Escape hatch back to the tail. An overlay, so it costs nothing per
+                    // streamed line: no layout pass, no re-measure of the log.
+                    Rectangle {
+                        visible: !tabRoot._txStick && txLogModel.count > 0
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 10
+                        width: txJumpRow.width + 22
+                        height: 24
+                        radius: 12
+                        color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b,
+                                       txJumpMa.containsMouse ? 0.24 : 0.14)
+                        border.width: 1
+                        border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g,
+                                              Theme.cPrimary.b, 0.35)
+                        Row {
+                            id: txJumpRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Text {
+                                text: "\u{2193}"
+                                font.family: Config.labelFont
+                                font.pixelSize: 11
+                                color: Theme.cPrimary
+                            }
+                            Text {
+                                text: "Jump to latest"
+                                font.family: Config.labelFont
+                                font.pixelSize: 11
+                                color: Theme.cPrimary
+                            }
+                        }
+                        MouseArea {
+                            id: txJumpMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                tabRoot._txStick = true
+                                txLogList.positionViewAtEnd()
+                            }
                         }
                     }
                 }

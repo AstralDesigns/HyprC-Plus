@@ -1215,6 +1215,50 @@ Item {
                     if (win.webTabs[i]._id === id) return win.webTabs[i]
                 return null
             }
+            function _tabIndexById(id) {
+                for (var i = 0; i < win.webTabs.length; i++)
+                    if (win.webTabs[i]._id === id) return i
+                return -1
+            }
+            // Place a new tab NEXT TO the one that asked for it rather than at the far
+            // end of the strip, so a chain of links opened from one page stays together
+            // and stays where the eye already is. When there is no resolvable origin --
+            // the "+" button, CTRL+N, a stale id -- it anchors on the focused tab, which
+            // is what Chrome and Firefox do. Returns the slot used.
+            //
+            // Tabs the ORIGIN already spawned are stepped over, so a burst of links from
+            // one page lands in the order it was opened (each insert otherwise stacks
+            // backwards onto the origin). That rule belongs to the chain alone: a tab the
+            // user asks for deliberately (+ / CTRL+N, no origin) has to sit immediately
+            // after the focused tab even when that spot is already holding the focused
+            // tab's own chain -- otherwise pressing "+" jumps past the whole group and the
+            // new tab appears at the far end of the strip instead of next to the page.
+            //
+            // activeWebTab is an INDEX, not a tab reference, so inserting at or before
+            // the focused slot has to shift it: without the bump, a tab opened into a
+            // background tab's neighbour would silently move the selection onto a
+            // different page.
+            function _insertTab(tab, openerId) {
+                let anchor = (openerId === undefined || openerId === null) ? -1 : openerId
+                // Only an explicitly named origin continues a chain.
+                const chained = anchor >= 0
+                let i = win._tabIndexById(anchor)
+                if (i < 0) {
+                    // No usable origin -- the "+" button, CTRL+N, a non-websearch view,
+                    // or an opener that closed between the request and landing here --
+                    // so anchor on the focused tab instead of the far end of the strip.
+                    const a = win._activeTabObj()
+                    anchor = a ? a._id : -1
+                    i = win._tabIndexById(anchor)
+                }
+                let at = i >= 0 ? i + 1 : win.webTabs.length
+                while (chained && at < win.webTabs.length
+                       && win.webTabs[at].openedFrom === anchor) at++
+                tab.openedFrom = anchor
+                win.webTabs.splice(at, 0, tab)
+                if (at <= win.activeWebTab) win.activeWebTab++
+                return at
+            }
             function _setActiveView(v) { win.activeView = v; win.webRev++ }
             function _urlBarText() {
                 return (win.activeView && win.activeView.url)
@@ -1637,14 +1681,14 @@ Item {
                 if (!t) return
                 win._webTouch()
             }
-            function webNewTab(url, activate) {
+            function webNewTab(url, activate, openerId) {
                 const tab = { url: (url && url.length) ? String(url) : win.searxBase,
                               title: "", _id: win._nextTabId++,
                               media: "None", muted: false, icon: "" }
-                win.webTabs.push(tab)
+                const at = win._insertTab(tab, openerId)
                 // activate===false keeps the current tab focused (context-menu
                 // "Open link in new tab" backgrounds the new tab like a browser).
-                if (activate !== false) win.activeWebTab = win.webTabs.length - 1
+                if (activate !== false) win.activeWebTab = at
                 win._webTouch()
                 win._ensureView(tab)
                 win._syncViewVisibility()
@@ -1652,9 +1696,9 @@ Item {
                 // freshly opened tab is active but unseen, so it looks like the
                 // click did nothing.
                 if (activate !== false) {
-                    win._scrollTabIntoView(win.webTabs.length - 1)
+                    win._scrollTabIntoView(at)
                     Qt.callLater(function () {
-                        win._scrollTabIntoView(win.webTabs.length - 1)
+                        win._scrollTabIntoView(at)
                         if (win.activeView) win.activeView.forceActiveFocus()
                     })
                 }
@@ -1680,15 +1724,14 @@ Item {
             // (target=_blank, window.open, dialogs) is a foreground request and
             // is switched to, scrolled into view and focused so the new content
             // is actually where the user ends up.
-            function webOpenNewWindow(request) {
+            function webOpenNewWindow(request, openerId) {
                 if (!win.webProfile || !webViewContainer || !tabViewProto) return
                 const u = request.requestedUrl ? String(request.requestedUrl) : ""
                 const bg = request.destination === WebEngineNewWindowRequest.InNewBackgroundTab
                 const tab = { url: u || win.searxBase, title: "", _id: win._nextTabId++,
                               media: "None", muted: false, icon: "" }
-                win.webTabs.push(tab)
-                const idx = win.webTabs.length - 1
-                if (!bg) win.activeWebTab = idx
+                const at = win._insertTab(tab, openerId)
+                if (!bg) win.activeWebTab = at
                 win._webTouch()
                 var v = tabViewProto.createObject(webViewContainer, { tabId: tab._id })
                 if (!v) return
@@ -1697,24 +1740,25 @@ Item {
                 request.openIn(v)
                 win._syncViewVisibility()
                 if (!bg) {
-                    win._scrollTabIntoView(idx)
+                    win._scrollTabIntoView(at)
                     // openIn settles asynchronously; re-assert on the next turn so
                     // a late Chromium side cannot leave the old view on screen,
                     // and give the new page the keyboard with it.
                     Qt.callLater(function () {
                         win._syncViewVisibility()
-                        win._scrollTabIntoView(idx)
+                        win._scrollTabIntoView(at)
                         if (win.activeView) win.activeView.forceActiveFocus()
                     })
                 }
                 win.webSaveTabsState()
-                if (win.webNewTabTrace) win._traceNewTab(request.destination, bg, u, idx)
+                if (win.webNewTabTrace) win._traceNewTab(request.destination, bg, u, at, openerId)
             }
             // Opt-in trace for the new-tab path (see _traceNewTab).
             property bool webNewTabTrace: false
-            function _traceNewTab(dest, bg, u, idx) {
+            function _traceNewTab(dest, bg, u, idx, opener) {
                 newTabTraceProc._line = "dest=" + dest + " bg=" + bg
                     + " idx=" + idx + " active=" + win.activeWebTab
+                    + " opener=" + opener + " tabs=" + win.webTabs.length
                     + " url=" + String(u).slice(0, 140) + " t=" + Date.now()
                 newTabTraceProc.running = false
                 newTabTraceProc.running = true
@@ -5701,7 +5745,12 @@ Item {
                                             WebMenuItem {
                                                 text: "Open link in new tab"
                                                 visible: webContextMenu.linkUrl !== ""
-                                                onTriggered: win.webNewTab(webContextMenu.linkUrl, false)
+                                                // Backgrounded on purpose (browser convention), but
+                                                // anchored to the tab the link was right-clicked in --
+                                                // targetView.tabId, not the focused index, so it is
+                                                // correct even if focus moved between the two clicks.
+                                                onTriggered: win.webNewTab(webContextMenu.linkUrl, false,
+                                                        webContextMenu.targetView ? webContextMenu.targetView.tabId : -1)
                                             }
                                             WebMenuItem {
                                                 text: "Save link"
@@ -5920,7 +5969,7 @@ Item {
                                                 // Intercept window.open / OAuth sign-in popups into a new tab
                                                 // via request.openIn(v) so window.opener survives, and auto-close
                                                 // when the OAuth flow calls window.close().
-                                                onNewWindowRequested: function (request) { win.webOpenNewWindow(request) }
+                                                onNewWindowRequested: function (request) { win.webOpenNewWindow(request, tabId) }
                                                 onWindowCloseRequested: function () { win.webCloseTabById(tabId) }
                                                 // Hand the right-click popup to the themed menu
                                                 // above; accepted=true drops Qt's default one.
