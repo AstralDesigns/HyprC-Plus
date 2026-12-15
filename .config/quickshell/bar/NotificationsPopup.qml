@@ -518,7 +518,7 @@ Item {
             // bottom shell arm sits inside the dock's own band (each reserves from
             // the edge, so hyprland stacks them) — so the constraint is whichever
             // reaches furthest, never their sum.
-            const inset = Math.max(_armOther, _dockOther) + 16 + _freeEndGap
+            const inset = Math.max(_armOther, _dockOther) + 24 + _freeEndGap
             return Math.max(220, sh - gap - inset)
         }
 
