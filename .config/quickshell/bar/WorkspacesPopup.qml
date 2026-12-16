@@ -10,6 +10,7 @@ PanelWindow {
     color: "transparent"
     visible: WorkspacesPopupState.visible
 
+    WlrLayershell.layer:    WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell"
 
     readonly property bool _barAtBottom:  Config.barPosition === "bottom"
