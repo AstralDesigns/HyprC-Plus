@@ -68,6 +68,33 @@ NotoSansSymbols, `29c9` → AdwaitaMono. All four resolve to a face with a real 
 as tofu. `Symbols Nerd Font` was tried for the float icon (U+F10AC) and rejected: it lacks `00d7`,
 `2013` and `26f6`, so it would move the *other three* discs onto fallback and split the row's style.
 
+### The float disc snaps (800×500, centred)
+
+A lone tiled window fills the workspace, so plain `float` leaves it full-screen — the opposite of
+why people float one. The disc therefore dispatches `float`, then `resize`, then `center`.
+
+- **It cannot be one call.** `floatWindow` takes only `(action, window)`; `size` and `center` are
+  *window-rule* effects (`LuaBindingsInternal.hpp`), and a dispatch drops keys it doesn't model.
+  Measured on a lone window: `float({action='toggle', size='800 500', center=true})` returns `ok`
+  and floats it at 645x654, unchanged, in both the string and table spellings.
+- **The snap must be guarded.** `resize` at a *tiled* window is not a no-op: it moves the tile
+  split (645px → 490px at a different x, measured), so an un-floating click would shrink the
+  window's own column. `center` refuses to act on a tiled window; `resize` doesn't. The guard
+  reads `floating` back *after* the toggle, so it follows the click's effect rather than guessing
+  its direction, and a window already floating at another size still gets snapped.
+- **float → guard → resize → center.** Centering derives from the size.
+- **Chaining is shell-level.** `hyprctl dispatch` wraps its argument as `return hl.dispatch(<expr>)`,
+  so a `;` between two dispatches is a syntax error. A bar action *is* a shell command
+  (`barDeco.cpp:42`), and `expandButtonCmd` replaces `{selector}` at every occurrence, so all
+  three dispatches act on the window whose disc was clicked. `jq` is already a shipped dependency.
+
+The dock's "Toggle Floating" runs the same chain, so both entry points land a floated window in the
+same place. Its `_hlDispatch` is an argv spawn with no shell, so the dock reaches the chain through
+`bash -c` instead. The size therefore lives in two files — retuning means editing both `hyprviz.lua`
+and `DockWindow.qml`, which is why I27 compares the two numbers rather than only checking each side.
+Applying the dock's copy needs quickshell restarted; `hyprctl reload` only moves the bar. The size is
+a config choice, unrelated to the scratchpad's own (`window-rules.lua`).
+
 ## Per-button `align` (fork-only)
 
 Upstream has one global `bar_buttons_alignment`. The fork adds an optional `align` key to
@@ -118,7 +145,7 @@ session-scoped: the plugin clears its button vector in its `onPreConfigReload` h
 config when it is loaded, which is why the same file both loads and configures:
 
 ```lua
-hc_hyprbars_load()  →  sync.sh --stage -q ; hyprctl plugin load <so> && hyprctl reload
+hc_hyprbars_load()  →  sync.sh --stage -q ; plugin load <so> && eval(bar colours) ; reload
 ```
 
 Staging runs first and inside the same `hl.exec_cmd`, because that call is fire-and-forget and a
@@ -137,10 +164,37 @@ install, updater-patched desktop, dev machine).
 ## Colours and the Control Center
 
 `bar_color` / `bar_color_inactive` are the *same variables* `general:col.active_border` /
-`inactive_border` use (`color5` / `background` from `colors.lua`), so the border sliders in Control
-Center move the bar with the window border. `coloror()` guards a missing colors file: a nil omitted
-from `hl.config` is harmless, but a nil reaching `add_button` is a hard Lua error that aborts the
-whole config.
+`inactive_border` use — `color4` from the pywal bridge, `inverse_primary` from matugen, both pulled
+in by `hyprland.lua` before this file — so the border sliders in Control Center move the bar with the
+window border. `coloror()` guards a missing bridge file: a nil omitted from `hl.config` is harmless,
+but a nil reaching `add_button` is a hard Lua error that aborts the whole config.
+
+That rule means the pair of names is written twice in one file, and an edit to one half is a silent
+desync — seen on this tree, where the border moved to `color4` / `inverse_primary` and the bar block
+stayed on `color5` / `background`. **I29** compares the two halves. The Control Center never touches
+these names directly: `hyprland-lua-state.sh` re-derives the bar pair from whatever the border pair
+became (**I24**), so a user's pick overrides both sides in one write.
+
+### First paint
+
+`plugin:hc_hyprbars:*` cannot exist before the plugin registers, and the plugin is loaded from
+`hyprland.start` — after the config pass. On a boot where the `.so` was not already loaded, bars are
+therefore created from the compiled default (`0x88333333` in `main.cpp`) and hold it until the
+loader's `hyprctl reload` re-runs the config. The `eval` in the load chain above closes that window.
+Two parts of it are load-bearing and neither is obvious:
+
+* **`eval`, not `keyword`.** This build rejects *every* `hyprctl keyword` with `unknown request` and
+  exit status 0 — measured against `general:gaps_in` as well as the plugin's own keys, so a
+  keyword-based pre-fill reports success and changes nothing. `hyprctl eval` + `hl.config()` is the
+  runtime write that works, and the Control Center already uses it for the same reason.
+* **The same variables as the border block.** The pre-fill is a second copy of the pair, so **I30**
+  requires it to name `color4` / `inverse_primary` just as I29 requires the config block to, and to
+  not use the dead verb at all. `or "rgba(...)"` mirrors `coloror()` for a boot where a bridge file
+  has not been generated yet.
+
+The per-window half was already correct: `barDeco.cpp` seeds each bar's animated colour from
+`bar_color->value()` *at construction*, so any window mapped after a config pass starts synced
+rather than animating in from the default.
 
 `inactive_button_color` is deliberately left at its default 0. While it is set, the plugin repaints
 every button with it when the window loses focus and the traffic lights turn grey.
@@ -168,12 +222,15 @@ client area and border keep the window's opacity.
 - `HC_GATE_CANDYUPDATE=1` — gates I13–I15, which check `Candy_Update.sh`'s `setup_custom_config()`.
   That function is re-commented out in the upstream clone, so they would veto a merge that is
   actually correct.
-- `HC_DOCKQML` points the parity gate at a dock file elsewhere; unset skips that half of I27 with a
-  `note:` rather than failing, so the gate works on a machine with no shell checkout.
+- `HC_DOCKQML` points the parity gate at a dock file elsewhere. A missing file fails the gate rather
+  than skipping it: a disc that cannot be compared against the item it mirrors proves nothing.
 
-The parity gate (I27) compares the float disc's dispatch against `_floatAddr` in `DockWindow.qml`
-rather than hardcoding the command, so it fails when the dock changes and the bar didn't follow. It
-is the only gate that can catch the mistake of copying the dock's *old* command.
+The parity gate (I27) reads `_floatAddr` out of `DockWindow.qml` instead of hardcoding the command, so
+it fails when the dock changes and the bar didn't follow, and it is the only gate that can catch the
+mistake of copying the dock's *old* command. It pins the dock's toggle (address-derived selector,
+`action = 'toggle'`) and its snap size against the disc's, then checks the disc's own block: needles
+are substrings of the float call, so the extra guarded snap is a separate assertion in the same block —
+guard present, resize and center present and ordered, size numeric, both sides equal.
 
 ## Changes made to the fork
 

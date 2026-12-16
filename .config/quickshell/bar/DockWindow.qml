@@ -787,8 +787,14 @@ PanelWindow {
     function _closeAddr(a) {
         dock._hlDispatch("hl.dsp.window.close({ window = 'address:" + dock._addr(a) + "' })")
     }
+    // Float, then snap + centre, mirroring the bar's disc (a lone tiled window floats full-screen).
+    // Guarded: a resize at a tiled window moves its tile split. Needs bash -c, _hlDispatch has none.
     function _floatAddr(a) {
-        dock._hlDispatch("hl.dsp.window.float({ window = 'address:" + dock._addr(a) + "', action = 'toggle' })")
+        const w = "address:" + dock._addr(a)
+        Quickshell.execDetached(["bash", "-c", "hyprctl dispatch \"hl.dsp.window.float({ window = '" + w
+            + "', action = 'toggle' })\"; test \"$(hyprctl clients -j | jq -r 'map(select(.address==\""
+            + dock._addr(a) + "\"))[0].floating')\" = true && { hyprctl dispatch \"hl.dsp.window.resize({ window = '"
+            + w + "', x = 800, y = 500 })\"; hyprctl dispatch \"hl.dsp.window.center({ window = '" + w + "' })\"; }"])
     }
     function _fullscreenAddr(a) {
         dock._hlDispatch("hl.dsp.window.fullscreen({ window = 'address:" + dock._addr(a) + "', action = 'toggle' })")

@@ -742,39 +742,48 @@ check_config() {
     # button that silently disagrees with the menu the day someone edits _floatAddr, and
     # menu/button drift is exactly the failure this disc exists to avoid. If the dock moves,
     # this fails and the two get reconciled on purpose.
-    local float_line float_block dock_float zoom_line
+    local float_line float_block dock_float zoom_line bar_snap dock_snap
     zoom_line="$(grep -n 'icon *= *"⛶"' "$HYPRVIZ" | head -1 | cut -d: -f1)"
     float_line="$(grep -n 'icon *= *"⧉"' "$HYPRVIZ" | grep -v ':[[:space:]]*--' | head -1 | cut -d: -f1)"
+    # Both sides are read in full before either is judged, because the snap size now lives in two
+    # files and the useful failure is "they no longer agree", not "one of them looks odd".
+    float_block=""
+    [ -n "$float_line" ] && float_block="$(awk -v s="$float_line" 'NR>=s {print} NR>=s && /^    \}\)/{exit}' "$HYPRVIZ")"
+    bar_snap="$(printf '%s' "$float_block" | grep -oE 'x = [0-9]+, y = [0-9]+' | head -1)"
     # Scoped to _floatAddr, not the file: _fullscreenAddr below it dispatches the same
     # "action = 'toggle' })" tail, so a whole-file grep would stay green while the dock's
     # floating item quietly became one-way and the bar disc could no longer undo it.
-    dock_float="$(grep -A3 -F 'function _floatAddr' "$DOCKQML" 2>/dev/null)"
+    dock_float="$(awk '/^    function _floatAddr/{f=1} f {print} f && /^    \}$/{exit}' "$DOCKQML" 2>/dev/null)"
+    dock_snap="$(printf '%s' "$dock_float" | grep -oE 'x = [0-9]+, y = [0-9]+' | head -1)"
     if [ ! -f "$DOCKQML" ]; then
         fail "dock source not found at $DOCKQML (float parity unchecked)"
-    elif ! printf '%s' "$dock_float" | grep -qF "hl.dsp.window.float({ window = 'address:"; then
+    elif [ -z "$float_line" ]; then
+        fail "no float button (⧉) in the bar section"
+    elif ! printf '%s' "$dock_float" | grep -qF "hl.dsp.window.float({ window = '" \
+         || ! printf '%s' "$dock_float" | grep -qF '"address:" + dock._addr(a)'; then
         fail "the dock's _floatAddr no longer dispatches hl.dsp.window.float on an address: selector - re-read it and match the bar button"
     elif ! printf '%s' "$dock_float" | grep -qF "action = 'toggle' }"; then
         fail "the dock's Toggle Floating is no longer a toggle - the bar disc would not undo it"
-    elif [ -z "$float_line" ]; then
-        fail "no float button (⧉) in the bar section"
+    elif [ -n "$bar_snap" ] && [ "$dock_snap" != "$bar_snap" ]; then
+        # Only while the disc still snaps: with the snap gone from the bar too, the block below
+        # reports the real fault instead of blaming the dock for a difference of nothing.
+        fail "the dock's Toggle Floating snaps to '${dock_snap:-nothing}', the bar disc to '${bar_snap:-nothing}' - one size, two files, keep them equal"
     else
-        float_block="$(awk -v s="$float_line" 'NR>=s {print} NR>=s && /^    \}\)/{exit}' "$HYPRVIZ")"
         printf '%s' "$float_block" | grep -qF \
             "hl.dsp.window.float({ window = '{selector}', action = 'toggle' })" \
             && ok "float button dispatches the dock's own toggle, on the bar's own window" \
             || fail "float action is not the dock's hl.dsp.window.float {selector} toggle"
         # The disc also snaps the window it just floated. The guard is load-bearing: a resize sent
         # at a tiled window moves the tile split (645px -> 490px, measured). Numbers are reported.
-        local FL2 GUARD RL CL SNAP
+        local FL2 GUARD RL CL
         FL2="$(printf '%s\n' "$float_block" | grep -n -m1 -- 'window.float' | cut -d: -f1)"
         GUARD="$(printf '%s\n' "$float_block" | grep -n -m1 -- '= true && {' | cut -d: -f1)"
         RL="$(printf '%s\n' "$float_block" | grep -n -m1 -- 'window.resize' | cut -d: -f1)"
         CL="$(printf '%s\n' "$float_block" | grep -n -m1 -- "center({ window = '{selector}' })" | cut -d: -f1)"
-        SNAP="$(printf '%s' "$float_block" | grep -oE 'x = [0-9]+, y = [0-9]+' | head -1)"
-        if [ -z "$GUARD" ] || [ -z "$RL" ] || [ -z "$CL" ] || [ -z "$SNAP" ]; then
+        if [ -z "$GUARD" ] || [ -z "$RL" ] || [ -z "$CL" ] || [ -z "$bar_snap" ]; then
             fail "the float disc's snap is missing or unguarded - an un-floating click would resize the tiled window (BAR.md)"
         elif [ "$FL2" -lt "$GUARD" ] && [ "$GUARD" -lt "$RL" ] && [ "$RL" -lt "$CL" ]; then
-            ok "float disc snaps and centres the floated window ($SNAP), guarded and ordered"
+            ok "float disc snaps and centres the floated window ($bar_snap), guarded and ordered"
         else
             fail "float disc's snap is out of order, want float < guard < resize < center (got $FL2/$GUARD/$RL/$CL)"
         fi

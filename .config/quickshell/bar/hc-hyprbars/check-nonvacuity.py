@@ -250,15 +250,22 @@ def binary_ignores_align(p):
 
 def dock_float_renamed(p):
     """The dock's dispatch keyword moves; the bar's copy is now aimed at nothing."""
-    swap(p, "hl.dsp.window.float({ window = 'address:",
-         "hl.dsp.window.floating({ window = 'address:")
+    swap(p, "hl.dsp.window.float({ window = '",
+         "hl.dsp.window.floating({ window = '")
 
 
 def dock_float_one_way(p):
     """The dock's item becomes pin-on. _fullscreenAddr keeps the identical
     "action = 'toggle' })" tail, so this is the case that proves the parity check is
     scoped to _floatAddr and not to the file."""
-    swap(p, "+ \"', action = 'toggle' })\")", "+ \"', action = 'on' })\")")
+    swap(p, "+ \"', action = 'toggle' })\\\"; test", "+ \"', action = 'on' })\\\"; test")
+
+
+def dock_float_snap_drift(p):
+    """The snap size is in two files now. Editing only the dock - retuning it, or reverting the
+    item to a plain toggle - leaves both sides valid on their own and the two entry points
+    disagreeing about where a floated window lands."""
+    swap(p, "x = 800, y = 500", "x = 760, y = 500")
 
 
 def float_other_size(p):
@@ -759,6 +766,8 @@ CASES = [
      "snap is missing or unguarded", "config"),
     ("I27l float snaps centres before resizing", float_snap_wrong_order,
      "snap is out of order", "config"),
+    ("I27m dock and disc snap to different sizes", dock_float_snap_drift,
+     "one size, two files", "dock"),
     ("I28 binary does not parse align", binary_ignores_align,
      "per-button align is incomplete", "src"),
     ("I27-alt float disc sized differently is still valid", float_other_size,
