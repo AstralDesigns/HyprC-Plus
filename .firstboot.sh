@@ -77,7 +77,8 @@ for _ in $(seq 1 10); do
   [ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus" ] && break
   sleep 0.5
 done
-gsettings set org.gnome.desktop.interface icon-theme 'Tela-circle-black' 2>/dev/null || true
+export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus}"
+gsettings set org.gnome.desktop.interface icon-theme 'Tela-circle-black' || echo "firstboot: gsettings icon-theme failed (bus=${DBUS_SESSION_BUS_ADDRESS})"
 gsettings set org.gnome.desktop.wm.preferences button-layout ":" 2>/dev/null || true
 
 # 5. Repair path only: rebuild the agent workspace if the baked dist is missing.
