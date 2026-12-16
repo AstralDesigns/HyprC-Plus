@@ -256,6 +256,9 @@ PanelWindow {
                 	//Text { text: "Brightness"; color: Theme.cPrimary; font.pixelSize: 11; Layout.preferredWidth: 72 }
                 	SliderBg {
                     		Layout.fillWidth: true; Layout.fillHeight: true; width: 218; height: 20
+                    		// 1% floor and 1% steps: 0 is dpms off, and a black screen you cannot drag back
+                    		// from is not a brightness setting. Volume keeps the component defaults.
+                    		from: 0.01; to: 1; step: 0.01
                     		value: StartMenuState.backlightValue
                     		onMoved: function(v) { StartMenuState.backlightValue = v; StartMenuState.setBacklight(v) }
                     		gradA: Theme.cInversePrimary; gradB: Theme.cOnSecondary; track: Theme.cScrim
@@ -1423,11 +1426,21 @@ PanelWindow {
     component SliderBg: Item {
         id: sl
         property real value: 0.0
+        // Range and granularity, in the same 0..1 units as `value`. Defaults are the whole
+        // track in 2% wheel steps; an instance may raise the floor (backlight) or coarsen it.
+        property real from: 0.0
+        property real to:   1.0
+        property real step: 0.0
         property color gradA: Theme.cInversePrimary
         property color gradB: Theme.cOnSecondary
         property color track: Theme.scrim
         property color accent: Theme.cOnSecondary
         signal moved(real v)
+
+        function bound(v) {
+            const x = Math.max(sl.from, Math.min(sl.to, v))
+            return sl.step > 0 ? sl.from + Math.round((x - sl.from) / sl.step) * sl.step : x
+        }
 
         readonly property int trackH: 14
         readonly property int pad:    3
@@ -1461,9 +1474,9 @@ PanelWindow {
         }
         MouseArea {
             anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; preventStealing: true
-            onPressed:         function(m) { const v = Math.max(0, Math.min(1, m.x/width)); sl.value = v; sl.moved(v) }
-            onPositionChanged: function(m) { if (pressed) { const v = Math.max(0, Math.min(1, m.x/width)); sl.value = v; sl.moved(v) } }
-            onWheel:           function(e) { const step = 0.02 * (e.angleDelta.y > 0 ? 1 : -1); const v = Math.max(0, Math.min(1, sl.value + step)); sl.value = v; sl.moved(v) }
+            onPressed:         function(m) { const v = sl.bound(m.x/width); sl.value = v; sl.moved(v) }
+            onPositionChanged: function(m) { if (pressed) { const v = sl.bound(m.x/width); sl.value = v; sl.moved(v) } }
+            onWheel:           function(e) { const s = sl.step > 0 ? sl.step : 0.02; const v = sl.bound(sl.value + (e.angleDelta.y > 0 ? s : -s)); sl.value = v; sl.moved(v) }
         }
     }
 }

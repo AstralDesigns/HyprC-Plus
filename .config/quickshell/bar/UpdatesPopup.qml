@@ -858,8 +858,12 @@ PanelWindow {
             "bash \"" + Quickshell.env("HOME") + "/.config/hypr/scripts/notify.sh\"; " +
             "rm -f \"" + Quickshell.env("HOME") + "/.config/hyprcandy/.hc-update-sentinel\" \"" +
                          Quickshell.env("HOME") + "/.config/hyprcandy/.hc-agent-build-pending\" \"" +
-                         Quickshell.env("HOME") + "/.config/hyprcandy/hc-update-state\" \"" +
-                         Quickshell.env("HOME") + "/.hyprcandy/candyinstall\""
+                         Quickshell.env("HOME") + "/.config/hyprcandy/hc-update-state\"; " +
+            // The update clone is a directory (git clone, fetched by the pre-update
+            // rm -rf in _hcUpdateProc), so -f alone leaves it standing. Guarded on
+            // $HOME in the shell, not interpolated here, so an empty HOME can never
+            // aim -rf at /.hyprcandy. ~/.candyinstall is the dev checkout and stays.
+            "[ -n \"$HOME\" ] && rm -rf \"$HOME/.hyprcandy/candyinstall\" || true"
         ]
         running: false
         onExited: {
