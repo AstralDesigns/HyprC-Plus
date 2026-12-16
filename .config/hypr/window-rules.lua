@@ -13,15 +13,8 @@ hl.window_rule({
     },
     float = true,
     center = true,
-    -- hc_scratchpad_border is written by the Control Center's Desktop-tab border picker
-    -- (bar/scripts/hyprland-lua-state.sh -> hyprviz-state.lua, loaded before this file).
-    -- It tracks the *active* border colour only: a Lua window rule has a single
-    -- `border_color` key and Hyprland feeds it to both border colours
-    -- (desktop/rule/windowRule/WindowRuleApplicator.hpp), so there is no way to give the
-    -- scratchpad a distinct inactive one from here. Falls back to the shipped colour
-    -- until the state file has been written once.
     border_color = hc_scratchpad_border or primary_container,
-    size = "800 460",
+    size = "700 500",
 })
 hl.window_rule({
     name = "windowrule-3",

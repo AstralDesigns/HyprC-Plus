@@ -574,6 +574,43 @@ check_config() {
         || fail "the bar config write is unguarded (unknown config key on every boot without the plugin)"
     fi
 
+    # I29 — the shipped baseline is a *pair*: the bar colour must come from the same variable
+    # as the border colour it tracks. I24 only covers the Control Center path, which writes
+    # both sides from one expression, so a one-sided edit of the static baseline is invisible
+    # to it and desyncs exactly the case the state file cannot save: a fresh install, where no
+    # hyprviz-state.lua exists yet. (Seen on this tree: the border moved to color4 /
+    # inverse_primary while the bar stayed on color5 / background.)
+    local B_ACTIVE B_INACTIVE BAR_ACTIVE BAR_INACTIVE
+    B_ACTIVE="$(grep -m1 -- 'active_border *=' "$HYPRVIZ" | sed -E 's/.*=[[:space:]]*([a-zA-Z_0-9]+).*/\1/')"
+    B_INACTIVE="$(grep -m1 -- 'inactive_border *=' "$HYPRVIZ" | sed -E 's/.*=[[:space:]]*([a-zA-Z_0-9]+).*/\1/')"
+    BAR_ACTIVE="$(grep -m1 -- 'bar_color *= *coloror(' "$HYPRVIZ" | sed -E 's/.*coloror\(([a-zA-Z_0-9]+).*/\1/')"
+    BAR_INACTIVE="$(grep -m1 -- 'bar_color_inactive *= *coloror(' "$HYPRVIZ" | sed -E 's/.*coloror\(([a-zA-Z_0-9]+).*/\1/')"
+    if [ -z "$B_ACTIVE" ] || [ -z "$B_INACTIVE" ] || [ -z "$BAR_ACTIVE" ] || [ -z "$BAR_INACTIVE" ]; then
+        fail "cannot read the shipped border/bar colour baseline out of $HYPRVIZ"
+    elif [ "$B_ACTIVE" = "$BAR_ACTIVE" ] && [ "$B_INACTIVE" = "$BAR_INACTIVE" ]; then
+        ok "the shipped bar baseline tracks the shipped border baseline ($B_ACTIVE / $B_INACTIVE)"
+    else
+        fail "bar baseline ($BAR_ACTIVE / $BAR_INACTIVE) is not the border baseline ($B_ACTIVE / $B_INACTIVE)"
+    fi
+
+    # I30 — the first-paint pre-fill. The plugin's keys cannot exist before it registers, so
+    # without a write between `plugin load` and `hyprctl reload` every bar paints from the
+    # compiled default for one whole reload. Two things are checked: the write must go through
+    # `hyprctl eval` + hl.config, because this build rejects `hyprctl keyword` with "unknown
+    # request" and exit status 0 (measured on 0.57.2, and it rejects general:gaps_in too, so a
+    # keyword-based pre-fill is invisible); and it must name the same variables as the border,
+    # which is the same parity rule as I29 applied to the second copy of the pair.
+    local PRE_ACTIVE PRE_INACTIVE
+    PRE_ACTIVE="$(grep -m1 -- "hyprctl eval 'hl.config({plugin={hc_hyprbars" "$HYPRVIZ" | sed -E 's/.*bar_color=([a-zA-Z_0-9]+).*/\1/')"
+    PRE_INACTIVE="$(grep -m1 -- "hyprctl eval 'hl.config({plugin={hc_hyprbars" "$HYPRVIZ" | sed -E 's/.*bar_color_inactive=([a-zA-Z_0-9]+).*/\1/')"
+    if grep -q -- 'hyprctl keyword plugin:hc_hyprbars' "$HYPRVIZ"; then
+        fail "the loader pre-fills with 'hyprctl keyword', which this build rejects (silent no-op)"
+    elif [ "$PRE_ACTIVE" = "$B_ACTIVE" ] && [ "$PRE_INACTIVE" = "$B_INACTIVE" ]; then
+        ok "the loader pre-fills both bar colours through hyprctl eval ($PRE_ACTIVE / $PRE_INACTIVE)"
+    else
+        fail "the first-paint pre-fill is missing or names other variables ($PRE_ACTIVE / $PRE_INACTIVE vs $B_ACTIVE / $B_INACTIVE)"
+    fi
+
     # ── I26: the prebuilt store actually reaches a session ──────────────────────
     # Every gate above is about what one bar looks like. This one is about whether the
     # bar exists at all after `pacman -Syu`, and it is the only group that can be
@@ -721,11 +758,26 @@ check_config() {
     elif [ -z "$float_line" ]; then
         fail "no float button (⧉) in the bar section"
     else
-        float_block="$(sed -n "${float_line},$((float_line + 8))p" "$HYPRVIZ")"
+        float_block="$(awk -v s="$float_line" 'NR>=s {print} NR>=s && /^    \}\)/{exit}' "$HYPRVIZ")"
         printf '%s' "$float_block" | grep -qF \
             "hl.dsp.window.float({ window = '{selector}', action = 'toggle' })" \
             && ok "float button dispatches the dock's own toggle, on the bar's own window" \
             || fail "float action is not the dock's hl.dsp.window.float {selector} toggle"
+        # The disc also snaps the window it just floated. The guard is load-bearing: a resize sent
+        # at a tiled window moves the tile split (645px -> 490px, measured). Numbers are reported.
+        local FL2 GUARD RL CL SNAP
+        FL2="$(printf '%s\n' "$float_block" | grep -n -m1 -- 'window.float' | cut -d: -f1)"
+        GUARD="$(printf '%s\n' "$float_block" | grep -n -m1 -- '= true && {' | cut -d: -f1)"
+        RL="$(printf '%s\n' "$float_block" | grep -n -m1 -- 'window.resize' | cut -d: -f1)"
+        CL="$(printf '%s\n' "$float_block" | grep -n -m1 -- "center({ window = '{selector}' })" | cut -d: -f1)"
+        SNAP="$(printf '%s' "$float_block" | grep -oE 'x = [0-9]+, y = [0-9]+' | head -1)"
+        if [ -z "$GUARD" ] || [ -z "$RL" ] || [ -z "$CL" ] || [ -z "$SNAP" ]; then
+            fail "the float disc's snap is missing or unguarded - an un-floating click would resize the tiled window (BAR.md)"
+        elif [ "$FL2" -lt "$GUARD" ] && [ "$GUARD" -lt "$RL" ] && [ "$RL" -lt "$CL" ]; then
+            ok "float disc snaps and centres the floated window ($SNAP), guarded and ordered"
+        else
+            fail "float disc's snap is out of order, want float < guard < resize < center (got $FL2/$GUARD/$RL/$CL)"
+        fi
         # Left of the traffic lights is the align below, not the add order; the order still
         # decides who gets truncated first on a narrow window, so it stays pinned here.
         # zoom_line is read here rather than borrowed from I20, which is opt-in now.

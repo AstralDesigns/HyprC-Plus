@@ -267,6 +267,37 @@ def float_other_size(p):
     swap(p, 'icon = "\u29c9",\n        size = 12', 'icon = "\u29c9",\n        size = 14')
 
 
+# The snap the float disc adds on top of the dock's toggle, verbatim. swap() raises if the
+# anchor is gone, so a stale copy here fails loudly instead of quietly gating nothing.
+FLOAT_SNAP_ACTION = '''        action = [[hyprctl dispatch "hl.dsp.window.float({ window = '{selector}', action = 'toggle' })"; ]] ..
+                 [[test "$(hyprctl clients -j | jq -r 'map(select(.address=="{address}"))[0].floating')" = true && { ]] ..
+                 [[hyprctl dispatch "hl.dsp.window.resize({ window = '{selector}', x = 800, y = 500 })"; ]] ..
+                 [[hyprctl dispatch "hl.dsp.window.center({ window = '{selector}' })"; }]],'''
+FLOAT_BARE_ACTION = '''        action = [[hyprctl dispatch "hl.dsp.window.float({ window = '{selector}', action = 'toggle' })"]],'''
+FLOAT_SNAP_TAIL = '''[[hyprctl dispatch "hl.dsp.window.resize({ window = '{selector}', x = 800, y = 500 })"; ]] ..
+                 [[hyprctl dispatch "hl.dsp.window.center({ window = '{selector}' })"; }]],'''
+FLOAT_SNAP_TAIL_SWAPPED = '''[[hyprctl dispatch "hl.dsp.window.center({ window = '{selector}' })"; ]] ..
+                 [[hyprctl dispatch "hl.dsp.window.resize({ window = '{selector}', x = 800, y = 500 })"; }]],'''
+
+
+def float_snap_absent(p):
+    """Someone simplifies the disc back to the dock's bare toggle. Valid Lua, works, and the
+    floated window keeps whatever size the tile gave it - the thing the snap exists to fix."""
+    swap(p, FLOAT_SNAP_ACTION, FLOAT_BARE_ACTION)
+
+
+def float_snap_unguarded(p):
+    """Dropping the state read looks harmless - center already refuses to act on a tiled
+    window - but resize does not: an un-floating click moves the tile split."""
+    swap(p, '= true && { ', '; { ')
+
+
+def float_snap_wrong_order(p):
+    """Centre before resize: the position is computed from the size the window no longer has.
+    The connectors move with the lines, so this stays valid Lua and valid shell."""
+    swap(p, FLOAT_SNAP_TAIL, FLOAT_SNAP_TAIL_SWAPPED)
+
+
 # ── layer-rule mutations (I21) ───────────────────────────────────────────────
 DESKTOP_RULE = '''hl.layer_rule({
     name = "layer-rule-21",
@@ -460,11 +491,41 @@ def unguarded_bar_write(p):
     open(p, "w", encoding="utf-8").write(s.replace(needle, "", 1))
 
 
+def bar_baseline_stale(p):
+    """The defect this tree actually carried: the border moved to color4 / inverse_primary
+    while the bar block stayed on color5 / background. I24 cannot see it (that gate reads the
+    state renderer, which always writes both sides from one expression), and it only bites
+    where there is no generated state yet: a fresh install."""
+    s = open(p, encoding="utf-8").read()
+    for old, new in (("bar_color = coloror(color4,", "bar_color = coloror(color5,"),
+                     ("bar_color_inactive = coloror(inverse_primary,", "bar_color_inactive = coloror(background,")):
+        assert old in s, "shipped bar baseline line shape changed"
+        s = s.replace(old, new)
+    open(p, "w", encoding="utf-8").write(s)
+
+
+def prefill_absent(p):
+    drop_line(p, "hyprctl eval")
+
+
+def prefill_uses_keyword(p):
+    """The route that reads correctly and does nothing: this build answers every
+    `hyprctl keyword` with "unknown request" and exit status 0, so a keyword-based
+    pre-fill leaves the bars on the compiled default while looking like it worked."""
+    s = open(p, encoding="utf-8").read()
+    line = next(l for l in s.split("\n") if "hyprctl eval" in l)
+    kw = ('                "hyprctl keyword plugin:hc_hyprbars:bar_color '
+          '$(hyprctl getoption general:col.active_border -j); " ..')
+    open(p, "w", encoding="utf-8").write(s.replace(line, kw))
+
+
 # ── automation wiring mutations (I26) ────────────────────────────────────────
 # Each one is a way the distribution story breaks quietly: correct on the machine
 # that built it, absent on the one that only received it.
-LOAD_CALL = '''hl.exec_cmd("bash '" .. HC_HYPRBARS_SYNC .. "' --stage -q; " ..
-                "hyprctl plugin load '" .. HC_HYPRBARS_SO .. "' && hyprctl reload")'''
+LOAD_CALL = r'''hl.exec_cmd("bash '" .. HC_HYPRBARS_SYNC .. "' --stage -q; " ..
+                "hyprctl plugin load '" .. HC_HYPRBARS_SO .. "' && " ..
+                "hyprctl eval 'hl.config({plugin={hc_hyprbars={bar_color=color4 or \"rgba(883333ff)\", bar_color_inactive=inverse_primary or \"rgba(000000ff)\"}}})'; " ..
+                "hyprctl reload")'''
 
 
 def service_stages_instead_of_building(d):
@@ -692,10 +753,22 @@ CASES = [
      "no longer a toggle", "dock"),
     ("I27i float block has no align", float_not_aligned_left,
      "missing the declared pair", "config"),
+    ("I27j float snap removed", float_snap_absent,
+     "snap is missing or unguarded", "config"),
+    ("I27k float snap no longer guarded on floating", float_snap_unguarded,
+     "snap is missing or unguarded", "config"),
+    ("I27l float snaps centres before resizing", float_snap_wrong_order,
+     "snap is out of order", "config"),
     ("I28 binary does not parse align", binary_ignores_align,
      "per-button align is incomplete", "src"),
     ("I27-alt float disc sized differently is still valid", float_other_size,
      None, "config"),
+    ("I29a bar baseline left behind the border baseline", bar_baseline_stale,
+     "is not the border baseline", "config"),
+    ("I30a first-paint pre-fill removed", prefill_absent,
+     "pre-fill is missing", "config"),
+    ("I30b pre-fill uses the rejected keyword verb", prefill_uses_keyword,
+     "this build rejects", "config"),
     ("profile default gate set is self-consistent", unchanged,
      None, "config", {"HC_GATE_ALL": "0"}),
 ]
