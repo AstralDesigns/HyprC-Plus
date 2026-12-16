@@ -3470,7 +3470,7 @@ PanelWindow {
                             // Border Radius (Rounding) slider
                             CCSlider {
                                 label: "Border R"
-                                from: 0; to: 90; stepSize: 1; decimals: 0
+                                from: 0; to: 20; stepSize: 1; decimals: 0
                                 value: ccWin.hyprBorderRVal
                                 onMoved: function(v) {
                                     ccWin._hyprBorderRSlider = v

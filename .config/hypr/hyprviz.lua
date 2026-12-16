@@ -309,4 +309,111 @@ hl.bind("XF86Calculator", hl.dsp.exec_cmd("~/.config/hyprcandy/settings/calculat
 hl.bind("code:236", hl.dsp.exec_cmd("brightnessctl -d smc::kbd_backlight s +10 && notify-send \"Keyboard Backlight\" \"$(brightnessctl -d smc::kbd_backlight | grep -o '[0-9]*%' | head -1)\" -t 1000"), { description = "Keyboard brghtness up" })
 hl.bind("code:237", hl.dsp.exec_cmd("brightnessctl -d smc::kbd_backlight s 10- && notify-send \"Keyboard Backlight\" \"$(brightnessctl -d smc::kbd_backlight | grep -o '[0-9]*%' | head -1)\" -t 1000"), { description = "Keyboard brghtness down" })
 
+-- ═══════════════════════════════════════════════════════════════════════════
+--  Window title bars — hc-hyprbars
+--
+--  Fork of hyprbars: a bar on every window, whose buttons carry that window's own
+--  address. Minimize parks the window on special:hidden, because hyprland has no
+--  minimize and that is what the dock reads back as "minimized".
+--  Everything ships from ~/.config/quickshell/bar/hc-hyprbars/ (no hyprpm, no ISO change).
+--  Why each value below is what it is: bar/hc-hyprbars/BAR.md
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local HC_HYPRBARS_SO = home("/.config/quickshell/bar/hc-hyprbars/hc-hyprbars.so")
+local HC_HYPRBARS_SYNC = home("/.config/quickshell/bar/hc-hyprbars/sync.sh")
+
+-- Copy the prebuilt for this hyprland commit into place, then load and re-run this
+-- config: this pass ran before the .so existed, so HC_BARS below was nil. One shell
+-- call, because hl.exec_cmd is fire-and-forget and staging must finish before the load.
+local function hc_hyprbars_load()
+    hl.exec_cmd("bash '" .. HC_HYPRBARS_SYNC .. "' --stage -q; " ..
+                "hyprctl plugin load '" .. HC_HYPRBARS_SO .. "' && hyprctl reload")
+end
+
+-- The same variables general:col.active/inactive_border use, so the Control Center
+-- border sliders move the bar with the window border. coloror() guards a missing
+-- colors file: a nil omitted from hl.config is harmless, a nil reaching add_button
+-- aborts the whole config.
+local function coloror(value, fallback)
+    if type(value) == "string" and value ~= "" then return value end
+    return fallback
+end
+
+local HC_BARS = hl.plugin and hl.plugin.hc_hyprbars
+
+if HC_BARS then
+    hl.config({
+        plugin = {
+            hc_hyprbars = {
+                enabled = true,
+                bar_height = 22,
+                bar_padding = 6,
+                bar_button_padding = 5,
+                bar_buttons_alignment = "right",
+                bar_part_of_window = true,
+                bar_precedence_over_border = false,
+                bar_title_enabled = false,
+                bar_blur = false,
+                -- solid header: the window itself is translucent, and without this the
+                -- desktop shows through the bar. Only the bar's share is dropped.
+                bar_opaque = true,
+                buttons_on_hover = false,
+                icon_on_hover = false,
+                -- matches the window border, active and inactive
+                bar_color = coloror(color5, "rgba(883333ff)"),
+                bar_color_inactive = coloror(background, "rgba(000000ff)"),
+                -- inactive_button_color deliberately absent: while it is set, the plugin
+                -- repaints every button with it on unfocus and the lights turn grey
+            },
+        },
+    })
+
+    -- Added first == drawn rightmost, so: [float] .... [green][yellow][red]. That order
+    -- also decides what a narrow window drops first (float) and what survives (close).
+    -- Fixed traffic-light colours, not theme-derived; the header carries the theme.
+    -- The float disc mirrors the dock's Toggle Floating and is pinned left by its own align.
+    HC_BARS.add_button({
+        icon = "×",
+        size = 12,
+        bg_color = "rgba(ff5f56ff)",
+        fg_color = "rgba(000000ff)",
+        action = [[hyprctl dispatch "hl.dsp.window.close({ window = '{selector}' })"]],
+    })
+
+    HC_BARS.add_button({
+        icon = "–",
+        size = 12,
+        bg_color = "rgba(ffbd2eff)",
+        fg_color = "rgba(000000ff)",
+        action = [[hyprctl dispatch "hl.dsp.window.move({ window = '{selector}', workspace = 'special:hidden', silent = true, follow = false })"]],
+    })
+
+    HC_BARS.add_button({
+        icon = "⛶",
+        size = 12,
+        bg_color = "rgba(28c840ff)",
+        fg_color = "rgba(000000ff)",
+        action = [[hyprctl dispatch "hl.dsp.window.fullscreen({ window = '{selector}', mode = 'maximized', action = 'toggle' })"]],
+    })
+
+    HC_BARS.add_button({
+        icon = "⧉",
+        size = 12,
+        align = "left",
+        bg_color = "rgba(e8e8e8ff)",
+        fg_color = "rgba(4a4a4aff)",
+        action = [[hyprctl dispatch "hl.dsp.window.float({ window = '{selector}', action = 'toggle' })"]],
+    })
+end
+
+-- hyprland.start fires before any reload, so the loader runs even when this pass
+-- found the plugin absent -- the normal case on a fresh boot.
+hl.on("hyprland.start", hc_hyprbars_load)
+
+-- Same hook: this file is the one place every install path reaches, so the rebuild
+-- timer enables itself here instead of depending on firstboot or Candy_Update.sh.
+hl.on("hyprland.start", function()
+    hl.exec_cmd("systemctl --user enable --now hc-hyprbars-sync.timer >/dev/null 2>&1 || true")
+end)
+
 return true

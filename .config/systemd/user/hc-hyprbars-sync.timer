@@ -1,0 +1,33 @@
+# ═══════════════════════════════════════════════════════════════════════════
+#  hc-hyprbars-sync.timer — the beat the plugin check runs on.
+#
+#  Two moments matter: login (handled without any unit — hyprviz.lua stages the
+#  prebuilt inline, in the same shell as `hyprctl plugin load`) and a Hyprland
+#  upgrade that lands mid-session, which is what this timer is for.
+#
+#  OnBootSec is measured from the user manager's start, i.e. from login, so every
+#  session gets one cheap pass a few minutes in, once Hyprland has imported its
+#  instance signature. A pass that finds a matching image exits immediately, so the
+#  long interval is not costing anything on the machines that need nothing.
+#
+#  No Persistent=true: the check is only meaningful inside a live Hyprland session,
+#  and the OnBootSec tick already covers the "machine was off for a week" case the
+#  moment it comes back.
+# ═══════════════════════════════════════════════════════════════════════════
+
+[Unit]
+Description=Check the hc-hyprbars prebuilt store against the running Hyprland
+Documentation=file:%h/.config/quickshell/bar/hc-hyprbars/build.sh
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=12h
+AccuracySec=1min
+RandomizedDelaySec=15min
+
+[Install]
+# Reached by the session, not by login alone: see the service header. Plain `enable`
+# is enough on a fresh install (.firstboot.sh runs before the target exists and the
+# session pulls the timer in); Candy_Update.sh uses --now because it runs inside a
+# session that has already reached the target.
+WantedBy=hyprland-session.target

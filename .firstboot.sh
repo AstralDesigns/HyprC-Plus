@@ -61,6 +61,12 @@ done
 systemctl --user daemon-reload
 systemctl --user enable --now theme-watcher.service cursor-theme-watcher.service 2>/dev/null || true
 systemctl --user enable background-watcher.service 2>/dev/null || true
+# hc-hyprbars rebuild automation: same hyprland-session.target reasoning as the
+# background watcher, so plain `enable` — starting it here would run sync.sh before
+# the Hyprland IPC exists and it would have no commit to key a prebuilt on. hyprviz.lua's
+# hyprland.start hook also enables it, so a dotfiles update on an older install heals
+# without a re-flash.
+systemctl --user enable hc-hyprbars-sync.timer 2>/dev/null || true
 
 # 4b. Seed the GTK icon theme into dconf ONCE (this script runs once per user,
 #     live and installed). GTK3's gsettings backend overrides gtk-3.0/settings.ini
@@ -72,6 +78,7 @@ for _ in $(seq 1 10); do
   sleep 0.5
 done
 gsettings set org.gnome.desktop.interface icon-theme 'Tela-circle-black' 2>/dev/null || true
+gsettings set org.gnome.desktop.wm.preferences button-layout ":" 2>/dev/null || true
 
 # 5. Repair path only: rebuild the agent workspace if the baked dist is missing.
 if [ ! -f "$HC/GJS/hyprcandydock/agent-app/dist/index.html" ]; then

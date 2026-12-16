@@ -1,0 +1,50 @@
+# ═══════════════════════════════════════════════════════════════════════════
+#  hc-hyprbars-sync.service — keep the title-bar plugin matched to Hyprland.
+#
+#  hc-hyprbars.so is not a portable artifact. It links against Hyprland's internal
+#  C++ ABI, and its PLUGIN_INIT refuses to load when the API hash differs from the
+#  one it was compiled against, so a Hyprland package upgrade invalidates the bar.
+#  A normal desktop has neither g++ nor the hyprland headers to rebuild it, which is
+#  why the fork ships prebuilt/<commit>/hc-hyprbars.so images and
+#  ~/.config/quickshell/bar/hc-hyprbars/sync.sh stages the matching one at every
+#  boot (inline, in the same shell as `hyprctl plugin load`, from hyprviz.lua).
+#
+#  This service is the slow path for the case where no image matches: it compiles,
+#  and HC_HYPRBARS_STASH publishes the result into the prebuilt store so the next
+#  boot is only a copy. --build is a no-op when an image already matches, which is
+#  what makes running it on a timer cheap.
+#
+#  It never touches the running session. Unloading the plugin mid-session has crashed
+#  Hyprland into safe mode twice on 0.57.2 (window decorations outlive the unload), so
+#  a freshly built image is picked up by the next login and by nothing else. The
+#  session cannot hot-swap the .so either; see the fork's build.sh header.
+#
+#  WantedBy=hyprland-session.target because sync.sh keys everything on `hyprctl
+#  version`, which needs HYPRLAND_INSTANCE_SIGNATURE. hyprviz.lua's hyprland.start
+#  hook imports that into the user manager, so anything the session pulls in
+#  afterwards can see it — and a machine with no Hyprland session simply has nothing
+#  to match against, so it does nothing.
+# ═══════════════════════════════════════════════════════════════════════════
+
+[Unit]
+Description=Rebuild hc-hyprbars when no prebuilt matches the running Hyprland
+After=hyprland-session.target
+# A desktop that never received the fork must not fail on every timer tick.
+ConditionPathExists=%h/.config/quickshell/bar/hc-hyprbars/sync.sh
+
+[Service]
+Type=oneshot
+# Through the interpreter rather than exec'ing the script: what reaches a user's
+# desktop through an rsync of the store is the file, and a lost mode bit used to make
+# this unit exit 126 (Permission denied) on every tick — measured on this tree. Asking
+# bash for it makes the unit independent of whoever last copied the file.
+ExecStart=/usr/bin/bash %h/.config/quickshell/bar/hc-hyprbars/sync.sh --build -q
+# Publish what we compile: without this the next tick compiles again.
+Environment=HC_HYPRBARS_STASH=1
+# build.sh's config gates judge the user's own ~/.config/hypr, which they are free to
+# have edited. Those invariants belong to the tree we ship; a personal layer-rules.lua
+# must never be able to veto putting the bar back.
+Environment=HC_HYPRBARS_SKIP_CONFIG=1
+# A compiler must not compete with the session it exists to fix.
+Nice=19
+IOSchedulingClass=idle
