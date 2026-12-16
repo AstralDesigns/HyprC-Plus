@@ -21,6 +21,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("bash ~/.config/hypr/scripts/xdg.sh")
     hl.exec_cmd("gsettings set org.gnome.desktop.interface gtk-theme 'adw-gtk3-dark'")
     hl.exec_cmd("gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark'")
+    hl.exec_cmd("gsettings set org.gnome.desktop.wm.preferences button-layout ':'")
     hl.exec_cmd("systemctl --user start hyprpolkitagent")
     hl.exec_cmd("systemctl --user start theme-watcher")
     hl.exec_cmd("systemctl --user start cursor-theme-watcher")
@@ -79,10 +80,10 @@ hl.config({
         gaps_workspaces = 50,
         border_size = 3,
         col = {
-            active_border = color5,
-            inactive_border = background,
+            active_border = color12,
+            inactive_border = inverse_primary,
         },
-        layout = "scrolling",
+        layout = "dwindle",
         resize_on_border = true,
         allow_tearing = false,
     },
