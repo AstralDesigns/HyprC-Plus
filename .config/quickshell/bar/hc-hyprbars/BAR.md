@@ -92,8 +92,9 @@ The dock's "Toggle Floating" runs the same chain, so both entry points land a fl
 same place. Its `_hlDispatch` is an argv spawn with no shell, so the dock reaches the chain through
 `bash -c` instead. The size therefore lives in two files — retuning means editing both `hyprviz.lua`
 and `DockWindow.qml`, which is why I27 compares the two numbers rather than only checking each side.
-Applying the dock's copy needs quickshell restarted; `hyprctl reload` only moves the bar. The size is
-a config choice, unrelated to the scratchpad's own (`window-rules.lua`).
+Applying the bar's copy needs `hyprctl reload` (discs are built at config load); the dock's is QML,
+which quickshell hot-reloads. The size is a config choice, unrelated to the scratchpad's own
+(`window-rules.lua`).
 
 ## Per-button `align` (fork-only)
 
