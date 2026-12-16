@@ -123,7 +123,7 @@ PanelWindow {
         id: shellResTop
         visible: bar.visible && bar._shellMode && bar._shellTopT > 0
         screen: bar.screen
-        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.layer: WlrLayer.Bottom
         WlrLayershell.namespace: "quickshell:shell-res-top"
         exclusionMode: ExclusionMode.Normal
         exclusiveZone: bar._isTop ? bar._shellActiveResHeight : Config.shellArmThickness
@@ -136,7 +136,7 @@ PanelWindow {
         id: shellResBottom
         visible: bar.visible && bar._shellMode && bar._shellBottomT > 0
         screen: bar.screen
-        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.layer: WlrLayer.Bottom
         WlrLayershell.namespace: "quickshell:shell-res-bottom"
         exclusionMode: ExclusionMode.Normal
         exclusiveZone: bar._isBottom ? bar._shellActiveResHeightBot : Config.shellArmThickness
@@ -149,7 +149,7 @@ PanelWindow {
         id: shellResLeft
         visible: bar.visible && bar._shellMode && bar._shellLeftT > 0
         screen: bar.screen
-        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.layer: WlrLayer.Bottom
         WlrLayershell.namespace: "quickshell:shell-res-left"
         exclusionMode: ExclusionMode.Normal
         exclusiveZone: bar._shellLeftT
@@ -162,7 +162,7 @@ PanelWindow {
         id: shellResRight
         visible: bar.visible && bar._shellMode && bar._shellRightT > 0
         screen: bar.screen
-        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.layer: WlrLayer.Bottom
         WlrLayershell.namespace: "quickshell:shell-res-right"
         exclusionMode: ExclusionMode.Normal
         exclusiveZone: bar._shellRightT
