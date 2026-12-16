@@ -8,7 +8,7 @@ hl.config({
         gaps_out = 20,
         border_size = 3,
         col = {
-            active_border = color4,
+            active_border = color6,
             inactive_border = inverse_primary,
         },
     },
