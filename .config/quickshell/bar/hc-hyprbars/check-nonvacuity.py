@@ -504,7 +504,9 @@ def bar_baseline_stale(p):
     state renderer, which always writes both sides from one expression), and it only bites
     where there is no generated state yet: a fresh install."""
     s = open(p, encoding="utf-8").read()
-    for old, new in (("bar_color = coloror(color4,", "bar_color = coloror(color5,"),
+    cur = re.search(r"bar_color = coloror\(([a-z_0-9]+),", s).group(1)
+    stale = "color5" if cur != "color5" else "color4"
+    for old, new in ((f"bar_color = coloror({cur},", f"bar_color = coloror({stale},"),
                      ("bar_color_inactive = coloror(inverse_primary,", "bar_color_inactive = coloror(background,")):
         assert old in s, "shipped bar baseline line shape changed"
         s = s.replace(old, new)
@@ -529,10 +531,14 @@ def prefill_uses_keyword(p):
 # ── automation wiring mutations (I26) ────────────────────────────────────────
 # Each one is a way the distribution story breaks quietly: correct on the machine
 # that built it, absent on the one that only received it.
-LOAD_CALL = r'''hl.exec_cmd("bash '" .. HC_HYPRBARS_SYNC .. "' --stage -q; " ..
-                "hyprctl plugin load '" .. HC_HYPRBARS_SO .. "' && " ..
-                "hyprctl eval 'hl.config({plugin={hc_hyprbars={bar_color=color4 or \"rgba(883333ff)\", bar_color_inactive=inverse_primary or \"rgba(000000ff)\"}}})'; " ..
-                "hyprctl reload")'''
+def swap_load_call(p, new_text):
+    """The loader chain, located by its stable anchors rather than its colours: which pywal slot
+    the pre-fill names is the shipped default and the maintainer may change it, so a needle
+    carrying that name would stop applying (and silently un-gate I26) the day they do."""
+    s = open(p, encoding="utf-8").read()
+    start = s.index("""hl.exec_cmd("bash '" .. HC_HYPRBARS_SYNC""")
+    end = s.index('hyprctl reload")', start) + len('hyprctl reload")')
+    open(p, "w", encoding="utf-8").write(s[:start] + new_text + s[end:])
 
 
 def service_stages_instead_of_building(d):
@@ -562,13 +568,13 @@ def timer_nothing_wants(d):
 
 
 def boot_loads_before_staging(p):
-    swap(p, LOAD_CALL,
+    swap_load_call(p,
          '''hl.exec_cmd("hyprctl plugin load '" .. HC_HYPRBARS_SO .. "' && hyprctl reload; " ..
                         "bash '" .. HC_HYPRBARS_SYNC .. "' --stage -q")''')
 
 
 def boot_never_stages(p):
-    swap(p, LOAD_CALL,
+    swap_load_call(p,
          '''hl.exec_cmd("hyprctl plugin load '" .. HC_HYPRBARS_SO .. "' && hyprctl reload")''')
 
 

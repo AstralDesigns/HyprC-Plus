@@ -165,7 +165,8 @@ install, updater-patched desktop, dev machine).
 ## Colours and the Control Center
 
 `bar_color` / `bar_color_inactive` are the *same variables* `general:col.active_border` /
-`inactive_border` use — `color4` from the pywal bridge, `inverse_primary` from matugen, both pulled
+`inactive_border` use — a pywal slot for the active side, `inverse_primary` from matugen for the
+inactive one, both pulled
 in by `hyprland.lua` before this file — so the border sliders in Control Center move the bar with the
 window border. `coloror()` guards a missing bridge file: a nil omitted from `hl.config` is harmless,
 but a nil reaching `add_button` is a hard Lua error that aborts the whole config.
@@ -189,7 +190,7 @@ Two parts of it are load-bearing and neither is obvious:
   keyword-based pre-fill reports success and changes nothing. `hyprctl eval` + `hl.config()` is the
   runtime write that works, and the Control Center already uses it for the same reason.
 * **The same variables as the border block.** The pre-fill is a second copy of the pair, so **I30**
-  requires it to name `color4` / `inverse_primary` just as I29 requires the config block to, and to
+  requires it to name the same pair the border block uses just as I29 requires, and to
   not use the dead verb at all. `or "rgba(...)"` mirrors `coloror()` for a boot where a bridge file
   has not been generated yet.
 
