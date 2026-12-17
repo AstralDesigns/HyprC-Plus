@@ -429,19 +429,44 @@ ShellRoot {
         function toggleRecorder()   { if (LicenseState.activated) (RecorderPopupState.isRecording ? RecorderPopupState.stopRecording() : RecorderPopupState.toggle()) }
 
         // ── qs dock + launcher (GJS hyprcandydock port) ───────────────────
-        // Toggle dock via _manualHidden on the focused monitor so the edge
-        // hotspot stays armed (matching the right-click Hide Dock menu).
+        // Toggle dock on the focused monitor through DockWindow.setShown(), which
+        // reads dock.visible rather than only the flag, so the edge strip stays armed.
+        // The fallback used to be DockState.toggle(): the loader has no instances while
+        // the icon-theme churn destroys the dock, so the keybind pressed in that window
+        // persisted Config.dockVisible=false — a hidden dock with no hotspot and no way
+        // back but the Control Center.
         function toggleDock() {
             if (!DockState.visible) { DockState.open(); return }
             const variants = dockLoader.item
-            if (!variants || !variants.instances) { DockState.toggle(); return }
-            for (let i = 0; i < variants.instances.length; i++) {
-                const d = variants.instances[i]
-                if (Hyprland.monitorFor(d.screen)?.id === Hyprland.focusedMonitor?.id) {
-                    d._manualHidden = !d._manualHidden
-                    d.visible = !d._manualHidden
-                }
+            const inst = variants && variants.instances ? variants.instances : []
+            if (!inst.length) return
+            const focused = Hyprland.focusedMonitor?.id
+            let hit = false
+            for (let i = 0; i < inst.length; i++) {
+                if (Hyprland.monitorFor(inst[i].screen)?.id !== focused) continue
+                inst[i].setShown(!inst[i].visible)
+                hit = true
             }
+            // Nothing matched (focus held by a layer surface, or an output retrain after
+            // DPMS): act on the first dock instead of looking dead.
+            if (!hit) inst[0].setShown(!inst[0].visible)
+        }
+
+        // Read-only: which hide mechanism is holding the dock away, and is the
+        // reveal strip armed? A property rather than a function because this qs
+        // build drops IpcHandler return values: qs ipc prop get bar dockDebug.
+        readonly property string dockDebug: {
+            const variants = dockLoader.item
+            const inst = variants && variants.instances ? variants.instances : []
+            let s = `dockVisible=${DockState.visible} desktopActive=${root._desktopActive}`
+                  + ` focusedMonitor=${Hyprland.focusedMonitor?.id} instances=${inst.length}`
+            for (let i = 0; i < inst.length; i++) {
+                const d = inst[i]
+                s += ` | ${d.screen.name}: visible=${d.visible} manual=${d._manualHidden}`
+                   + ` autohide=${d._ahEnabled}/${d._ahHidden} hotspot=${d.hotspotVisible}`
+                   + ` fullscreen=${d._fullscreen} monitor=${Hyprland.monitorFor(d.screen)?.id}`
+            }
+            return s
         }
         function openDock()            { DockState.open() }
         function closeDock()           { DockState.close() }

@@ -1000,9 +1000,31 @@ PanelWindow {
     onVisibleChanged: if (dock.visible) dock._manualHidden = false
     readonly property bool anyPanelOpen: HCCLauncherState.visible
                                          || dock._menuVisible
-    readonly property bool _fullscreen: {
-        const mon = dock.monitor
-        return !!(mon && mon.activeWindow && mon.activeWindow.fullscreen)
+    // Focused-workspace fullscreen, not monitor.activeWindow: this qs build has no
+    // such property, so the read this replaces was silently false forever.
+    readonly property bool _fullscreen: FusedPopups.fullscreen
+    readonly property bool hotspotVisible: dockHotspot.visible
+
+    // The show/hide entry point for the toggle-dock keybind (shell.qml IpcHandler).
+    // Keyed on what is on screen instead of on _manualHidden: the flag and
+    // dock.visible can desync (the launcher reveal and the icon-theme churn both
+    // write dock.visible directly), and a flag-only toggle then "hid" a dock that
+    // was already hidden. Revealing clears the auto-hide reason and re-arms its
+    // timer, matching the hotspot handler.
+    function setShown(show) {
+        if (show) {
+            dock._ahHidden = false
+            dock._manualHidden = false
+            dock.visible = true
+            // Arm the hide timer: if the pointer never travels onto the dock,
+            // _dockHover never fires, so this restart is what makes an
+            // auto-hidden dock re-hide (GJS parity). A panel on screen (the
+            // launcher) holds the dock open instead.
+            if (dock._ahEnabled && !dock.anyPanelOpen) _ahHideTimer.restart()
+        } else {
+            dock._manualHidden = true
+            dock.visible = false
+        }
     }
 
     Timer {
@@ -1676,8 +1698,6 @@ PanelWindow {
         }
     }
 
-    // ── TEMP PROBE REMOVED ───────────────────────────────────────────────
-
     Process {
         id: launchProc
         property string _cmd: ""
@@ -1689,9 +1709,11 @@ PanelWindow {
     PanelWindow {
         id: dockHotspot
         screen: dock.screen
-        readonly property bool _fs: !!(dock.monitor && dock.monitor.activeWindow
-                                      && dock.monitor.activeWindow.fullscreen)
-        visible: ((dock._ahEnabled && dock._ahHidden) || dock._manualHidden) && !dockHotspot._fs
+        // Armed by the dock being off-screen rather than by the hidden-reason flags.
+        // _manualHidden/_ahHidden can lag or disagree with dock.visible, and a dock
+        // hidden with both flags clear armed no strip at all: no hover, and no way
+        // back except opening the launcher (which shows the dock directly).
+        visible: !dock.visible && !dock._fullscreen
         color: "transparent"
 
         WlrLayershell.namespace: "hyprcandy-dock-hotspot"
@@ -1718,20 +1740,10 @@ PanelWindow {
 
         HoverHandler {
             onHoveredChanged: {
-                if (!hovered) return
-                if (dock._manualHidden) {
-                    // Manual hide is one-shot: reveal and stay put — the
-                    // re-hide timer belongs to auto-hide only.
-                    dock._manualHidden = false
-                    dock.visible = true
-                } else if (dock._ahEnabled) {
-                    dock._ahHidden = false
-                    dock.visible = true
-                    // Arm the hide timer immediately: if the pointer never
-                    // travels onto the dock, _dockHover never fires, so this
-                    // restart is what makes the dock re-hide (GJS parity).
-                    if (!dock.anyPanelOpen) _ahHideTimer.restart()
-                }
+                // Reveal on any hidden state, not only the two known reasons:
+                // the strip is armed by !dock.visible, so a dock that went away
+                // for a reason the flags no longer describe still has to answer.
+                if (hovered && !dock.visible) dock.setShown(true)
             }
         }
     }

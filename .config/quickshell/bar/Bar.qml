@@ -24,23 +24,19 @@ PanelWindow {
     readonly property bool _shellMode:   Config.barMode === "shell" || Config.barMode === "fixed"
     readonly property bool _fixedMode:   Config.barMode === "fixed"
 
-    // Fused mode lifts the whole shell (arms + islands + the shared backdrop)
-    // to Overlay so the backdrop paints above the launcher. But Overlay also
-    // sits above fullscreen windows, so unlike the Top-layer dock (dockLayer=top)
-    // the fused bar would otherwise cover them. There is no single layer that is
-    // both above the launcher and below fullscreen, so the bar mirrors the dock's
-    // fullscreen awareness and steps aside itself: while a fullscreen window owns
-    // the monitor and fusion is on, the shell hides and the app gets the screen.
-    // The hide is driven by _fsHidden below: folded into updateBarVisibility() (the
-    // authoritative imperative path) AND the root `visible` binding, so it holds both
-    // before and after that function first clobbers the binding. _fullscreen stays for
-    // the auto-hide hotspots below; _fusedActive marks the fused state.
-    readonly property bool _fusedActive: _fixedMode && Config.fixedFusedPanels
+    // Fullscreen step-aside: while a fullscreen window owns the focused workspace the
+    // shell hides and the app gets the screen. It began as a fused-only fix — that
+    // family lifts to Overlay, which sits above fullscreen, and there is no layer both
+    // above the launcher and below it — but bar, shell, island and tri want the same
+    // behaviour, so the gate is the fullscreen window alone, not the mode. The hide is
+    // driven by _fsHidden: folded into updateBarVisibility() (the authoritative
+    // imperative path) AND the root `visible` binding, so it holds both before and after
+    // that function first clobbers the binding. _fullscreen is what the auto-hide
+    // hotspots and hide timers consult, so nothing arms or re-hides over a fullscreen app.
     readonly property bool _fullscreen: FusedPopups.fullscreen
-    // Fused + a fullscreen window on the focused workspace == step aside. A dedicated
-    // flag (not a _manualHidden toggle) so it never fights the user's own hide; it
-    // re-runs updateBarVisibility() whenever it flips.
-    readonly property bool _fsHidden: _fusedActive && _fullscreen
+    // A dedicated flag (not a _manualHidden toggle) so it never fights the user's own
+    // hide; it re-runs updateBarVisibility() whenever it flips.
+    readonly property bool _fsHidden: _fullscreen
     on_FsHiddenChanged: updateBarVisibility()
     // Shell mode: the edge that actually houses the modules (top or bottom,
     // matching Config.barPosition) is sized to fit the module strip — i.e.
@@ -738,8 +734,7 @@ PanelWindow {
         interval: bar._triLeftAhDelaySec * 1000
         repeat: false
         onTriggered: {
-            const mon = bar._monitor
-            if (mon && mon.activeWindow && mon.activeWindow.fullscreen) return
+            if (bar._fullscreen) return
             bar._triLeftAhHidden = true
         }
     }
@@ -774,8 +769,7 @@ PanelWindow {
         interval: bar._triCenterAhDelaySec * 1000
         repeat: false
         onTriggered: {
-            const mon = bar._monitor
-            if (mon && mon.activeWindow && mon.activeWindow.fullscreen) return
+            if (bar._fullscreen) return
             bar._triCenterAhHidden = true
         }
     }
@@ -810,8 +804,7 @@ PanelWindow {
         interval: bar._triRightAhDelaySec * 1000
         repeat: false
         onTriggered: {
-            const mon = bar._monitor
-            if (mon && mon.activeWindow && mon.activeWindow.fullscreen) return
+            if (bar._fullscreen) return
             bar._triRightAhHidden = true
         }
     }
@@ -846,8 +839,7 @@ PanelWindow {
         running: false
         onTriggered: {
             if (!bar._shellModAhEnabled) return
-            const mon = bar._monitor
-            if (mon && mon.activeWindow && mon.activeWindow.fullscreen) return
+            if (bar._fullscreen) return
             bar._shellModHidden = true
         }
     }
@@ -861,8 +853,7 @@ PanelWindow {
         running:   false
         onTriggered: {
             // Do not hide if the focused window on this monitor is fullscreen
-            const mon = bar._monitor
-            if (mon && mon.activeWindow && mon.activeWindow.fullscreen) return
+            if (bar._fullscreen) return
             bar._ahHidden = true
             // visible = false is handled by _ahAnimExitTimer after animation completes
         }
@@ -895,10 +886,7 @@ PanelWindow {
     PanelWindow {
         id: _ahHotspot
 
-        readonly property bool _fullscreen: {
-            const mon = bar._monitor
-            return !!(mon && mon.activeWindow && mon.activeWindow.fullscreen)
-        }
+        readonly property bool _fullscreen: bar._fullscreen
 
         visible: !bar._altHidden && ((bar._ahEnabled && bar._ahHidden) || bar._manualHidden) && !_fullscreen
 
@@ -2702,10 +2690,7 @@ PanelWindow {
     // ── Hotspots for individual tri & shell panels ──
     PanelWindow {
         id: triLeftHotspot
-        readonly property bool _fullscreen: {
-            const mon = bar._monitor
-            return !!(mon && mon.activeWindow && mon.activeWindow.fullscreen)
-        }
+        readonly property bool _fullscreen: bar._fullscreen
         visible: !bar._altHidden && !bar._manualHidden && (Config.barMode === "tri" || bar._shellMode) && bar._triLeftAhEnabled && bar._triLeftAhHidden && !_fullscreen
         screen: bar.screen
 
@@ -2742,10 +2727,7 @@ PanelWindow {
 
     PanelWindow {
         id: triCenterHotspot
-        readonly property bool _fullscreen: {
-            const mon = bar._monitor
-            return !!(mon && mon.activeWindow && mon.activeWindow.fullscreen)
-        }
+        readonly property bool _fullscreen: bar._fullscreen
         visible: !bar._altHidden && !bar._manualHidden && (Config.barMode === "tri" || bar._shellMode) && bar._triCenterAhEnabled && bar._triCenterAhHidden && !_fullscreen
         screen: bar.screen
 
@@ -2785,10 +2767,7 @@ PanelWindow {
 
     PanelWindow {
         id: triRightHotspot
-        readonly property bool _fullscreen: {
-            const mon = bar._monitor
-            return !!(mon && mon.activeWindow && mon.activeWindow.fullscreen)
-        }
+        readonly property bool _fullscreen: bar._fullscreen
         visible: !bar._altHidden && !bar._manualHidden && (Config.barMode === "tri" || bar._shellMode) && bar._triRightAhEnabled && bar._triRightAhHidden && !_fullscreen
         screen: bar.screen
 
