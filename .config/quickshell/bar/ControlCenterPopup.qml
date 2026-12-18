@@ -8522,7 +8522,7 @@ PanelWindow {
                                                 Text {
                                                     visible: gitEditorTI.text.length === 0 && !gitEditorTI.activeFocus
                                                     anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
-                                                    text: "nano / vim / code / nvim"
+                                                    text: "micro / nano / vim / code / nvim etc."
                                                     color: Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.4)
                                                     font.family: Config.labelFont; font.pixelSize: 12
                                                 }
@@ -8568,10 +8568,10 @@ PanelWindow {
                                                         text: gitTab.showRaw ? "Collapse" : "Preview"
                                                         onClicked: gitTab.showRaw = !gitTab.showRaw
                                                     }
-                                                    CCPillBtn {
-                                                        text: "Open in Editor"
-                                                        onClicked: gitEditExtProc.running = true
-                                                    }
+                                                    //CCPillBtn {
+                                                        //text: "Open in Editor"
+                                                        //onClicked: gitEditExtProc.running = true
+                                                    //}
                                                 }
 
                                                 Flickable {
@@ -8631,13 +8631,16 @@ PanelWindow {
                                             CCPillBtn {
                                                 text: "Save"
                                                 active: gitTab.dirty && !gitTab.saving
-                                                onClicked: gitTab.save()
+                                                onClicked: {
+						    gitTab.save()
+						    gitReadProc.running = true
+						}
                                             }
 
-                                            CCPillBtn {
-                                                text: "Reload"
-                                                onClicked: gitReadProc.running = true
-                                            }
+                                            //CCPillBtn {
+                                                //text: "Reload"
+                                                //onClicked: gitReadProc.running = true
+                                            //}
 
                                             Text {
                                                 Layout.fillWidth: true
