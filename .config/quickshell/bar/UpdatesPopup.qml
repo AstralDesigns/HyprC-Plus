@@ -366,8 +366,8 @@ PanelWindow {
                 Text {
                     anchors.centerIn: parent
                     text: UpdatesPopupState.dbSyncRunning
-                        ? "󰑓  Syncing package database …"
-                        : "󰒡  Package database missing — Sync now"
+                        ? "󰑓  Syncing package db…"
+                        : "Sync missing package db"
                     color: Theme.cSurfaceTint
                     font.family:    Config.labelFont
                     font.pixelSize: 13
