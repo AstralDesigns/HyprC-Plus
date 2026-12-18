@@ -726,7 +726,7 @@ PanelWindow {
             "( [ -d ~/.HCUpdates/.git ] || git clone --quiet https://github.com/AstralDesigns/HyprC-Plus.git ~/.HCUpdates ) >/dev/null 2>&1 && " +
             "git -C ~/.HCUpdates pull >/dev/null 2>&1 ; " +
             "rm -rf ~/.hyprcandy/candyinstall && " +
-            "git clone --quiet --depth 1 https://github.com/AstralDesigns/candyinstall.git ~/.hyprcandy/candyinstall >/dev/null 2>&1 && " +
+            "git clone --quiet https://github.com/AstralDesigns/candyinstall.git ~/.hyprcandy/candyinstall >/dev/null 2>&1 && " +
             "cd ~/.hyprcandy/candyinstall && " +
             "chmod +x Candy_Update.sh && " +
             "echo ':: Starting sync…' && " +
