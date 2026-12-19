@@ -72,7 +72,7 @@ alias clock="tty-clock -s -c"
 alias sea="asciiquarium"
 
 # Start HyprCandy fastfetch
-fastfetch
+#fastfetch
 
 # Initialize Starship prompt
 if type -q starship
