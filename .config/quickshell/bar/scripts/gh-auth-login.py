@@ -33,6 +33,7 @@ ANSI = re.compile(
 CODE_RE = re.compile(rb"[A-Z0-9]{4}-[A-Z0-9]{4}")
 PROMPT = "Press Enter to open"
 RELABEL = "Paste the code in the browser tab and authorize your device"
+CRED_PROMPT = "How would you like to proceed?"
 
 
 def publish(code: str):
@@ -79,6 +80,7 @@ def main():
     log = open(LOG_FILE, "wb")
     pending = ""
     sent_enter = False
+    sent_cred = False
     seen_code = None
 
     def emit(text):
@@ -110,6 +112,16 @@ def main():
                 idx = pending.index(PROMPT)
                 pending = pending[:idx]
                 emit(RELABEL + "\n")
+                try:
+                    os.write(master, b"\n")
+                except OSError:
+                    pass
+            if not sent_cred and CRED_PROMPT in pending:
+                sent_cred = True
+                # Expiring-token credential-helper survey: arrow keys don't work
+                # through this pty, so confirm the highlighted recommended entry
+                # ("Set up gh as your Git credential helper"). Normally skipped
+                # entirely because gh-auth-login.sh runs `gh auth setup-git` first.
                 try:
                     os.write(master, b"\n")
                 except OSError:

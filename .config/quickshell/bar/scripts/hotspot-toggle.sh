@@ -64,18 +64,33 @@ hotspot_count() {
 }
 
 do_on() {
-    local upl wifidev ssid phych hsfreq hwmodeset pw psk ssid_raw phyinfo phyname hsctry hsdrv
-    # Wi-Fi client iface = the radio we broadcast the AP on. Its band/channel is
-    # mirrored so the hotspot follows whichever network the user is connected to
-    # (never a hardcoded 2.4G). A connected Wi-Fi is required to have a channel.
-    wifidev=$(nmcli -t -f DEVICE,TYPE,STATE dev | awk -F: '$2=="wifi" && $3=="connected"{print $1; exit}')
-    [ -z "$wifidev" ] && { echo "connect to a Wi-Fi network first — the hotspot mirrors its band/channel" >&2; exit 1; }
+    local upl wifidev wificonn ssid phych hsfreq hwmodeset pw psk ssid_raw phyinfo phyname hsctry hsdrv rc
+    local phyfeat chans pick hsdfs hs11n hs11ac hs11ax hs11h hs11w hskeymgmt hspsk hshtcap
+    # The AP always broadcasts on the Wi-Fi radio, so the radio must be on even
+    # when the uplink is Ethernet (Ethernet-only tethering). Idempotent.
+    nmcli radio wifi on >/dev/null 2>&1 || true
+    # Prefer a CONNECTED Wi-Fi client iface: its band/channel is mirrored so the
+    # hotspot follows whichever network the user is on (never a hardcoded 2.4G).
+    wificonn=$(nmcli -t -f DEVICE,TYPE,STATE dev | awk -F: '$2=="wifi" && $3=="connected"{print $1; exit}')
+    wifidev="$wificonn"
+    # No connected Wi-Fi (Ethernet uplink): still broadcast on the radio, just
+    # disconnected. Give a freshly-enabled radio a moment to expose its iface.
+    rc=0
+    while [ -z "$wifidev" ] && [ "$rc" -lt 10 ]; do
+        wifidev=$(nmcli -t -f DEVICE,TYPE,STATE dev | awk -F: -v ap="$AP" '$2=="wifi" && $1!=ap{print $1; exit}')
+        [ -n "$wifidev" ] && break
+        sleep 0.2; rc=$((rc+1))
+    done
+    [ -z "$wifidev" ] && { echo "no Wi-Fi radio present — the hotspot needs a Wi-Fi adapter to broadcast" >&2; exit 1; }
 
     # Uplink to NAT through: prefer a connected wired iface (it wins routing by
     # metric, so clients egress the wire and the radio isn't double-used); else
     # share the same Wi-Fi link (single-radio AP+STA, the original behaviour).
     upl=$(nmcli -t -f DEVICE,TYPE,STATE dev | awk -F: '$2=="ethernet" && $3=="connected"{print $1; exit}')
-    [ -z "$upl" ] && upl="$wifidev"
+    if [ -z "$upl" ]; then
+        [ -z "$wificonn" ] && { echo "connect to a Wi-Fi network or Ethernet first — the hotspot shares that uplink" >&2; exit 1; }
+        upl="$wificonn"
+    fi
 
     phyinfo=$(iw dev "$wifidev" info)
     ssid_raw=$(printf '%s\n' "$phyinfo" | awk '/ssid/{print $2; exit}')
@@ -84,8 +99,6 @@ do_on() {
     hsfreq=$(printf '%s\n' "$phyinfo" | awk '/channel/{gsub(/[(),]/,"");print $3; exit}')
     phyname=$(printf '%s\n' "$phyinfo" | awk '/wiphy/{print "phy"$2; exit}')
     [ -z "$phyname" ] && phyname=phy0
-    # mirror the client band: <4900 MHz → 2.4 GHz (g), else 5 GHz (a)
-    [ "${hsfreq:-0}" -lt 4900 ] && hwmodeset=g || hwmodeset=a
     # Some drivers expose no AP interface mode at all — notably the proprietary
     # Broadcom 'wl' (e.g. BCM4313: supported modes are only IBSS + managed).
     # There hostapd can never start, so fail fast with a clear reason instead of
@@ -97,6 +110,60 @@ do_on() {
         echo "This Wi-Fi card (driver: ${hsdrv:-unknown}) has no AP/hotspot mode — it can only be a client. To tether on Wi-Fi use a USB adapter (Intel/Atheros/MediaTek) or the open b43/brcmsmac driver." >&2
         exit 1
     fi
+
+    # ── PHY feature census + usable-channel table (capability-gated emission) ──
+    phyfeat=$(iw phy "$phyname" info 2>/dev/null)
+    hs11n=0; hs11ac=0; hs11ax=0
+    printf '%s\n' "$phyfeat" | grep -q 'HT Capability overrides'   && hs11n=1
+    printf '%s\n' "$phyfeat" | grep -q 'VHT Capabilities'          && hs11ac=1
+    printf '%s\n' "$phyfeat" | grep -qE 'HE Capabilities|he_capab' && hs11ax=1
+    # Usable AP channels: drop disabled / no-IR (regulatory-forbidden) so we never
+    # pick a channel the card+regdomain cannot beacon on; tag DFS (radar) ones.
+    chans=$(printf '%s\n' "$phyfeat" | awk '
+        /MHz \[/ {
+            f=0; c="";
+            for (i=1;i<=NF;i++) {
+                if ($i=="MHz") f=$(i-1)+0;
+                if ($i ~ /^\[/) { c=$i; gsub(/[\[\]]/,"",c); }
+            }
+            if (f<=0 || c=="") next;
+            if ($0 ~ /\(disabled\)/ || $0 ~ /\(no IR\)/) next;
+            printf "%d %d %d\n", f, c, ($0 ~ /radar detection/)?1:0;
+        }')
+
+    # ── AP+STA concurrency gate: only when the uplink IS the Wi-Fi client ──
+    # A card may list AP mode yet forbid managed+AP together; such parts can
+    # still tether over Ethernet (radio idle). Fail clearly instead of hostapd.
+    if [ -n "$wificonn" ] && [ "$upl" = "$wificonn" ]; then
+        if ! printf '%s\n' "$phyfeat" \
+             | sed -n '/valid interface combinations:/,/HT Capability overrides:/p' \
+             | grep 'managed' | grep -q 'AP'; then
+            echo "this Wi-Fi card supports AP mode but not AP+client at once — disconnect Wi-Fi and tether over Ethernet, or use a card with AP+STA concurrency" >&2
+            exit 1
+        fi
+    fi
+
+    # ── Channel / band choice ──
+    hsdfs=0
+    if [ -n "$wificonn" ] && [ -n "$phych" ]; then
+        # Mirror the client channel (single-radio AP+STA); tag DFS so hostapd
+        # runs radar CAC (ieee80211h) instead of failing on a DFS channel.
+        hsdfs=$(printf '%s\n' "$chans" | awk -v f="${hsfreq%%.*}" '$1==f{print $3; exit}')
+        hsdfs=${hsdfs:-0}
+    else
+        # Free choice (Ethernet uplink / idle radio): reg-aware, prefer non-DFS
+        # 5 GHz, then 2.4 ch6, then any non-DFS sub-6, then any usable sub-6.
+        pick=$(printf '%s\n' "$chans" | awk '$1>=4900 && $1<5925 && $3==0{print; exit}')
+        [ -z "$pick" ] && pick=$(printf '%s\n' "$chans" | awk '$1<4900 && $3==0 && $2==6{print; exit}')
+        [ -z "$pick" ] && pick=$(printf '%s\n' "$chans" | awk '$1<4900 && $3==0{print; exit}')
+        [ -z "$pick" ] && pick=$(printf '%s\n' "$chans" | awk '$1<5925 && $3==0{print; exit}')
+        [ -z "$pick" ] && pick=$(printf '%s\n' "$chans" | awk '$1<5925{print; exit}')
+        [ -z "$pick" ] && { echo "no usable hotspot channel under the current regulatory domain — set a country (iw reg set XX) or connect to Wi-Fi to mirror its channel" >&2; exit 1; }
+        hsfreq=$(printf '%s\n' "$pick" | awk '{print $1}')
+        phych=$(printf '%s\n' "$pick" | awk '{print $2}')
+        hsdfs=$(printf '%s\n' "$pick" | awk '{print $3}')
+    fi
+
     # regulatory country so hostapd/firmware TX beacons+EAPOL on the 5 GHz
     # channel without falling back to a passive/scan state (a common cause of
     # clients looping in the WPA2 handshake on iwlwifi).
@@ -119,6 +186,25 @@ do_on() {
     # wpa_passphrase emits a network={} block with a "#psk=" comment line and a
     # real "psk=<hex>" line; take only the hex (robust to spaces in the phrase).
     psk=$(wpa_passphrase "$ssid" "$pw" | sed -n 's/^[[:space:]]*psk=\(.*\)/\1/p' | head -1)
+
+    # ── Band emission + security per range (2.4 / 5 / 6 GHz) ──
+    hs11h=0; hs11w=""; hshtcap=""; hskeymgmt="wpa_key_mgmt=WPA-PSK"; hspsk="wpa_psk=$psk"
+    [ "$hsdfs" = 1 ] && hs11h=1
+    if [ "${hsfreq:-0}" -ge 5925 ]; then
+        # 6 GHz: WPA2-PSK is not permitted; needs HE + WPA3-SAE + PMF and an
+        # IR-allowed channel. Refuse clearly when the phy/regdomain can't emit.
+        if [ "$hs11ax" != 1 ] || ! printf '%s\n' "$chans" | awk -v f="$hsfreq" '$1==f{f=1} END{exit !f}'; then
+            echo "6 GHz channel $phych can't host this hotspot (needs HE + WPA3-SAE and regulatory approval); use a 2.4/5 GHz network or an Ethernet uplink" >&2
+            exit 1
+        fi
+        hwmodeset=a; hs11n=0; hs11ac=0; hs11ax=1
+        hskeymgmt="wpa_key_mgmt=SAE"; hspsk="sae_password=$pw"; hs11w="ieee80211w=2"
+    elif [ "${hsfreq:-0}" -ge 4900 ]; then
+        hwmodeset=a                      # 5 GHz: HT + VHT when the phy has them
+    else
+        hwmodeset=g; hs11ac=0            # 2.4 GHz: HT only, never VHT
+    fi
+    [ "$hs11n" = 1 ] && hshtcap="ht_capab="   # HT20 baseline; omit line if no HT
 
     # hold NetworkManager off the virtual iface for the session
     printf '[keyfile]\nunmanaged-devices=interface-name:%s\n' "$AP" >"$NMEXCL"
@@ -177,12 +263,17 @@ ssid=$ssid
 hw_mode=$hwmodeset
 channel=$phych
 country_code=$hsctry
-ieee80211n=1
-ht_capab=
+ieee80211n=$hs11n
+$hshtcap
+ieee80211ac=$hs11ac
+ieee80211ax=$hs11ax
+ieee80211h=$hs11h
+$hs11w
 wpa=2
+$hskeymgmt
 wpa_pairwise=CCMP
 rsn_pairwise=CCMP
-wpa_psk=$psk
+$hspsk
 EOF
     hostapd -B -P /run/hyprcandy-hostapd.pid "$HSCONF" || {
         echo "hostapd failed to start (see $HSCONF)" >&2

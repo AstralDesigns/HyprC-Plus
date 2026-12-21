@@ -21,6 +21,12 @@ export BROWSER="$BR_WRAP"
 cleanup() { rm -f "$BR_WRAP"; }
 trap cleanup EXIT INT TERM HUP
 
+# Make gh the Git credential helper for github.com BEFORE the device flow so
+# gh's expiring-token "set up credential helper?" survey (which the pty driver
+# cannot arrow-navigate) never appears — the same state hosts where login works
+# out of the box already have. Idempotent; harmless if git is absent.
+gh auth setup-git >/dev/null 2>&1 || true
+
 python3 "$SCRIPT_DIR/gh-auth-login.py"
 
 # First-login path (launched straight from the CC, not from inside the account
