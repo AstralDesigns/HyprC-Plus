@@ -11,8 +11,8 @@ QtObject {
     // A pinned monitor widget coexists, so widgetVisible never announces.
     onVisibleChanged: if (visible) FusedPopups.closeOtherPanels("sysmon")
     property bool widgetVisible: false
-    property int widgetX: Quickshell.screens[0] ? Math.round((Quickshell.screens[0].width - 222) / 2) : 674
-    property int widgetY: Quickshell.screens[0] ? (Quickshell.screens[0].height - 300) / 2 : 350
+    property int widgetX: Quickshell.screens[0] ? Math.round((Quickshell.screens[0].width - 226) / 2) : 674
+    property int widgetY: Quickshell.screens[0] ? (Quickshell.screens[0].height - 500) / 2 : 350
 
     function toggle() { root.visible = !root.visible }
     function open()   { root.visible = true  }
@@ -110,9 +110,14 @@ QtObject {
         }
     }
 
+    // One-shot per activation: the NPU list is static hardware identity (two
+    // full lspci bus walks + per-line forks) — re-running it on a 3s timer
+    // burned CPU and kept PCI devices awake for nothing. Dynamic telemetry
+    // lives in the popup's single btop-cadence (2s) sweep; refreshNpus()
+    // covers on-demand rescans from other surfaces.
     readonly property var _pollTimer: Timer {
-        interval: 3000
-        repeat: true
+        interval: 0
+        repeat: false
         running: root.visible || root.widgetVisible
         triggeredOnStart: true
         onTriggered: if (!npuScanProc.running) npuScanProc.running = true

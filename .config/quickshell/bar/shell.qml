@@ -7,8 +7,9 @@
 // Ported from the GJS launcher's hybrid-graphics handling, reworked for
 // Chromium/QtWebEngine. quickshell qputenv()s these Env pragmas at process
 // start — BEFORE QtWebEngine spawns its GPU/WebProcess children — so the
-// children inherit them. This is the launcher's own concern, not the
-// compositor autostart's (hyprviz.lua), which is why it lives here.
+// children inherit them. This is the launcher's own concern: the flags Env
+// pragma now lives in quickshell/launcher/shell.qml (detached launcher
+// process); only the Qt scene-graph backend pin remains here.
 //
 // GL backend: NATIVE OpenGL (user-chosen 2026-10, verified rendering fine).
 // We previously PINNED ANGLE-on-GL (--use-gl=angle --use-angle=gl) to dodge an
@@ -46,8 +47,8 @@
 // The old "Vulkan probe" log spam came from the
 // ANGLE-on-Vulkan path, which we no longer use (native GL). The proxy flag
 // (added/removed by `hcproxy enable|disable`, never by hand -- those functions
-// grep this file for the exact Chromium flag spelling, so do NOT quote that
-// literal here) routes
+// grep quickshell/launcher/shell.qml for the exact Chromium flag spelling, so
+// do NOT quote that literal here) routes
 // websearch through the opt-in hcproxy
 // (its lifecycle is tied to the websearch toggle in LauncherWindow.qml
 // -- see proxyOptIn; run `hcproxy disable` to strip the flag and stop the
@@ -70,7 +71,8 @@
 // SafeBrowsing is intentionally left ON (security); add it to --disable-features
 // only if you accept that trade-off. Confirm the flags reached a live renderer:
 //   tr '\0' '\n' < /proc/$(pgrep -f "type=renderer")/cmdline | grep -- --enable-gpu
-//@ pragma Env QTWEBENGINE_CHROMIUM_FLAGS=--renderer-process-limit=1 --enable-gpu-rasterization --ignore-gpu-blocklist --num-raster-threads=1 --disk-cache-size=1 --media-cache-size=1 --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --disable-breakpad --no-service-autorun --disable-client-side-phishing-detection --disable-default-apps --disable-features=Translate,MediaRouter,OptimizationHints,OptimizationGuideModelDownloading,NetworkTimeServiceQuerying,BackForwardCache,AutofillServerCommunication,InterestFeedContentSuggestions,DownloadPreview,IntensiveWakeUpThrottling --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --no-pings --autoplay-policy=no-user-gesture-required --remote-debugging-port=9222 --proxy-server=http://127.0.0.1:8888 --proxy-bypass-list=127.0.0.1,localhost
+// Chromium flags Env pragma moved to quickshell/launcher/shell.qml with the
+// detached launcher process; hcproxy edits that file now.
 // --use-gl=angle --use-angle=gl --num-raster-threads=1
 // (CDP is now permanent on loopback port 9222: the agent's live web-preview
 //  tools (local_runtime/cdp_client.py) drive the canvas preview iframe through
@@ -136,6 +138,11 @@ ShellRoot {
         // Resolve distro identity + brand logo once at boot so the ControlCenter
         // bar button, dock start badge and System tab render without a flash.
         DistroState.refresh()
+        // Autostart the detached launcher process (bar/launcher-shell.qml via
+        // qs -p). -n (no-duplicate) makes a second launch exit immediately, so
+        // bar reloads never double-launch and no pgrep guard is needed.
+        Quickshell.execDetached(["qs", "-n", "-p",
+            Quickshell.env("HOME") + "/.config/quickshell/bar/launcher-shell.qml"])
     }
 
     // ── Cava hot-reload via /tmp/qs-cava-size ─────────────────────────────
@@ -281,8 +288,6 @@ ShellRoot {
         active: root._desktopActive
         source: "DesktopLayer.qml"
     }
-    // ── Phase-0 QtWebEngine layer-surface spike (env-gated, dormant by default) ──
-    Loader { active: Quickshell.env("HYPRCANDY_QS_WEBENGINE_SMOKE") === "1"; source: "WebEngineTest.qml" }
 
     // ── qs dock (GJS hyprcandydock port) — one instance per screen ────────
     // Shares _desktopActive with DesktopLayer: destroyed + recreated whenever
@@ -300,23 +305,28 @@ ShellRoot {
         }
     }
 
-    // ── qs app launcher (GJS app-launcher.js port) ─────────────────────
-    // Persistent across hide/show: gated on _desktopActive (not on launcher
-    // visibility), so keeping the window — and its single shared WebEngineView —
-    // alive means the web-search and agent pages keep running instead of
-    // reloading (the agent app never re-boots and resets its provider/model, and
-    // open tabs stay warm). Backend warm-up is deferred to the window's first
-    // show (see LauncherWindow), so an always-loaded window never starts
-    // docker/uvicorn while the launcher is shut.
-    // Sharing _desktopActive with DesktopLayer/DockWindow means an icon_theme
-    // change (qt6ct watcher) destroys + recreates the launcher too, so its app
-    // icons re-resolve via Quickshell.iconPath against the new theme. That reload
-    // is rare and, like the dock, briefly reboots the web view — acceptable.
-    Loader { id: launcherLoader; active: root._desktopActive; source: "LauncherWindow.qml" }
+    // ── qs app launcher — detached process (qs -n -p launcher-shell.qml) ───
+    // LauncherWindow.qml now runs in its own process (see
+    // bar/launcher-shell.qml) so web/agent crashes or reloads never
+    // take the bar down. HCCLauncherState syncs visibility/tabs through a
+    // runtime file, so the IPC handlers below and DockWindow's reveal
+    // coordination keep working unchanged. Autostart lives in the root
+    // Component.onCompleted above — a second one here would be a duplicate
+    // property assignment and abort the whole config.
+    // UI-parity contract formerly carried by the legacy LauncherState singleton
+    // (since removed): opening the launcher clears transient toasts (the bar
+    // process owns them).
+    Connections {
+        target: HCCLauncherState
+        function onOpened() { NotificationsState.dismissTransientToasts() }
+    }
 
     Loader { id: controlCenterLoader; active: true; asynchronous: !ControlCenterState.visible; source: "ControlCenterPopup.qml" }
     Loader { active: LicenseState.activated && (WeatherPopupState.visible || WeatherPopupState.widgetVisible); source: "WeatherPopup.qml" }
-    Loader { active: LicenseState.activated && (SystemMonitorPopupState.visible || SystemMonitorPopupState.widgetVisible); source: "SystemMonitorPopup.qml" }
+    // Preloaded like the control centre: opening the monitor must not pay the
+    // QML compile/instantiation burst on the open click (measured ~25% CPU for
+    // ~1.5s); async incubation at boot spreads it. Polls stay gated on _active.
+    Loader { id: sysmonLoader; active: LicenseState.activated; asynchronous: !(SystemMonitorPopupState.visible || SystemMonitorPopupState.widgetVisible); source: "SystemMonitorPopup.qml" }
     Loader { active: LicenseState.activated && (NotificationsState.historyVisible || NotificationsState.notifications.length > 0); source: "NotificationsPopup.qml" }
     // Preloaded like the control centre: the popup's processes and fused sync
     // stay gated on StartMenuState.menuVisible, so this only moves the QML

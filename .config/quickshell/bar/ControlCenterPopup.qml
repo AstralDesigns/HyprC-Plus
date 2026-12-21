@@ -1037,113 +1037,28 @@ PanelWindow {
     property bool   _licVerifying:   false
     property bool   _licDeactivating: false
     property string _licError:       ""
-    // Set true by onStreamFinished so the onExited safety-net timer knows
-    // the stream was already handled and should not overwrite the result.
-    property bool   _licStreamHandled: false
 
+    // ── Static shipped licence ─────────────────────────────────────────────
+    // HyprCandy ships via ISO with a pre-verified cc-license-v1 block (key,
+    // status=active, email). No Gumroad scans and no deactivation: the display
+    // properties above bind straight to the persisted Settings, so the UI
+    // always reports the shipped state. These entry points only clear transient
+    // flags — they must never assign the bound display properties (that would
+    // break the Settings bindings) nor spawn verification processes.
     function _verifyLicense(key, incrementUses) {
-        // Resolve the key: prefer the explicit argument, fall back to the
-        // persisted value in Settings so background re-verification and
-        // first-time activation both read from the same authoritative source.
-        const rawKey = (key && !key.trim().startsWith("●")) ? key.trim()
-                     : ccLicenseSettings.licenseKey.trim()
-        if (_licVerifying || rawKey === "") return
-        const cleanKey = rawKey
-        _licVerifying      = true
-        _licStreamHandled  = false
-        _licError          = ""
-        // Persist the key immediately so it survives CC close regardless of
-        // verify outcome — background re-verify always reads from conf.
-        _licKeyInput = cleanKey
-        ccLicenseSettings.licenseKey = cleanKey
-        _licVerifyProc.command = [
-            scriptDir + "/license-verify.sh",
-            cleanKey,
-            incrementUses ? "true" : "false"
-        ]
-        // Always cycle through false first — setting running=true on an
-        // already-running process is a no-op in Quickshell.
-        _licVerifyProc.running = false
-        _licVerifyProc.running = true
+        _licVerifying    = false
+        _licDeactivating = false
+        _licError        = ""
     }
 
     function _maybereVerify() {
-        if (ccLicenseSettings.licenseKey === "") return
-        if (ccLicenseSettings.licenseStatus !== "active") return
-        const last = ccLicenseSettings.lastVerified
-        if (!last) { _verifyLicense(ccLicenseSettings.licenseKey, false); return }
-        const daysSince = (Date.now() - new Date(last).getTime()) / 86400000
-        if (daysSince >= 30) _verifyLicense(ccLicenseSettings.licenseKey, false)
+        // Static licence: nothing to re-check, ever.
+        return
     }
 
     function _deactivateLicense() {
-        const key = ccLicenseSettings.licenseKey.trim()
-        if (_licDeactivating || _licVerifying || key === "") return
-        _licDeactivating = true
-        _licError        = ""
-        _licDeactivateProc.command = [
-            scriptDir + "/license-deactivate.sh",
-            key
-        ]
-        _licDeactivateProc.running = false
-        _licDeactivateProc.running = true
-    }
-
-    // ── Gumroad license verification process ─────────────────────────────────
-    // Safety-net timer: fires 500 ms after onExited if onStreamFinished has
-    // NOT yet handled the result (e.g. the process was killed before writing
-    // anything to stdout). This prevents the spinner from locking up forever
-    // without racing against a legitimate successful response.
-    Timer {
-        id: _licExitedFallback
-        interval: 500
-        repeat: false
-        running: false
-        onTriggered: {
-            if (ccWin._licVerifying && !ccWin._licStreamHandled) {
-                ccWin._licVerifying = false
-                ccWin._licError     = "Verification failed — check your connection."
-                ccWin._licStatus    = "invalid"
-                ccLicenseSettings.licenseStatus = "invalid"
-                LicenseState.deactivate()
-            }
-        }
-    }
-    
-    Process {
-        id: _licDeactivateProc
-        running: false
-        onExited: function(code, status) {
-            if (ccWin._licDeactivating) {
-                // If the process exits but onStreamFinished didn't run (rare)
-                ccWin._licDeactivating = false
-            }
-        }
-        stdout: StdioCollector {
-            onStreamFinished: {
-                ccWin._licDeactivating = false
-                try {
-                    const obj = JSON.parse(text.trim())
-                    const ok = (obj.success === true || obj.success === "true")
-                    if (ok) {
-                        // Deactivation successful
-                        ccWin._licStatus      = ""
-                        ccWin._licEmail       = ""
-                        ccWin._licLastChecked = ""
-                        ccWin._licError       = ""
-                        ccLicenseSettings.licenseKey    = ""
-                        ccLicenseSettings.licenseStatus = ""
-                        ccLicenseSettings.licensedEmail = ""
-                        ccLicenseSettings.lastVerified  = ""
-                        LicenseState.reset()
-                    } else {
-                        ccWin._licError = obj.message || "Deactivation failed."
-                    }
-                } catch(e) {
-                    ccWin._licError = "Deactivation failed — check your connection."
-                }
-            }
-        }
+        // Static licence: deactivation removed on purpose.
+        return
     }
     // Click-outside dismiss (StartMenu-style backdrop).
     MouseArea {

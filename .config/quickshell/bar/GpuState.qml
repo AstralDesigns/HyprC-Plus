@@ -37,10 +37,12 @@ QtObject {
         }
     }
 
+    // No consumers remain (the sysmon sweep owns GPU temp/watts), and polling
+    // amdgpu hwmon exits gfxoff / runtime-suspend for nothing. Kept as a
+    // singleton shell for qmldir; the poll stays disabled.
     readonly property var _pollTimer: Timer {
         interval: 10000
-        running: root.hwmonPath !== "" &&
-                 (SystemMonitorPopupState.visible || SystemMonitorPopupState.widgetVisible)
+        running: false
         repeat: true
         triggeredOnStart: true
         onTriggered: root._proc.running = true

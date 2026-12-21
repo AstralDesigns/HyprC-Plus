@@ -6,7 +6,6 @@ singleton DesktopPinnedState 1.0 DesktopPinnedState.qml
 singleton NotificationsState 1.0 NotificationsState.qml
 singleton MediaPlayerState 1.0 MediaPlayerState.qml
 singleton StartMenuState 1.0 StartMenuState.qml
-singleton LauncherState 1.0 LauncherState.qml
 singleton CpuState 1.0 CpuState.qml
 singleton RamState 1.0 RamState.qml
 singleton GpuState 1.0 GpuState.qml

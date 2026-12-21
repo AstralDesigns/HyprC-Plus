@@ -63,6 +63,13 @@ Item {
         const i = Math.min(Math.floor(Math.log(b) / Math.log(k)), 4)
         return parseFloat((b / Math.pow(k, i)).toFixed(1)) + " " + s[i]
     }
+    // Compact VRAM pair for the GPU dial sub-line ("10M/2.0G"): no space and
+    // single-letter units so it fits the 82px ring interior.
+    function _fmtVram(u, t) {
+        const g = 1073741824, m = 1048576
+        const f = function(v) { return v >= g ? (v / g).toFixed(1) + "G" : Math.round(v / m) + "M" }
+        return f(u) + "/" + f(t)
+    }
     function _fmtUptime(sec) {
         const d = Math.floor(sec / 86400)
         const h = Math.floor((sec % 86400) / 3600)
@@ -133,8 +140,8 @@ Item {
         command: ["bash", "-c",
             // ── CPU ──
             "IFS= read -r l < /proc/stat && printf '%s\\n' \"$l\";" +
-            // ── Memory ──
-            "grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo;" +
+            // ── Memory (builtin read loop — no grep fork per tick) ──
+            "while read -r k v _; do case \"$k\" in MemTotal:|MemAvailable:|SwapTotal:|SwapFree:) printf '%s %s kB\\n' \"$k\" \"$v\";; esac; done < /proc/meminfo;" +
             // ── Thermal zones (separator | avoids colon issues in zone names) ──
             "for z in /sys/class/thermal/thermal_zone*/; do" +
             " tf=\"${z}temp\"; [ -f \"$tf\" ] || continue;" +
@@ -149,6 +156,10 @@ Item {
             " [ -d \"$h\" ] || continue;" +
             " nf=\"${h}name\"; [ -f \"$nf\" ] || continue; cn=$(<\"$nf\");" +
             " [ -n \"$cn\" ] || continue;" +
+            // GPU chips are read ONLY in the per-card section below (awake-gated):
+            // touching their hwmon here would runtime-resume a suspended dGPU
+            // on every tick, burning power and showing phantom GPU activity.
+            " case \"$cn\" in amdgpu|radeon|nouveau) continue;; esac;" +
             " for t in \"${h}\"temp*_input; do" +
             "   [ -f \"$t\" ] || continue;" +
             "   v=$(<\"$t\"); [ -n \"$v\" ] || continue;" +
@@ -161,59 +172,72 @@ Item {
             "command -v nvidia-smi >/dev/null 2>&1 &&" +
             " nvidia-smi --query-gpu=utilization.gpu,name,temperature.gpu --format=csv,noheader,nounits 2>/dev/null" +
             " | while IFS=, read pct name temp; do printf 'NVIDIA:%s:%s:%s\\n' \"${pct// /}\" \"${name# }\" \"${temp// /}\"; done;" +
-            // ── AMD / Intel: driver-symlink discovery ──
-            // Separator § (never appears in lspci GPU names or driver names)
+            // ── AMD / Intel: uevent discovery (builtin reads, no forks) ──
+            // Separator § (never appears in lspci GPU names or driver names).
+            // DRIVER + PCI_SLOT_NAME come from one uevent read (replaces the
+            // readlink/address forks). Product name / iGPU heuristics / lspci
+            // fallback are static: QML caches them per PCI address and resolves
+            // missing names with a ONE-SHOT lspci call, never per tick.
             "for dp in /sys/class/drm/card*/device/driver; do" +
             " [ -L \"$dp\" ] || continue;" +
             " _t=${dp%/driver}; _t=${_t%/device}; card=${_t##*/};" +
-            " drv=$(readlink -f \"$dp\"); drv=${drv##*/};" +
-            " case \"$drv\" in amdgpu|radeon|i915|xe) ;; *) continue ;; esac;" +
-            // Always read address from the dedicated file (gives full DBSF like 0000:00:02.0)
             " _d=/sys/class/drm/$card/device;" +
-            " pci=\"\"; [ -f \"$_d/address\" ] && pci=$(<\"$_d/address\");" +
+            " drv=\"\"; pci=\"\";" +
+            " while IFS='=' read -r k v; do" +
+            "   case \"$k\" in DRIVER) drv=$v;; PCI_SLOT_NAME) pci=$v;; esac;" +
+            " done < \"$_d/uevent\";" +
+            " case \"$drv\" in amdgpu|radeon|i915|xe) ;; *) continue ;; esac;" +
             " pname=\"\"; [ -f \"$_d/product_name\" ] && pname=$(<\"$_d/product_name\");" +
-            // Use card's own PCI address for lspci lookup — never fall back to head -1
-            // which would give the wrong GPU's name to every card.
-            " if [ -z \"$pname\" ] && [ -n \"$pci\" ]; then pname=$(lspci -D -s \"$pci\" 2>/dev/null | sed 's/.*: //'); fi;" +
-            " [ -z \"$pname\" ] && pname=$drv;" +
-            " busy=\"\"; [ -f \"$_d/gpu_busy_percent\" ] && busy=$(<\"$_d/gpu_busy_percent\");" +
-            " if [ -z \"$busy\" ]; then" +
-            "   vt=\"\"; vu=\"\";" +
+            // Runtime-PM gate: reading busy/hwmon/VRAM on a suspended dGPU
+            // runtime-resumes it (power + util spike every poll). runtime_status
+            // is safe to read; when suspended emit zeros + susp=1 and let QML
+            // reuse the cached VRAM/temp from the last awake cycle.
+            " st=\"\"; [ -f \"$_d/power/runtime_status\" ] && st=$(<\"$_d/power/runtime_status\");" +
+            " busy=0; vu=\"\"; vt=\"\"; gtemp=0; gw=0; susp=0;" +
+            " if [ \"$st\" = suspended ]; then susp=1; else" +
+            // Utilization, vendor-generic: any driver exposing gpu_busy_percent
+            // (amdgpu incl. APUs, radeon, nouveau) wins; EOPNOTSUPP -> 0 (btop).
+            // i915/xe expose no busy file: frequency ratio (actual busy freq
+            // preferred over requested cur). VRAM is NOT a utilization proxy.
+            "   busy=\"\"; [ -f \"$_d/gpu_busy_percent\" ] && busy=$(<\"$_d/gpu_busy_percent\" 2>/dev/null);" +
+            "   if [ -z \"$busy\" ]; then" +
+            "     ca=\"\"; cm=\"\";" +
+            "     [ -f \"/sys/class/drm/$card/gt_act_freq_mhz\" ] && ca=$(<\"/sys/class/drm/$card/gt_act_freq_mhz\");" +
+            "     [ -z \"$ca\" ] && [ -f \"/sys/class/drm/$card/gt_cur_freq_mhz\" ] && ca=$(<\"/sys/class/drm/$card/gt_cur_freq_mhz\");" +
+            "     [ -f \"/sys/class/drm/$card/gt_max_freq_mhz\" ] && cm=$(<\"/sys/class/drm/$card/gt_max_freq_mhz\");" +
+            "     [ -n \"$ca\" ] && [ -n \"$cm\" ] && [ \"$cm\" -gt 0 ] 2>/dev/null && busy=$(( ca * 100 / cm ));" +
+            "   fi;" +
+            "   [ -z \"$busy\" ] && busy=0;" +
+            "   [ \"$busy\" -gt 100 ] 2>/dev/null && busy=100;" +
             "   [ -f \"$_d/mem_info_vram_total\" ] && vt=$(<\"$_d/mem_info_vram_total\");" +
             "   [ -f \"$_d/mem_info_vram_used\" ] && vu=$(<\"$_d/mem_info_vram_used\");" +
-            "   [ -n \"$vt\" ] && [ \"$vt\" -gt 0 ] 2>/dev/null && busy=$(( vu * 100 / vt ));" +
-            " fi;" +
-            " [ -z \"$busy\" ] && busy=0;" +
-            // Temperature: scan EVERY temp_*input under this card's hwmon (not
-            // just temp1) and prefer the labelled edge sensor (comparable to
-            // NVIDIA temperature.gpu) then junction, so a card that reports its
-            // die temp only at temp2+ is no longer missed.
-            " gtemp=0; gedge=0; gjunc=0;" +
-            " for hw in $_d/hwmon/hwmon*/; do" +
-            "   [ -d \"$hw\" ] || continue;" +
-            "   for t in \"$hw\"temp*_input; do" +
-            "     [ -f \"$t\" ] || continue;" +
-            "     raw=$(<\"$t\"); [ -n \"$raw\" ] || continue;" +
-            "     [ \"$gtemp\" -eq 0 ] && gtemp=$raw;" +
-            "     b=${t##*/}; b=${b%_input}; lf=\"${hw}${b}_label\"; lb=\"\"; [ -f \"$lf\" ] && lb=$(<\"$lf\");" +
-            "     case \"$lb\" in *[Ee]dge*) gedge=$raw;; *[Jj]unction*) gjunc=$raw;; esac;" +
+            // Temperature: prefer labelled edge then junction across ALL
+            // temp*_input of this card's hwmon; watts from power1_* (µW).
+            // Cadence-gated ($1 = hw): hwmon/power reads exit gfxoff / runtime-
+            // suspend, so while the board is idle they ride every 5th tick
+            // (10s) instead of every poll; busy boards read live each tick.
+            // Skipped ticks emit 0 and QML reuses the cached temp/watts.
+            "   if [ \"$1\" = hw ] || [ \"$busy\" -gt 0 ] 2>/dev/null; then" +
+            "   gedge=0; gjunc=0;" +
+            "   for hw in $_d/hwmon/hwmon*/; do" +
+            "     [ -d \"$hw\" ] || continue;" +
+            "     [ \"$gw\" -eq 0 ] && [ -f \"${hw}power1_input\" ] && gw=$(<\"${hw}power1_input\");" +
+            "     [ \"$gw\" -eq 0 ] && [ -f \"${hw}power1_average\" ] && gw=$(<\"${hw}power1_average\");" +
+            "     for t in \"$hw\"temp*_input; do" +
+            "       [ -f \"$t\" ] || continue;" +
+            "       raw=$(<\"$t\"); [ -n \"$raw\" ] || continue;" +
+            "       [ \"$gtemp\" -eq 0 ] && gtemp=$raw;" +
+            "       b=${t##*/}; b=${b%_input}; lf=\"${hw}${b}_label\"; lb=\"\"; [ -f \"$lf\" ] && lb=$(<\"$lf\");" +
+            "       case \"$lb\" in *[Ee]dge*) gedge=$raw;; *[Jj]unction*) gjunc=$raw;; esac;" +
+            "     done;" +
             "   done;" +
-            " done;" +
-            " [ \"$gjunc\" -ne 0 ] && gtemp=$gjunc;" +
-            " [ \"$gedge\" -ne 0 ] && gtemp=$gedge;" +
-            // iGPU heuristics
-            // Intel: i915/xe driver is always iGPU (Arc dGPUs use i915 too but
-            // report a PCI function of 00:02.0 only for integrated; Arc cards land
-            // on different bus addresses — detect Arc explicitly as dGPU).
-            " is_igpu=0;" +
-            " if [ \"$drv\" = i915 ] || [ \"$drv\" = xe ]; then" +
-            "   is_igpu=1;" +
-            "   echo \"$pname\" | grep -qiE '\\bArc\\b|\\bAlchemist\\b|\\bBattlemage\\b' && is_igpu=0;" +
+            "   [ \"$gjunc\" -ne 0 ] && gtemp=$gjunc;" +
+            "   [ \"$gedge\" -ne 0 ] && gtemp=$gedge;" +
+            "   fi;" +
             " fi;" +
-            // AMD: APU codenames and integrated Radeon branding → iGPU
-            " echo \"$pname\" | grep -qiE 'Radeon Graphics|RENOIR|CEZANNE|REMBRANDT|RAPHAEL|PHOENIX|BARCELO|MENDOCINO|HAWK.?POINT|STRIX.?POINT|780M|760M|740M|VEGA|Radeon RX Vega [0-9]' && is_igpu=1;" +
-            // Emit with § separator: drv§pname§busy§is_igpu§gtemp
-            " printf 'GPUBUSY:%s§%s§%s§%s§%s\\n' \"$drv\" \"$pname\" \"$busy\" \"$is_igpu\" \"$gtemp\";" +
+            // Emit: drv§pname§busy§gtemp§vu§vt§gw§pci§susp (no instantaneous
+            // MHz — btop-style power/VRAM/temp are the dial telemetry).
+            " printf 'GPUBUSY:%s§%s§%s§%s§%s§%s§%s§%s§%s\\n' \"$drv\" \"$pname\" \"$busy\" \"$gtemp\" \"$vu\" \"$vt\" \"$gw\" \"$pci\" \"$susp\";" +
             " done;" +
             // ── Battery ──
             "for b in /sys/class/power_supply/BAT* /sys/class/power_supply/bat*; do" +
@@ -224,8 +248,12 @@ Item {
             " done;" +
             // ── Uptime / Load ──
             "read ut _ < /proc/uptime && printf 'UPTIME:%s\\n' \"$ut\";" +
-            "read la _ < /proc/loadavg && printf 'LOAD:%s\\n' \"$la\""
+            "read la _ < /proc/loadavg && printf 'LOAD:%s\\n' \"$la\"",
+            "sh", sysProc._hw
         ]
+        // "hw" = this tick may read GPU hwmon/power (every 5th tick while
+        // idle, every tick while busy); set by the poll Timer below.
+        property string _hw: "hw"
         running: false
 
         stdout: SplitParser {
@@ -306,16 +334,19 @@ Item {
                 continue
             }
 
-            // ── AMD/Intel (format: GPUBUSY:drv§pname§busy§is_igpu§gtemp) ──
+            // ── AMD/Intel (GPUBUSY:drv§pname§busy§gtemp§vu§vt§gw§pci§susp) ──
             if (l.startsWith("GPUBUSY:")) {
                 const inner = l.slice(8)  // strip "GPUBUSY:"
                 const p     = inner.split("§")
-                if (p.length < 5) continue
-                const drv     = p[0] || ""
-                const rawName = p[1] || drv
-                const pct     = parseInt(p[2]) || 0
-                const isIgpu  = p[3] === "1"
-                const temp    = Math.round(parseInt(p[4]) / 1000) || 0
+                if (p.length < 9) continue
+                const drv  = p[0] || ""
+                const key  = p[7] || drv
+                const susp = p[8] === "1"
+                const st   = _gpuStatic[key] || (_gpuStatic[key] = {})
+                // Static identity: sysfs product_name, else a ONE-SHOT lspci
+                // resolve cached per PCI address (never re-run per tick).
+                const rawName = p[1] || st.name || ""
+                if (!p[1] && !st.name && !st.pending) { st.pending = true; _queueGpuName(key) }
                 // Clean verbose vendor prefixes from lspci names.
                 // IMPORTANT: apply cleaning only to rawName; the fallback drv
                 // (e.g. 'amdgpu') must NOT be cleaned — regexes like /\bAMD/i
@@ -329,7 +360,25 @@ Item {
                     .replace(/\[([^\]]+)\]/g, "$1")
                     .replace(/\s+/g, " ").trim()
                 const name = (cleanedName.slice(0, 14) || drv.slice(0, 14) || "GPU")
-                gpus.push({ name, pct, temp, type: drv, isIgpu })
+                let pct  = parseInt(p[2]) || 0
+                let temp = Math.round(parseInt(p[3]) / 1000) || 0
+                let vu   = parseInt(p[4]) || 0
+                let vt   = parseInt(p[5]) || 0
+                let watts = (parseInt(p[6]) || 0) / 1e6
+                if (susp) {
+                    // Suspended board: sensors are unreadable without waking
+                    // it; reuse last awake VRAM/temp/watts, zero the util.
+                    pct = 0; temp = st.temp || 0; vu = st.vu || 0; vt = st.vt || 0
+                    watts = st.watts || 0
+                } else {
+                    // Idle-gated ticks emit 0 for temp/watts: keep the last
+                    // real reading so the dial never flickers to empty.
+                    if (temp > 0) st.temp = temp; else temp = st.temp || 0
+                    if (watts > 0) st.watts = watts; else watts = st.watts || 0
+                    st.vu = vu; st.vt = vt
+                }
+                gpus.push({ name, pct, temp, type: drv, isIgpu: _isIgpu(drv, cleanedName),
+                            vramUsed: vu, vramTotal: vt, watts })
                 continue
             }
 
@@ -376,10 +425,55 @@ Item {
         _hasData = true
     }
 
+    // ── Static GPU identity cache (keyed by PCI address) ────────────────────
+    // Name / iGPU class never change at runtime; caching them (plus the last
+    // awake VRAM/temp for suspended boards) keeps the 2s sweep fork-free and
+    // wake-free. lspci runs once per GPU, only when sysfs has no product_name.
+    // ({}) not {}: a bare {} after a var binding parses as an empty statement
+    // block (undefined), which made _gpuStatic[key] throw and abort every parse.
+    property var _gpuStatic: ({})
+    property var _nameWait: []
+    // iGPU heuristics (ported from the old bash grep forks): Intel i915/xe is
+    // integrated unless the name says Arc; AMD APU codenames / integrated
+    // Radeon branding mark APUs. Everything else is a dGPU.
+    function _isIgpu(drv, name) {
+        const n = name || ""
+        if (drv === "i915" || drv === "xe")
+            return !/\bArc\b|\bAlchemist\b|\bBattlemage\b/i.test(n)
+        if (drv === "amdgpu" || drv === "radeon")
+            return /Radeon Graphics|RENOIR|CEZANNE|REMBRANDT|RAPHAEL|PHOENIX|BARCELO|MENDOCINO|HAWK.?POINT|STRIX.?POINT|780M|760M|740M|VEGA|Radeon RX Vega [0-9]/i.test(n)
+        return false
+    }
+    function _queueGpuName(key) {
+        if (gpuNameProc.running) { _nameWait.push(key); return }
+        gpuNameProc._pci = key
+        gpuNameProc.running = true
+    }
+    Process {
+        id: gpuNameProc
+        property string _pci: ""
+        command: ["bash", "-c", "lspci -D -s \"$1\" 2>/dev/null | sed 's/.*: //'", "sh", gpuNameProc._pci]
+        stdout: StdioCollector { id: gpuNameOut }
+        onExited: {
+            const st = scope._gpuStatic[gpuNameProc._pci]
+            if (st) { st.name = gpuNameOut.text.trim(); st.pending = false }
+            if (scope._nameWait.length) scope._queueGpuName(scope._nameWait.shift())
+        }
+    }
+
+    // btop cadence: ONE 2s tick for all dynamic telemetry (the old extra 3s
+    // NPU walk and 10s GpuState poll are gone). GPU hwmon/power reads ride
+    // every 5th tick while the board is idle so gfxoff / runtime-suspend is
+    // not exited every poll; busy boards read live.
+    property int _tick: 0
     Timer {
         interval: 2000; repeat: true; triggeredOnStart: true
         running: scope._active
-        onTriggered: if (!sysProc.running) sysProc.running = true
+        onTriggered: {
+            sysProc._hw = (scope._tick % 5 === 0) ? "hw" : "no"
+            scope._tick++
+            if (!sysProc.running) sysProc.running = true
+        }
     }
 
     // ── Unified dial list ───────────────────────────────────────────────────
@@ -387,9 +481,13 @@ Item {
     // per-dial cards. Order: NPU first, then iGPU before dGPU(s); battery last.
     readonly property var _dials: {
         let list = []
+        // Integer-step values: the displayed numbers are whole %/degrees, so
+        // feeding the same rounded step to the arc means the 800ms ease only
+        // runs when the readout actually changes — not on every poll's
+        // fractional jitter (which repainted every canvas at 60fps for nothing).
         // 1. CPU
         list.push({
-            value: scope._cpu,
+            value: Math.round(scope._cpu * 100) / 100,
             glyph: "󰻠",
             label: "CPU",
             valStr: Math.round(scope._cpu * 100) + "%",
@@ -398,7 +496,7 @@ Item {
         })
         // 2. RAM
         list.push({
-            value: scope._ram,
+            value: Math.round(scope._ram * 100) / 100,
             glyph: "󰍛",
             label: "RAM",
             valStr: Math.round(scope._ram * 100) + "%",
@@ -407,7 +505,7 @@ Item {
         })
         // 3. Temp
         list.push({
-            value: scope._tempOk ? Math.min(scope._temp / 100, 1) : 0,
+            value: scope._tempOk ? Math.min(Math.round(scope._temp), 100) / 100 : 0,
             glyph: "󰔏",
             label: "Temp",
             valStr: scope._tempOk ? Math.round(scope._temp) + "°" : "N/A",
@@ -417,7 +515,7 @@ Item {
         // 4. Swap (if swapOk)
         if (scope._swapOk) {
             list.push({
-                value: scope._swap,
+                value: Math.round(scope._swap * 100) / 100,
                 glyph: "\u{F04E1}",   // md-swap_horizontal
                 label: "Swap",
                 valStr: Math.round(scope._swap * 100) + "%",
@@ -446,7 +544,15 @@ Item {
                 gapText: scope._vendor(gpu),
                 label: (gpu.isIgpu ? "iGPU" : "dGPU") + (gpu.name ? " " + scope._trunc(gpu.name, 8) : ""),
                 valStr: (gpu.pct || 0) + "%",
-                sub: gpu.temp > 0 ? gpu.temp + "°" : "",
+                // btop-style telemetry: VRAM used/total on dGPUs, power draw
+                // where a hwmon power channel exists (iGPUs usually have none
+                // -> value-only dial). Temp (+ watts alongside VRAM) goes on
+                // the second sub-line. No instantaneous MHz readout.
+                sub: gpu.vramTotal > 0
+                    ? scope._fmtVram(gpu.vramUsed, gpu.vramTotal)
+                    : (gpu.watts > 0 ? gpu.watts.toFixed(1) + "W" : ""),
+                sub2: (gpu.temp > 0 ? gpu.temp + "°" : "")
+                    + (gpu.vramTotal > 0 && gpu.watts > 0 ? " " + gpu.watts.toFixed(1) + "W" : ""),
                 arcColor: Theme.cWc3
             })
         }
@@ -482,36 +588,39 @@ Item {
         property string gapText:  ""     // when non-empty, replaces the gap glyph
         property string valStr:   "--"
         property string sub:      ""
+        property string sub2:     ""     // second telemetry line (temp / watts)
         property bool   subGlyph: false  // sub is a Nerd-Font icon (battery charge) → bigger + icon font
         property color  arcColor: Theme.cPrimary
 
-        implicitWidth:  88
-        implicitHeight: 84
+        implicitWidth:  96
+        implicitHeight: 92
 
         Behavior on value { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
 
         Canvas {
             id: arcC
             anchors.top: parent.top; anchors.horizontalCenter: parent.horizontalCenter
-            width: 82; height: 82
+            width: 90; height: 90
 
             property real   _v:  ag.value
             property color  _ac: ag.arcColor
             property string _vt: ag.valStr
             property string _sb: ag.sub
+            property string _s2: ag.sub2
             property bool   _sg: ag.subGlyph
 
             on_VChanged:  requestPaint()
             on_AcChanged: requestPaint()
             on_VtChanged: requestPaint()
             on_SbChanged: requestPaint()
+            on_S2Changed: requestPaint()
             on_SgChanged: requestPaint()
             Component.onCompleted: requestPaint()
 
             onPaint: {
                 const ctx = getContext("2d")
                 ctx.clearRect(0, 0, width, height)
-                const cx = width/2, cy = height/2, r = 33, lw = 6
+                const cx = width/2, cy = height/2, r = 37, lw = 6
                 const S = 0.75*Math.PI, E = 2.25*Math.PI
                 const onS = Theme.cOnSecondary
                 ctx.lineWidth = lw; ctx.lineCap = "round"
@@ -528,23 +637,31 @@ Item {
                 ctx.textAlign = "center"
                 ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.94).toString()
                 if (_sb) {
-                    ctx.font = "bold 15px '" + Config.labelFont + "'"
+                    ctx.font = "bold 16px '" + Config.labelFont + "'"
                     ctx.textBaseline = "bottom"
-                    ctx.fillText(_vt, cx, cy - 2)
+                    ctx.fillText(_vt, cx, _s2 ? cy - 3 : cy - 2)
                     if (_sg) {
                         // Battery charge/discharge glyph: drawn with the icon
                         // font. Shifted ~1px left to cancel the glyph's extra
                         // left side-bearing (advance-width centering sits right).
-                        ctx.font = "12px '" + Config.fontFamily + "'"
+                        ctx.font = "13px '" + Config.fontFamily + "'"
                         ctx.textBaseline = "top"
                         ctx.fillText(_sb, cx - 1, cy + 1)
                     } else {
+                        ctx.font = "11px '" + Config.labelFont + "'"
+                        ctx.textBaseline = "top"
+                        ctx.fillText(_sb, cx, _s2 ? cy - 1 : cy)
+                    }
+                    if (_s2) {
+                        // Second telemetry line, tonal-dimmed (Material You
+                        // supporting-text role); stays clear of the gap glyph.
                         ctx.font = "10px '" + Config.labelFont + "'"
                         ctx.textBaseline = "top"
-                        ctx.fillText(_sb, cx, cy)
+                        ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.7).toString()
+                        ctx.fillText(_s2, cx, cy + 11)
                     }
                 } else {
-                    ctx.font = "bold 15px '" + Config.labelFont + "'"
+                    ctx.font = "bold 16px '" + Config.labelFont + "'"
                     ctx.textBaseline = "middle"
                     ctx.fillText(_vt, cx, cy - 5)
                 }
@@ -571,11 +688,11 @@ Item {
 
 
 
-    // ── Compact gauge (widget) — value+sub inside the ring, glyph in the gap ──
-    // Minimal grid cell mirroring the popup layout but smaller: the ring carries
-    // the value (large) with an optional sub line beneath it, and the metric's
-    // glyph sits in the open bottom gap. No labels, and (unlike the popup GPUs)
-    // the widget always shows the glyph rather than a vendor name.
+    // ── Compact gauge (widget) — value+sub+sub2 stacked inside the ring ─────
+    // Mirrors the popup ArcGauge paint layout (value bold, sub line, dimmed
+    // sub2 line stacked vertically) at a slightly smaller ring, so secondary
+    // and tertiary telemetry never overflow the arc. The metric's glyph sits
+    // in the open bottom gap; no labels / vendor names in the widget.
     component CompactGauge: Item {
         id: cg
         property real   value:    0
@@ -583,14 +700,17 @@ Item {
         property string gapText:  ""     // widget ignores this — always shows the glyph
         property string valStr:   "--"
         property string sub:      ""
+        property string sub2:     ""     // second telemetry line (temp / watts)
         property bool   subGlyph: false  // sub is a Nerd-Font icon (battery charge) → bigger + icon font
         property color  arcColor: Theme.cPrimary
-        property int    ringSize: 68
+        property int    ringSize: 84
 
-        implicitWidth:  88
-        implicitHeight: ringSize + 6
+        implicitWidth:  ringSize + 12
+        implicitHeight: ringSize + 8
 
-        Behavior on value { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
+        // No easing here: the pinned widget is ambient and always-on, so each
+        // btop-cadence update snaps instead of starting a 60fps canvas repaint
+        // burst every poll. The popup ArcGauge keeps the 800ms ease.
 
         // Small arc ring: value (+ optional sub) centered inside.
         Canvas {
@@ -602,18 +722,20 @@ Item {
             property color  _ac: cg.arcColor
             property string _vt: cg.valStr
             property string _sb: cg.sub
+            property string _s2: cg.sub2
             property bool   _sg: cg.subGlyph
             on_VChanged:  requestPaint()
             on_AcChanged: requestPaint()
             on_VtChanged: requestPaint()
             on_SbChanged: requestPaint()
+            on_S2Changed: requestPaint()
             on_SgChanged: requestPaint()
             Component.onCompleted: requestPaint()
 
             onPaint: {
                 const ctx = getContext("2d")
                 ctx.clearRect(0, 0, width, height)
-                const cx = width/2, cy = height/2, lw = 5, r = cx - lw
+                const cx = width/2, cy = height/2, r = cx - 8, lw = 6
                 const S = 0.75*Math.PI, E = 2.25*Math.PI
                 const onS = Theme.cOnSecondary
                 ctx.lineWidth = lw; ctx.lineCap = "round"
@@ -624,29 +746,36 @@ Item {
                     ctx.beginPath(); ctx.arc(cx, cy, r, S, S + _v*(E-S))
                     ctx.strokeStyle = _ac.toString(); ctx.stroke()
                 }
-                // Value + optional sub inside the ring, nudged up for the gap glyph.
-                ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.92).toString()
+                // Same stacked interior as the popup ArcGauge: value bold, sub
+                // beneath it, dimmed sub2 third — each line stays inside the
+                // ring interior so telemetry never crosses the arc stroke.
                 ctx.textAlign = "center"
-                const vpx = Math.round(width*0.24)
+                ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.94).toString()
                 if (_sb) {
-                    ctx.font = "bold " + vpx + "px '" + Config.labelFont + "'"
+                    ctx.font = "bold 16px '" + Config.labelFont + "'"
                     ctx.textBaseline = "bottom"
-                    ctx.fillText(_vt, cx, cy)
+                    ctx.fillText(_vt, cx, _s2 ? cy - 3 : cy - 2)
                     if (_sg) {
                         // Battery charge/discharge glyph: icon font, shifted ~1px
                         // left to cancel the glyph's extra left side-bearing.
-                        ctx.font = Math.round(width*0.19) + "px '" + Config.fontFamily + "'"
+                        ctx.font = "13px '" + Config.fontFamily + "'"
                         ctx.textBaseline = "top"
                         ctx.fillText(_sb, cx - 1, cy + 1)
                     } else {
-                        ctx.font = Math.round(width*0.15) + "px '" + Config.labelFont + "'"
+                        ctx.font = "11px '" + Config.labelFont + "'"
                         ctx.textBaseline = "top"
-                        ctx.fillText(_sb, cx, cy + 1)
+                        ctx.fillText(_sb, cx, _s2 ? cy - 1 : cy)
+                    }
+                    if (_s2) {
+                        ctx.font = "10px '" + Config.labelFont + "'"
+                        ctx.textBaseline = "top"
+                        ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.7).toString()
+                        ctx.fillText(_s2, cx, cy + 10)
                     }
                 } else {
-                    ctx.font = "bold " + vpx + "px '" + Config.labelFont + "'"
+                    ctx.font = "bold 16px '" + Config.labelFont + "'"
                     ctx.textBaseline = "middle"
-                    ctx.fillText(_vt, cx, cy - 3)
+                    ctx.fillText(_vt, cx, cy - 5)
                 }
             }
         }
@@ -655,9 +784,9 @@ Item {
         Text {
             visible: cg.glyph !== ""
             text: cg.glyph; color: Theme.cOnSecondary
-            font.pixelSize: 13; font.family: Config.fontFamily
+            font.pixelSize: 14; font.family: Config.fontFamily
             anchors.horizontalCenter: cgRing.horizontalCenter
-            anchors.bottom: cgRing.bottom; anchors.bottomMargin: 5
+            anchors.bottom: cgRing.bottom; anchors.bottomMargin: 6
         }
     }
 
@@ -671,9 +800,11 @@ Item {
         id: wdc
         required property var root
         required property var dial
-        implicitWidth: 100
-        implicitHeight: 82
-        radius: 16
+        implicitWidth: 108
+        implicitHeight: 108
+        // Circular card per dial: square tile + radius 99 clamps to half the
+        // side, so every background is a true circle (widget design language).
+        radius: 99
         color: Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g,
                        Theme.cSurfaceTint.b, 0.65)
         border.width: 1
@@ -687,6 +818,7 @@ Item {
             subGlyph: (wdc.dial && wdc.dial.subGlyph) === true
             valStr:   wdc.dial ? wdc.dial.valStr : "--"
             sub:      wdc.dial ? wdc.dial.sub : ""
+            sub2:     wdc.dial ? (wdc.dial.sub2 || "") : ""
             arcColor: wdc.dial ? wdc.dial.arcColor : Theme.cPrimary
         }
     }
@@ -749,11 +881,11 @@ Item {
         readonly property bool _hasOddRemainder: _dials.length % 2 === 1
         readonly property int _rowCount: Math.ceil(_dials.length / 2)
 
-        implicitWidth: 88 * 2 + 12 + 24
+        implicitWidth: 96 * 2 + 12 + 24
         // Row stack + spacing + 24px internal padding (12 top + 12 bottom) + 28px footer
         implicitHeight: compact
-            ? (_rowCount * 66 + Math.max(0, _rowCount - 1) * 10 + 24 + 28)
-            : (_rowCount * 84 + Math.max(0, _rowCount - 1) * 10 + 24 + 28)
+            ? (_rowCount * 74 + Math.max(0, _rowCount - 1) * 10 + 24 + 28)
+            : (_rowCount * 92 + Math.max(0, _rowCount - 1) * 10 + 24 + 28)
 
         ColumnLayout {
             id: dialsCol
@@ -764,7 +896,7 @@ Item {
                 topMargin: 12
                 bottomMargin: 12
             }
-            width: 88 * 2 + 12
+            width: 96 * 2 + 12
             spacing: compact ? 6 : 10
 
             // 2-column paired rows (popup only)
@@ -784,6 +916,7 @@ Item {
                         subGlyph: (d && d.subGlyph) === true
                         valStr:   d ? d.valStr : "--"
                         sub:      d ? d.sub : ""
+                        sub2:     d ? (d.sub2 || "") : ""
                         arcColor: d ? d.arcColor : Theme.cPrimary
                     }
 
@@ -795,6 +928,7 @@ Item {
                         subGlyph: (d && d.subGlyph) === true
                         valStr:   d ? d.valStr : "--"
                         sub:      d ? d.sub : ""
+                        sub2:     d ? (d.sub2 || "") : ""
                         arcColor: d ? d.arcColor : Theme.cPrimary
                     }
                 }
@@ -804,8 +938,8 @@ Item {
             Item {
                 visible: cardRoot._hasOddRemainder && !cardRoot.compact
                 Layout.alignment: Qt.AlignHCenter
-                implicitWidth: 88
-                implicitHeight: 84
+                implicitWidth: 96
+                implicitHeight: 92
 
                 ArcGauge {
                     anchors.centerIn: parent
@@ -816,6 +950,7 @@ Item {
                     subGlyph: (d && d.subGlyph) === true
                     valStr:   d ? d.valStr : "--"
                     sub:      d ? d.sub : ""
+                    sub2:     d ? (d.sub2 || "") : ""
                     arcColor: d ? d.arcColor : Theme.cPrimary
                 }
             }
@@ -837,6 +972,7 @@ Item {
                         subGlyph: (d && d.subGlyph) === true
                         valStr:   d ? d.valStr : "--"
                         sub:      d ? d.sub : ""
+                        sub2:     d ? (d.sub2 || "") : ""
                         arcColor: d ? d.arcColor : Theme.cPrimary
                     }
 
@@ -848,6 +984,7 @@ Item {
                         subGlyph: (d && d.subGlyph) === true
                         valStr:   d ? d.valStr : "--"
                         sub:      d ? d.sub : ""
+                        sub2:     d ? (d.sub2 || "") : ""
                         arcColor: d ? d.arcColor : Theme.cPrimary
                     }
                 }
@@ -857,8 +994,8 @@ Item {
             Item {
                 visible: cardRoot.compact && cardRoot._hasOddRemainder
                 Layout.alignment: Qt.AlignHCenter
-                implicitWidth: 88
-                implicitHeight: 66
+                implicitWidth: 96
+                implicitHeight: 74
 
                 CompactGauge {
                     anchors.centerIn: parent
@@ -869,6 +1006,7 @@ Item {
                     subGlyph: (d && d.subGlyph) === true
                     valStr:   d ? d.valStr : "--"
                     sub:      d ? d.sub : ""
+                    sub2:     d ? (d.sub2 || "") : ""
                     arcColor: d ? d.arcColor : Theme.cPrimary
                 }
             }
@@ -1137,8 +1275,8 @@ Item {
 
                 GridLayout {
                     columns: 2
-                    columnSpacing: 8
-                    rowSpacing: 8
+                    columnSpacing: 10
+                    rowSpacing: 10
 
                     Repeater {
                         // Stable int model — delegates persist across the 2s poll

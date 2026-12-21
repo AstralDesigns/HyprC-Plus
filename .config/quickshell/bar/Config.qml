@@ -126,6 +126,30 @@ QtObject {
         }
     }
 
+    // ── Cross-process live reload ──────────────────────────────────────
+    // The launcher runs in its own qs process and instantiates this same
+    // singleton; QSettings has no change notification, so watch the backing
+    // file and pull external writes (CC sliders in the bar process) into this
+    // instance — border width/color and popup backgrounds stay synced live.
+    // Self-writes are counted and skipped so our own flush echo never
+    // clobbers pending in-memory edits.
+    property int _selfWrites: 0
+    property FileView _settingsWatch: FileView {
+        path: cfg._settings ? cfg._settings.fileName : ""
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            if (cfg._selfWrites > 0) { cfg._selfWrites--; return }
+            // Pending unsaved local edits win over a remote flush: applying
+            // disk now would clobber them (and our own later flush would then
+            // propagate the stale values back).
+            if (cfg._persistSig() !== cfg._lastSig) return
+            cfg._settings.sync()
+            cfg._loadSettings()
+        }
+    }
+
     // ── Media equalizer (EasyEffects) persistence ────────────────────────
     property var eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     // 10 band gains, dB
@@ -1292,6 +1316,7 @@ QtObject {
 
     // Serialize all persisted values into the QSettings backend.
     function _saveSettings() {
+        _selfWrites++;
         var p = _persistPairs();
         for (var i = 0; i < p.length; i++) _settings.setValue(p[i][0], p[i][1])
     }

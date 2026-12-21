@@ -7,7 +7,7 @@ import Quickshell.Io
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  HCCLauncherState.qml — qs app-launcher visibility + tab selection.
-//  (Named HCC- prefix to avoid clashing with the existing LauncherState.)
+//  (Named HCC- prefix to avoid clashing with the legacy LauncherState, since removed.)
 //
 //  Honors the GJS tab-select contract (app-launcher.js ~8219): env
 //  HYPRCANDY_LAUNCHER_TAB or an explicit open(tab) request beat lastTab; the
@@ -47,6 +47,12 @@ QtObject {
     // tab: "" → honor env/tab-file/lastTab; explicit id → override all but
     // the tab-select file (external requests win, matching GJS).
     function open(tab: string) {
+        // Revive the detached launcher process if it died (crash/kill): every
+        // opener (bar IPC keybinds, dock start button) goes through here, so
+        // keybinds keep working without a bar reload. -n (no-duplicate) exits
+        // immediately when an instance is already running.
+        Quickshell.execDetached(["qs", "-n", "-p",
+            Quickshell.env("HOME") + "/.config/quickshell/bar/launcher-shell.qml"])
         const envTab = Quickshell.env("HYPRCANDY_LAUNCHER_TAB")
         let t = (tab && tab.length) ? tab
               : (envTab && tabs.indexOf(envTab) !== -1) ? envTab
@@ -55,6 +61,7 @@ QtObject {
         visible = true
         _writeState()
         opened()
+        _publish()
         // Async: if a tab-select file exists it wins, then gets unlinked.
         _tabFileView.reload()
     }
@@ -72,12 +79,14 @@ QtObject {
         visible = false
         _writeState()
         closed()
+        _publish()
     }
 
     function setTab(tab) {
         if (tabs.indexOf(tab) !== -1) {
             activeTab = tab
             lastTab = tab
+            _publish()
         }
     }
 
@@ -106,5 +115,48 @@ QtObject {
     function _writeState() {
         _stateWriter._content = visible ? "open\n" : "closed\n"
         _stateWriter.running = true
+    }
+
+    // ── Cross-process sync (launcher detached into `qs -c launcher`) ───────
+    // The bar process (IPC keybinds, DockWindow reveal coordination) and the
+    // launcher process (the window itself) each instantiate this singleton;
+    // a watched runtime JSON keeps visible/tab/iconMode identical in both.
+    // Remote applies never re-publish (echo guard) and fire opened/closed on
+    // visibility transitions so in-process Connections keep working.
+    readonly property string _syncPath: _runtimeDir + "/hyprcandy-launcher-sync.json"
+    property bool _applyingRemote: false
+
+    property FileView _syncView: FileView {
+        path: root._syncPath
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            var s = null
+            try { s = JSON.parse(text()) } catch (e) { return }
+            if (!s || typeof s !== "object") return
+            root._applyingRemote = true
+            const wasVisible = root.visible
+            if (typeof s.activeTab === "string" && root.tabs.indexOf(s.activeTab) !== -1) root.activeTab = s.activeTab
+            if (typeof s.lastTab === "string" && root.tabs.indexOf(s.lastTab) !== -1) root.lastTab = s.lastTab
+            if (s.iconMode === "nerd" || s.iconMode === "emoji") root.iconMode = s.iconMode
+            if (typeof s.visible === "boolean") root.visible = s.visible
+            root._applyingRemote = false
+            if (root.visible !== wasVisible) { root.visible ? root.opened() : root.closed() }
+        }
+    }
+
+    property Process _syncWriter: Process {
+        command: ["python3", "-c",
+            "import sys; open(sys.argv[1],'w').write(sys.argv[2])",
+            root._syncPath, root._syncWriter._content]
+        property string _content: ""
+    }
+    function _publish() {
+        if (_applyingRemote) return
+        _syncWriter._content = JSON.stringify({
+            visible: visible, activeTab: activeTab, lastTab: lastTab, iconMode: iconMode
+        })
+        _syncWriter.running = true
     }
 }

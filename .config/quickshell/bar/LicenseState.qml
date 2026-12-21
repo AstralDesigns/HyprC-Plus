@@ -7,7 +7,8 @@ import Quickshell.Io
 // ── HyprCandy+ LicenseState ───────────────────────────────────────────────
 // Single source of truth for activation status.
 // Read by shell.qml Loader gates and CC tab-forcing logic.
-// Written by ControlCenterPopup when Gumroad verification succeeds/fails.
+// Static shipped licence: the ISO seeds cc-license-v1 with status=active, so
+// no network verification runs anymore; this singleton just reads that state.
 //
 // On deactivate (or first load when not active) we also write activeTab=6
 // directly into hyprcandy-bar.conf via sed so the CC opens on the activation
@@ -53,19 +54,19 @@ QtObject {
         _tabProc.running = true
     }
 
-    // Called by ControlCenterPopup after a successful Gumroad verification
+    // Retained API; the shipped ISO licence is already active in Settings.
     function activate() {
         _s.licenseStatus = "active"
         _clearTab6()
     }
 
-    // Called by ControlCenterPopup after a failed/revoked verification
+    // Retained API; unused since verification was removed (static licence).
     function deactivate() {
         _s.licenseStatus = "invalid"
         _forceTab6()
     }
 
-    // Called by ControlCenterPopup after a manual deactivation (migration)
+    // Retained API; unused since deactivation was removed (static licence).
     function reset() {
         _s.licenseStatus = ""
         _forceTab6()
