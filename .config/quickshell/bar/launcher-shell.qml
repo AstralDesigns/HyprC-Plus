@@ -58,7 +58,10 @@ import QtCore
 import Quickshell
 import Quickshell.Io
 
-Item {
+// ShellRoot (not Item): a plain Item root makes quickshell spawn an implicit
+// blank default top-level window at process start; ShellRoot hosts the loader
+// and watchers without creating any window of its own (same as bar/shell.qml).
+ShellRoot {
     id: root
 
     // ── qt6ct icon_theme watcher — kill+restart on theme change ────────────
