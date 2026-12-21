@@ -148,7 +148,9 @@ Item {
                 const url       = p.length > 2 ? p[2].trim() : ""
                 const title     = p.length > 3 ? p[3].trim() : ""
                 const artist    = p.length > 4 ? p[4].trim() : ""
-                const shuffle   = (p.length > 5 ? p[5].trim() : "off").toLowerCase()
+                // playerctl prints shuffle as true/false; normalise to on/off
+                // so the active-ring test (=== "on") matches like loop does.
+                const shuffle   = ((p.length > 5 ? p[5].trim() : "off").toLowerCase() === "true") ? "on" : "off"
                 const loop      = (p.length > 6 ? p[6].trim() : "none").toLowerCase()
 
                 let list = scope.mediaPlayers.slice()
