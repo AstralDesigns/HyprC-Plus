@@ -916,31 +916,29 @@ Item {
                         delegate: Rectangle {
                             required property var modelData
                             required property int index
-                            width: 30; height: 30; radius: 6
+                            width: 30; height: 30; radius: width / 2
                             readonly property bool isCenter: index === 2
                             readonly property bool isActive: modelData.a
-                            color: bma.containsMouse
-                                ? (isActive
-                                    ? Qt.rgba(Theme.SurfaceTint.r, Theme.cSurfaceTint.g, Theme.cSurfaceTint.b, 0.75)
-                                    : (isCenter
-                                        ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.75)
-                                        : Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.75)))
-                                : (isActive
-                                    ? Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g, Theme.cSurfaceTint.b, 0.75)
-                                    : Qt.rgba(Theme.cOnPrimary.r, Theme.cOnPrimary.g, Theme.cOnPrimary.b, 0.75))
-                            border.width: isActive ? 2 : 1
-                            border.color: isActive
-                                ? Theme.cPrimary
-                                : (isCenter
-                                    ? Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.65)
-                                    : Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.50))
+                            // Material You icon buttons: centre = SurfaceTint fill with an
+                            // OnSecondary glyph, others = OnSecondary fill with a SurfaceTint
+                            // glyph. Hover dims fill+glyph to 0.75, press snaps back to 1.0;
+                            // only the play/pause glyph itself swaps with playback state.
+                            readonly property real _alpha: bma.pressed ? 1.0 : (bma.containsMouse ? 0.75 : 1.0)
+                            color: isCenter
+                                ? Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g, Theme.cSurfaceTint.b, _alpha)
+                                : Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, _alpha)
+                            // Active shuffle/loop keeps a tint ring so state stays readable.
+                            border.width: isActive ? 2 : 0
+                            border.color: Theme.cSurfaceTint
                             Behavior on color { ColorAnimation { duration: 100 } }
                             Text {
                                 anchors.centerIn: parent
                                 text: modelData.i
-                                font.pixelSize: 14; font.family: "Symbols Nerd Font Mono"
-                                color: bma.containsMouse || parent.isActive
-                                    ? Theme.SurfaceTint : Theme.cPrimary
+                                // Uniform glyph size ~3/4 of the old 14px transport icons.
+                                font.pixelSize: 11; font.family: "Symbols Nerd Font Mono"
+                                color: isCenter
+                                    ? Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, parent._alpha)
+                                    : Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g, Theme.cSurfaceTint.b, parent._alpha)
                                 Behavior on color { ColorAnimation { duration: 100 } }
                             }
                             MouseArea {

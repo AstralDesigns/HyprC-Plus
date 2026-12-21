@@ -1886,30 +1886,25 @@ ShellRoot {
                                                 delegate: Rectangle {
                                                     required property var modelData
                                                     required property int index
-                                                    width:30; height:30; radius:6
+                                                    width:30; height:30; radius: width / 2
                                                     readonly property bool isCenter: index === 2
                                                     readonly property bool isActive: modelData.a
-                                                    color: bma.containsMouse
-                                                        ? (isActive
-                                                            ? Qt.rgba(root.SurfaceTint.r,root.SurfaceTint.g,root.SurfaceTint.b,0.75)
-                                                            : (isCenter
-                                                                ? Qt.rgba(root.cPrimary.r,root.cPrimary.g,root.cPrimary.b,0.75)
-                                                                : Qt.rgba(root.cPrimary.r,root.cPrimary.g,root.cPrimary.b,0.75)))
-                                                        : (isActive
-                                                            ? Qt.rgba(root.SurfaceTint.r,root.SurfaceTint.g,root.SurfaceTint.b,0.75)
-                                                            : Qt.rgba(root.cOnPrimary.r,root.cOnPrimary.g,root.cOnPrimary.b,0.75))
-                                                    border.width: isActive ? 2 : 1
-                                                    border.color: isActive
-                                                        ? root.cPrimary
-                                                        : (isCenter
-                                                            ? Qt.rgba(root.cOnSurf.r,root.cOnSurf.g,root.cOnSurf.b,0.65)
-                                                            : Qt.rgba(root.cPrimary.r,root.cPrimary.g,root.cPrimary.b,0.50))
+                                                    // Material You: centre = surface-tint (cPrimary) fill +
+                                                    // OnSecondary glyph; others = OnSecondary fill + tint glyph.
+                                                    // Hover 0.75 alpha, press back to 1.0; glyph swaps only play/pause.
+                                                    readonly property real _alpha: bma.pressed ? 1.0 : (bma.containsMouse ? 0.75 : 1.0)
+                                                    color: isCenter
+                                                        ? Qt.rgba(root.cPrimary.r,root.cPrimary.g,root.cPrimary.b,_alpha)
+                                                        : Qt.rgba(root.cOnSecondary.r,root.cOnSecondary.g,root.cOnSecondary.b,_alpha)
+                                                    border.width: isActive ? 2 : 0
+                                                    border.color: root.cPrimary
                                                     Behavior on color { ColorAnimation{duration:100} }
                                                     Text {
                                                         anchors.centerIn:parent
-                                                        text: modelData.i; font.pixelSize:14; font.family:"Symbols Nerd Font Mono"
-                                                        color: bma.containsMouse || parent.isActive
-                                                            ? root.SurfaceTint : root.cPrimary
+                                                        text: modelData.i; font.pixelSize:11; font.family:"Symbols Nerd Font Mono"
+                                                        color: isCenter
+                                                            ? Qt.rgba(root.cOnSecondary.r,root.cOnSecondary.g,root.cOnSecondary.b,parent._alpha)
+                                                            : Qt.rgba(root.cPrimary.r,root.cPrimary.g,root.cPrimary.b,parent._alpha)
                                                         Behavior on color { ColorAnimation{duration:100} }
                                                     }
                                                     MouseArea { id:bma; anchors.fill:parent; hoverEnabled:true; onClicked: root.playerAction(modelData.c) }

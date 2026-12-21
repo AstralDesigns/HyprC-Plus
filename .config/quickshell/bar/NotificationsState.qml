@@ -19,7 +19,16 @@ Item {
     // The history panel is an island panel and excludes the rest, in every bar
     // mode. Toasts are not: they arrive unprompted and must never close a panel
     // the user is reading, so only this property announces.
-    onHistoryVisibleChanged: if (historyVisible) FusedPopups.closeOtherPanels("notif")
+    onHistoryVisibleChanged: {
+        if (historyVisible) {
+            FusedPopups.closeOtherPanels("notif")
+            // The history panel lists the same notices as cards — including
+            // live controls for unanswered prompts — so the toast stack gets
+            // out of the way entirely: mid-drain progress cards and the static
+            // prompt/critical cards that never expire on their own alike.
+            ns.notifications = []
+        }
+    }
     property bool dndEnabled: false
 
     function toggle()        { ns.historyVisible = !ns.historyVisible }
@@ -78,6 +87,26 @@ Item {
         actionInvokerProc._nid = notif._daemonId
         actionInvokerProc._key = key
         if (!actionInvokerProc.running) actionInvokerProc.running = true
+    }
+
+    // ── Prompt / action lifecycle ─────────────────────────────────────────
+    // Answering a prompt (toast or history card) retires its live controls in
+    // history; the card itself stays as a record of the request.
+    function markPromptResolved(id) {
+        ns.history = ns.history.map(function(n) {
+            return n.id === id ? Object.assign({}, n, { promptResolved: true }) : n
+        })
+    }
+    function resolvePrompt(notif, cmd) {
+        ns.btAgentSend(cmd)
+        ns.markPromptResolved(notif.id)
+        ns.dismissNotification(notif.id)
+    }
+    // Same retirement for daemon action buttons invoked from a history card.
+    function markActionTaken(id) {
+        ns.history = ns.history.map(function(n) {
+            return n.id === id ? Object.assign({}, n, { actionTaken: true }) : n
+        })
     }
 
     // ── Icon glyph resolver ───────────────────────────────────────────────
@@ -141,11 +170,13 @@ Item {
             ns.notifications = q
         }
 
-        // NotificationsState.qml — the "History — group + bump" block. All non-prompt notifications go here.
-        if (!n.isPrompt && n.category !== "system.volume") {
+        // NotificationsState.qml — the "History — group + bump" block. Prompts
+        // join history too (each request as its own card, never merged) so they
+        // stay answerable from the panel after opening it clears the toasts.
+        if (n.category !== "system.volume") {
             const h = ns.history.slice()
             const isMedia = n.category === "media.playing"
-            const hi = isMedia
+            const hi = n.isPrompt ? -1 : isMedia
                 ? h.findIndex(function(x) { return x.category === "media.playing" })
                 : h.findIndex(function(x) { return x.groupKey === n.groupKey })
             if (hi >= 0) {
@@ -743,9 +774,17 @@ Item {
                 icon: "bluetooth", urgency: 2, category: "bt" })
             break
         case "pair_cancelled":
-            if (ev.mac) ns.notifications = ns.notifications.filter(function(n) {
-                return !(n.isPrompt && n.promptMac === ev.mac)
-            })
+            if (ev.mac) {
+                ns.notifications = ns.notifications.filter(function(n) {
+                    return !(n.isPrompt && n.promptMac === ev.mac)
+                })
+                // Retire the live controls on any still-open request for this
+                // device so history cannot offer a stale accept/reject.
+                ns.history = ns.history.map(function(n) {
+                    return (n.isPrompt && n.promptMac === ev.mac && !n.promptResolved)
+                        ? Object.assign({}, n, { promptResolved: true }) : n
+                })
+            }
             ns.addNotification({ summary: "Bluetooth", body: "Pairing cancelled",
                 icon: "bluetooth", urgency: 1, category: "bt" })
             break

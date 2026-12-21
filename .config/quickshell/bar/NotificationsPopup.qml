@@ -298,8 +298,7 @@ Item {
                                         font.family:Config.fontFamily; font.weight:Font.Medium }
                                     MouseArea { id:pcA; anchors.fill:parent; hoverEnabled:true; cursorShape:Qt.PointingHandCursor
                                         onClicked: {
-                                            NotificationsState.btAgentSend("accept_pair "+notif.promptMac)
-                                            NotificationsState.dismissNotification(notif.id)
+                                            NotificationsState.resolvePrompt(notif,"accept_pair "+notif.promptMac)
                                             NotificationsState.addNotification({summary:"Bluetooth",body:"Paired with "+notif.promptName,icon:"bluetooth",urgency:1,category:"bt"})
                                         } } }
                                 Rectangle { height:32; implicitWidth:80; radius:8
@@ -308,10 +307,7 @@ Item {
                                     Behavior on color { ColorAnimation{duration:100} }
                                     Text { anchors.centerIn:parent; text:"×  Reject"; color:pcR.containsMouse?Theme.cOnPrim:Theme.cErr; font.pixelSize:11 }
                                     MouseArea { id:pcR; anchors.fill:parent; hoverEnabled:true; cursorShape:Qt.PointingHandCursor
-                                        onClicked: {
-                                            NotificationsState.btAgentSend("reject_pair "+notif.promptMac)
-                                            NotificationsState.dismissNotification(notif.id)
-                                        } } } } }
+                                        onClicked: NotificationsState.resolvePrompt(notif,"reject_pair "+notif.promptMac) } } } }
 
                         // BT Authorize
                         RowLayout { visible:notif.isPrompt && notif.promptType==="pair_authorize"
@@ -323,8 +319,7 @@ Item {
                                     font.family:Config.fontFamily; font.weight:Font.Medium }
                                 MouseArea { id:paA; anchors.fill:parent; hoverEnabled:true; cursorShape:Qt.PointingHandCursor
                                     onClicked: {
-                                        NotificationsState.btAgentSend("accept_pair "+notif.promptMac)
-                                        NotificationsState.dismissNotification(notif.id)
+                                        NotificationsState.resolvePrompt(notif,"accept_pair "+notif.promptMac)
                                         NotificationsState.addNotification({summary:"Bluetooth",body:"Paired with "+notif.promptName,icon:"bluetooth",urgency:1,category:"bt"})
                                     } } }
                             Rectangle { height:32; implicitWidth:80; radius:8
@@ -333,10 +328,7 @@ Item {
                                 Behavior on color { ColorAnimation{duration:100} }
                                 Text { anchors.centerIn:parent; text:"Reject"; color:paR.containsMouse?Theme.cOnPrim:Theme.cErr; font.pixelSize:11 }
                                 MouseArea { id:paR; anchors.fill:parent; hoverEnabled:true; cursorShape:Qt.PointingHandCursor
-                                    onClicked: {
-                                        NotificationsState.btAgentSend("reject_pair "+notif.promptMac)
-                                        NotificationsState.dismissNotification(notif.id)
-                                    } } } }
+                                    onClicked: NotificationsState.resolvePrompt(notif,"reject_pair "+notif.promptMac) } } }
 
                         // BT PIN
                         ColumnLayout { visible:notif.isPrompt && notif.promptType==="pair_pin"
@@ -353,7 +345,7 @@ Item {
                                         font.pixelSize:15
                                         font.letterSpacing:4
                                         inputMethodHints:Qt.ImhDigitsOnly
-                                        onAccepted: { if(text.length>0){NotificationsState.btAgentSend("pin_pair "+notif.promptMac+" "+text);NotificationsState.dismissNotification(notif.id)} } }
+                                        onAccepted: { if(text.length>0) NotificationsState.resolvePrompt(notif,"pin_pair "+notif.promptMac+" "+text) } }
                                     Text { anchors.centerIn:pinIn; text:"PIN"; color:Qt.rgba(Theme.cOnSurfVar.r,Theme.cOnSurfVar.g,Theme.cOnSurfVar.b,0.45); font.pixelSize:13
                                         visible:pinIn.text.length===0 && !pinIn.activeFocus }
                                     Component.onCompleted: pinIn.forceActiveFocus() }
@@ -362,11 +354,11 @@ Item {
                                     Behavior on color{ColorAnimation{duration:100}}
                                     Text { anchors.centerIn:parent; text:"OK"; color:Theme.cOnPrim; font.pixelSize:12; font.weight:Font.Bold }
                                     MouseArea { id:pOk; anchors.fill:parent; hoverEnabled:true; cursorShape:Qt.PointingHandCursor
-                                        onClicked: { if(pinIn.text.length>0){NotificationsState.btAgentSend("pin_pair "+notif.promptMac+" "+pinIn.text);NotificationsState.dismissNotification(notif.id)} } } }
+                                        onClicked: { if(pinIn.text.length>0) NotificationsState.resolvePrompt(notif,"pin_pair "+notif.promptMac+" "+pinIn.text) } } }
                                 Rectangle { height:34; width:64; radius:8; color:Qt.rgba(Theme.cErr.r,Theme.cErr.g,Theme.cErr.b,0.15); border.width:1; border.color:Qt.rgba(Theme.cErr.r,Theme.cErr.g,Theme.cErr.b,0.4)
                                     Text { anchors.centerIn:parent; text:"Cancel"; color:Theme.cErr; font.pixelSize:11 }
                                     MouseArea { anchors.fill:parent; cursorShape:Qt.PointingHandCursor
-                                        onClicked: { NotificationsState.btAgentSend("reject_pair "+notif.promptMac); NotificationsState.dismissNotification(notif.id) } } } } }
+                                        onClicked: NotificationsState.resolvePrompt(notif,"reject_pair "+notif.promptMac) } } } }
 
                         // File transfer
                         RowLayout { visible:notif.isPrompt && notif.promptType==="file_accept"
@@ -382,9 +374,7 @@ Item {
                                         var fname = notif.promptFilename || "file"
                                         var fsize = notif.promptSize || ""
                                         var transfer = notif.promptTransfer || ""
-                                        var nid = notif.id
-                                        NotificationsState.btAgentSend("accept_file "+transfer)
-                                        NotificationsState.dismissNotification(nid)
+                                        NotificationsState.resolvePrompt(notif,"accept_file "+transfer)
                                         NotificationsState.addNotification({summary:"Receiving file…",body:fname+(fsize?" ("+fsize+")":""),icon:"bluetooth",urgency:1,category:"bt"})
                                     } } }
                             Rectangle { height:32; implicitWidth:80; radius:8
@@ -393,7 +383,7 @@ Item {
                                 Behavior on color{ColorAnimation{duration:100}}
                                 Text { anchors.centerIn:parent; text:"Decline"; color:faR.containsMouse?Theme.cOnPrim:Theme.cErr; font.pixelSize:11 }
                                 MouseArea { id:faR; anchors.fill:parent; hoverEnabled:true; cursorShape:Qt.PointingHandCursor
-                                    onClicked: { if(!notif) return; NotificationsState.btAgentSend("reject_file "+notif.promptTransfer); NotificationsState.dismissNotification(notif.id) } } }
+                                    onClicked: { if(!notif) return; NotificationsState.resolvePrompt(notif,"reject_file "+notif.promptTransfer) } } }
                             Text { visible:(notif.promptSize||"")!==""; text:notif.promptSize||""; color:Theme.cOnSurfVar; font.pixelSize:10 } }
 
                         // Action buttons
@@ -751,6 +741,62 @@ Item {
                             property bool _dismissing: false
                             property bool _swipeLock: false
                             property var _flickable: histFlickable
+                            // Unanswered prompts keep live controls here after the
+                            // toast stack auto-hides when the panel opens.
+                            readonly property bool _promptOpen: notif.isPrompt && !notif.promptResolved
+                            // Binary accept/reject-style daemon action pairs get the
+                            // same minimal circles; other action sets keep label pills.
+                            readonly property var _choice: {
+                                if (notif.isPrompt || notif.actionTaken) return null
+                                const acts = (notif.actions || []).filter(function(a) { return a.key !== "default" })
+                                if (acts.length !== 2) return null
+                                const pos = /\b(accept|yes|confirm|allow|approve|agree|ok)\b/
+                                const neg = /\b(reject|no|deny|cancel|decline|dismiss|ignore)\b/
+                                let yes = null, no = null
+                                for (let i = 0; i < acts.length; i++) {
+                                    const t = ((acts[i].key || "") + " " + (acts[i].label || "")).toLowerCase()
+                                    if (pos.test(t)) yes = acts[i].key
+                                    else if (neg.test(t)) no = acts[i].key
+                                }
+                                return (yes !== null && no !== null) ? { yes: yes, no: no } : null
+                            }
+                            function _acceptChoice() {
+                                if (notif.isPrompt) {
+                                    if (notif.promptType === "pair_pin") {
+                                        if (histPinIn.text.length > 0)
+                                            NotificationsState.resolvePrompt(notif, "pin_pair " + notif.promptMac + " " + histPinIn.text)
+                                        return
+                                    }
+                                    if (notif.promptType === "file_accept") {
+                                        NotificationsState.resolvePrompt(notif, "accept_file " + (notif.promptTransfer || ""))
+                                        NotificationsState.addNotification({ summary: "Receiving file…",
+                                            body: (notif.promptFilename || "file") + (notif.promptSize ? " (" + notif.promptSize + ")" : ""),
+                                            icon: "bluetooth", urgency: 1, category: "bt" })
+                                        return
+                                    }
+                                    NotificationsState.resolvePrompt(notif, "accept_pair " + notif.promptMac)
+                                    NotificationsState.addNotification({ summary: "Bluetooth", body: "Paired with " + notif.promptName,
+                                        icon: "bluetooth", urgency: 1, category: "bt" })
+                                    return
+                                }
+                                if (_choice) {
+                                    NotificationsState.invokeAction(notif, _choice.yes)
+                                    NotificationsState.markActionTaken(notif.id)
+                                }
+                            }
+                            function _rejectChoice() {
+                                if (notif.isPrompt) {
+                                    const cmd = notif.promptType === "file_accept"
+                                        ? "reject_file " + (notif.promptTransfer || "")
+                                        : "reject_pair " + notif.promptMac
+                                    NotificationsState.resolvePrompt(notif, cmd)
+                                    return
+                                }
+                                if (_choice) {
+                                    NotificationsState.invokeAction(notif, _choice.no)
+                                    NotificationsState.markActionTaken(notif.id)
+                                }
+                            }
 
                             radius: histFlickable._cardRadius
                             Layout.fillWidth: true
@@ -843,12 +889,50 @@ Item {
                                             color: hcLinkH.containsMouse ? Theme.cPrimary : Theme.cOnSurfVar; opacity: 0.8 }
                                         MouseArea { id:hcLinkH; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                             onClicked: NotificationsState.openUrl(notif) } }
-                                    Text { visible: (notif.body || "") !== "" || ((notif.actions || []).length > 0)
+                                    Text { visible: (notif.body || "") !== "" || ((notif.actions || []).length > 0 && histCard._choice === null)
                                         text: _exp ? "󰅃" : "󰅀"; font.pixelSize: 10; font.family: Config.fontFamily; color: Theme.cOnSurfVar; opacity: 0.8; Layout.alignment: Qt.AlignVCenter
                                         MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; onClicked: _exp = !_exp } }
                                     Rectangle { width: 18; height: 18; radius: 5; color: hcDH.containsMouse ? Qt.rgba(Theme.cSurfHi.r,Theme.cSurfHi.g,Theme.cSurfHi.b,0.9) : "transparent"; Behavior on color { ColorAnimation { duration: 80 } }
                                         Text { anchors.centerIn: parent; text: "×"; font.pixelSize: 9; color: Theme.cOnSurfVar; opacity: 0.7 }
                                         MouseArea { id: hcDH; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: histCard._commitDismiss() } }
+                                }
+                                // Live controls for unanswered prompts / binary choices:
+                                // minimal Material circles (SurfaceTint fill, OnSecondary
+                                // glyph, hover 0.75) so history stays actionable without
+                                // the toast stack. PIN entry appears only while the
+                                // request is still unanswered.
+                                RowLayout {
+                                    visible: histCard._promptOpen || histCard._choice !== null
+                                    Layout.fillWidth: true; spacing: 6; Layout.leftMargin: 14
+                                    Text { visible: notif.isPrompt && notif.promptType === "pair_confirm"
+                                        text: notif.promptPasskey || "------"; color: Theme.cPrimary
+                                        font.pixelSize: 13; font.weight: Font.Bold; font.letterSpacing: 3 }
+                                    Rectangle { visible: notif.isPrompt && notif.promptType === "pair_pin"
+                                        height: 24; Layout.preferredWidth: 110; radius: 12
+                                        color: Qt.rgba(Theme.cSurfHi.r,Theme.cSurfHi.g,Theme.cSurfHi.b,0.8)
+                                        border.width: 1
+                                        border.color: histPinIn.activeFocus ? Qt.rgba(Theme.cPrimary.r,Theme.cPrimary.g,Theme.cPrimary.b,0.7) : Qt.rgba(Theme.cOutVar.r,Theme.cOutVar.g,Theme.cOutVar.b,0.5)
+                                        TextInput { id: histPinIn; anchors { fill: parent; margins: 6 }
+                                            color: Theme.cOnSurf; font.pixelSize: 12; font.letterSpacing: 2
+                                            inputMethodHints: Qt.ImhDigitsOnly
+                                            onAccepted: histCard._acceptChoice() }
+                                        Text { anchors.centerIn: parent; visible: histPinIn.text.length === 0 && !histPinIn.activeFocus
+                                            text: "PIN"; color: Qt.rgba(Theme.cOnSurfVar.r,Theme.cOnSurfVar.g,Theme.cOnSurfVar.b,0.45); font.pixelSize: 10 } }
+                                    Text { visible: notif.isPrompt && notif.promptType === "file_accept" && (notif.promptSize || "") !== ""
+                                        text: notif.promptSize || ""; color: Theme.cOnSurfVar; font.pixelSize: 9 }
+                                    Item { Layout.fillWidth: true }
+                                    Rectangle { width: 22; height: 22; radius: 11
+                                        color: hcYesH.containsMouse ? Qt.rgba(Theme.cSurfaceTint.r,Theme.cSurfaceTint.g,Theme.cSurfaceTint.b,0.75) : Theme.cSurfaceTint
+                                        Behavior on color { ColorAnimation { duration: 80 } }
+                                        Text { anchors.centerIn: parent; text: "󰄬"; font.pixelSize: 11; font.family: Config.fontFamily; color: Theme.cOnSecondary }
+                                        MouseArea { id: hcYesH; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                            onClicked: histCard._acceptChoice() } }
+                                    Rectangle { width: 22; height: 22; radius: 11
+                                        color: hcNoH.containsMouse ? Qt.rgba(Theme.cSurfaceTint.r,Theme.cSurfaceTint.g,Theme.cSurfaceTint.b,0.75) : Theme.cSurfaceTint
+                                        Behavior on color { ColorAnimation { duration: 80 } }
+                                        Text { anchors.centerIn: parent; text: "󰅖"; font.pixelSize: 11; font.family: Config.fontFamily; color: Theme.cOnSecondary }
+                                        MouseArea { id: hcNoH; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                            onClicked: histCard._rejectChoice() } }
                                 }
                                 ColumnLayout{visible:_exp;Layout.fillWidth:true;spacing:6
                                     Image{id:hcThumb
@@ -859,7 +943,7 @@ Item {
                                         layer.enabled:true;layer.effect:MultiEffect{maskEnabled:true;maskSource:hcThumbMask;maskThresholdMin:0.5;maskSpreadAtMin:1.0}
                                         Rectangle{id:hcThumbMask;anchors.fill:parent;radius:6;color:"white";opacity:0;layer.enabled:true}}
                                     Text{visible:(notif.body||"")!=="";Layout.fillWidth:true;text:notif.body||"";color:Theme.cOnSurfVar;font.pixelSize:10;wrapMode:Text.WordWrap;leftPadding:14}
-                                    Flow{visible:(notif.actions||[]).length>0;Layout.fillWidth:true;spacing:5;leftPadding:14
+                                    Flow{visible:(notif.actions||[]).length>0 && histCard._choice===null;Layout.fillWidth:true;spacing:5;leftPadding:14
                                         Repeater{model:notif.actions||[];delegate:Rectangle{required property var modelData;visible:modelData.key!=="default";height:22;implicitWidth:haL.implicitWidth+12;radius:6
                                             color:haH.containsMouse?Qt.rgba(Theme.cPrimary.r,Theme.cPrimary.g,Theme.cPrimary.b,0.22):Qt.rgba(Theme.cSurfHi.r,Theme.cSurfHi.g,Theme.cSurfHi.b,0.7)
                                             border.width:1;border.color:Qt.rgba(Theme.cPrimary.r,Theme.cPrimary.g,Theme.cPrimary.b,0.3);Behavior on color{ColorAnimation{duration:80}}
@@ -870,6 +954,7 @@ Item {
                             MouseArea{id:hcMA;anchors.fill:parent;hoverEnabled:true;z:-1;propagateComposedEvents:true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
+                                    if (notif.isPrompt && !notif.promptResolved) return
                                     if (notif.urgency < 2)
                                         NotificationsState.redirectNotification(notif)
                                     // Close the panel on the next frame so redirectNotification's
