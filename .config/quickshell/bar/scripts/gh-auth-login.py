@@ -34,6 +34,8 @@ CODE_RE = re.compile(rb"[A-Z0-9]{4}-[A-Z0-9]{4}")
 PROMPT = "Press Enter to open"
 RELABEL = "Paste the code in the browser tab and authorize your device"
 CRED_PROMPT = "How would you like to proceed?"
+CRED_START = "This login requests an expiring token"
+CRED_RELABEL = "Git credential helper configured automatically — continuing sign-in"
 
 
 def publish(code: str):
@@ -81,11 +83,34 @@ def main():
     pending = ""
     sent_enter = False
     sent_cred = False
+    cred_hide = False
     seen_code = None
 
     def emit(text):
         sys.stdout.write(text)
         sys.stdout.flush()
+
+    def survey_filter(line):
+        # Hide the expiring-token credential-helper survey (warning + question +
+        # option list) from the foreground: it is auto-answered, and leaving its
+        # text on screen confuses users when the next step appears. Drop from the
+        # warning/question through the last option ("Cancel"); resume at the next
+        # real step (one-time code / Press-Enter).
+        nonlocal cred_hide
+        if cred_hide:
+            s = line.strip()
+            if s.startswith("Cancel"):
+                cred_hide = False
+                return None
+            if CODE_RE.search(line.encode("utf-8", errors="replace")) or PROMPT in line:
+                cred_hide = False
+                return line
+            return None
+        if CRED_START in line or CRED_PROMPT in line:
+            cred_hide = True
+            emit(CRED_RELABEL + "\n")
+            return None
+        return line
 
     while True:
         r, _, _ = select.select([master], [], [], 0.2)
@@ -129,7 +154,9 @@ def main():
             # Flush complete lines; keep any partial tail buffered.
             while "\n" in pending:
                 line, pending = pending.split("\n", 1)
-                emit(line + "\n")
+                out = survey_filter(line)
+                if out is not None:
+                    emit(out + "\n")
         if proc.poll() is not None:
             # Drain whatever is left in the pty buffer.
             while True:
@@ -143,11 +170,18 @@ def main():
                 if not data:
                     break
                 log.write(data)
-                emit(ANSI.sub(b"", data).decode("utf-8", errors="replace"))
+                pending += ANSI.sub(b"", data).decode("utf-8", errors="replace")
+                while "\n" in pending:
+                    line, pending = pending.split("\n", 1)
+                    out = survey_filter(line)
+                    if out is not None:
+                        emit(out + "\n")
             break
 
     if pending:
-        emit(pending)
+        out = survey_filter(pending)
+        if out is not None:
+            emit(out)
     log.close()
     try:
         os.close(master)
