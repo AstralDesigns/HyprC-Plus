@@ -117,10 +117,12 @@ Item {
     property string mediaTitle:         activePlayer ? (activePlayer.title || "No media") : "No media"
     property string mediaArtist:        activePlayer ? activePlayer.artist : ""
     property string mediaArtUrl:        activePlayer ? activePlayer.artUrl : ""
-    property string _circularArtPath:   activePlayer ? (activePlayer.circularArtPath || "") : ""
     property string mediaShuffleStatus: activePlayer ? activePlayer.shuffle : "off"
     property string mediaLoopStatus:    activePlayer ? activePlayer.loop : "none"
-    property real   mediaPosition:      activePlayer ? activePlayer.position : 0
+    property real   mediaPosition:      activePlayer
+        ? (_playing && _posTimestamp > 0 ? _interpPos : activePlayer.position) : 0
+    // Smooth between MPRIS polls without rebuilding mediaPlayers (see tick below).
+    property real   _interpPos:         0
     property real   mediaDuration:      activePlayer ? activePlayer.duration : 0
     property real   _posTimestamp:      activePlayer ? activePlayer._posTimestamp : 0
 
@@ -192,7 +194,6 @@ Item {
                     item.duration = 0
                     item._posTimestamp = 0
                     item.circularArtPath = ""
-                    if (url) artProc.launchForPlayer(name, url)
                 }
 
                 if (idx >= 0) {
@@ -213,47 +214,6 @@ Item {
     Timer {
         id: pctlRestartTimer; interval: 3000; repeat: false
         onTriggered: if (scope._active && !pctlProc.running) pctlProc.running = true
-    }
-
-    // ── Circular Art Generation (ImageMagick) ─────────────────────────────
-    Process {
-        id: artProc
-        property string _dst: "/tmp/qs_mp_widget_art.png"
-        property string _cmd: "true"
-        property string _targetPlayer: ""
-        command: ["bash", "-c", artProc._cmd]
-        function launchForPlayer(playerName, url) {
-            const s   = 92
-            const r   = 46
-            const src = url.startsWith("file://") ? url.substring(7) : url
-            const esc = src.replace(/'/g, "'\\''")
-            const hash = Math.abs((playerName + url).split('').reduce(
-                (a,b)=>{a=((a<<5)-a)+b.charCodeAt(0);return a&a},0)).toString(16)
-            _targetPlayer = playerName
-            _dst = "/tmp/qs_mp_widget_art_" + hash + ".png"
-            _cmd = "SRC='" + esc + "'; DST='" + _dst + "'; S=" + s + "; R=" + r + "; " +
-                "[ -f \"$SRC\" ] || { curl -sf --max-time 8 \"$SRC\" " +
-                "  -o /tmp/qs_mp_widget_raw.png 2>/dev/null && SRC=/tmp/qs_mp_widget_raw.png; }; " +
-                "magick \"$SRC\" -resize ${S}x${S}^ -gravity center -extent ${S}x${S} " +
-                "  \\( +clone -alpha extract -fill black -colorize 100 " +
-                "     -fill white -draw \"roundrectangle 0,0 $((S-1)),$((S-1)) $R,$R\" \\) " +
-                "-alpha off -compose CopyOpacity -composite -strip \"$DST\""
-            if (running) running = false
-            running = true
-        }
-        onExited: function(code) {
-            if (code === 0 && artProc._targetPlayer !== "") {
-                const ver = _dst.includes("?") ? _dst : _dst + "?v=" + Date.now()
-                let list = scope.mediaPlayers.slice()
-                let idx = list.findIndex(p => p.name === artProc._targetPlayer)
-                if (idx >= 0) {
-                    let item = Object.assign({}, list[idx])
-                    item.circularArtPath = ver
-                    list[idx] = item
-                    scope.mediaPlayers = list
-                }
-            }
-        }
     }
 
     // ── Track Position & Duration Polling ────────────────────────────────
@@ -284,6 +244,7 @@ Item {
                     if (!isNaN(pos) && pos >= 0) {
                         item.position = pos
                         item._posTimestamp = Date.now()
+                        scope._interpPos = pos
                     }
                     if (!isNaN(dur) && dur > 0) item.duration = dur
                     list[idx] = item
@@ -294,26 +255,22 @@ Item {
         }
     }
     Timer {
-        interval: 1000; repeat: true
+        interval: 2000; repeat: true
         running: scope._playing && scope._active
         onTriggered: if (!posProc.running) posProc.running = true
         Component.onCompleted: if (scope._active) posProc.running = true
     }
+    // Interpolate between the (now 2s) MPRIS polls by advancing a single real.
+    // Previously this rebuilt the whole mediaPlayers array 5x/s, re-evaluating
+    // every binding on it; a lone real keeps the progress bar smooth at a
+    // fraction of the CPU.
     Timer {
         interval: 200; repeat: true
         running: scope._playing && scope.mediaDuration > 0 && scope._posTimestamp > 0
         onTriggered: {
-            const now     = Date.now()
-            const elapsed = (now - scope._posTimestamp) / 1000.0
-            let list = scope.mediaPlayers.slice()
-            let idx  = scope.activePlayerIndex
-            if (idx >= 0 && idx < list.length) {
-                let item = Object.assign({}, list[idx])
-                item._posTimestamp = now
-                item.position = Math.min(item.position + elapsed, item.duration)
-                list[idx] = item
-                scope.mediaPlayers = list
-            }
+            const base    = scope.activePlayer ? scope.activePlayer.position : 0
+            const elapsed = (Date.now() - scope._posTimestamp) / 1000.0
+            scope._interpPos = Math.max(0, Math.min(base + elapsed, scope.mediaDuration))
         }
     }
 
@@ -377,7 +334,7 @@ Item {
             const bars  = 64
             const maxR  = 7
             const lines = [
-                "[general]", "bars = " + bars, "framerate = 60", "",
+                "[general]", "bars = " + bars, "framerate = 15", "",
                 "[output]", "method = raw", "raw_target = /dev/stdout",
                 "data_format = ascii", "ascii_max_range = " + maxR, "channels = mono"
             ]
@@ -488,10 +445,17 @@ Item {
     }
     function applyEq() {
         const json = _eqPresetJson().replace(/'/g, "'\\''")
+        // Headless apply: never let `easyeffects -l` cold-start the full GUI
+        // (which flashes a window then drops to the tray). If no service is
+        // running, start it with --service-mode --hide-window and wait until
+        // the process is actually up, THEN forward the preset load to it.
         eqProc._cmd =
             "mkdir -p \"$HOME/.local/share/easyeffects/output\"; " +
             "printf \'%s\' '" + json + "' > \"$HOME/.local/share/easyeffects/output/QS-EQ.json\"; " +
-            "pgrep -x easyeffects >/dev/null 2>&1 || { easyeffects --service-mode >/dev/null 2>&1 & sleep 2; }; " +
+            "if ! pgrep -x easyeffects >/dev/null 2>&1; then " +
+            "easyeffects --service-mode --hide-window >/dev/null 2>&1 & " +
+            "for i in $(seq 1 20); do pgrep -x easyeffects >/dev/null 2>&1 && break; sleep 0.25; done; " +
+            "fi; " +
             "easyeffects -l QS-EQ >/dev/null 2>&1"
         if (eqProc.running) eqProc.running = false
         eqProc.running = true
@@ -703,7 +667,9 @@ Item {
                     }
                     fillMode: Image.PreserveAspectCrop
                     smooth: true
-                    cache: false
+                    // Heavily blurred backdrop: cap the decode so a huge cover
+                    // doesn't cost a full-res decode + texture upload.
+                    sourceSize: Qt.size(512, 512)
                     visible: root.mediaArtUrl !== ""
                 }
             }
@@ -1049,17 +1015,44 @@ Item {
                     antialiasing: true
                     layer.enabled: true
                     layer.smooth:  true
+                    // Circular crop done on-GPU (same mask pattern as the card)
+                    // instead of a pre-baked ImageMagick PNG, so the disc always
+                    // samples the full-res art and stays crisp across hide/show.
+                    Rectangle {
+                        id: discMask
+                        anchors.fill: parent
+                        radius: 46
+                        color: "white"
+                        opacity: 0
+                        layer.enabled: true
+                    }
 
                     Image {
                         id: artImg
                         anchors.fill: parent
-                        source: root._circularArtPath !== ""
-                            ? ("file://" + root._circularArtPath.split("?")[0] +
-                               "?v="     + root._circularArtPath.split("?")[1])
-                            : ""
+                        // Mask lives on the STATIC image, not the rotating disc:
+                        // a layer.effect on the RotationAnimator target freezes it.
+                        layer.enabled: true
+                        layer.effect: MultiEffect {
+                            maskEnabled:      true
+                            maskSource:       discMask
+                            maskThresholdMin: 0.5
+                            maskSpreadAtMin:  1.0
+                        }
+                        // Decode the ORIGINAL art natively at 2x the 92px disc
+                        // (Qt image loading, no magick/curl). sourceSize + mipmap
+                        // keep the rotating disc sharp; caching the texture means
+                        // hide/reshow reuses it instead of re-decoding softer.
+                        source: {
+                            const u = root.mediaArtUrl || ""
+                            if (!u) return ""
+                            if (u.startsWith("/") || u.startsWith("file://")) return u.startsWith("file://") ? u : "file://" + u
+                            return u
+                        }
+                        sourceSize: Qt.size(184, 184)
                         fillMode: Image.PreserveAspectCrop
-                        smooth: true; cache: false
-                        visible: root._circularArtPath !== "" && status === Image.Ready
+                        smooth: true; mipmap: true
+                        visible: root.mediaArtUrl !== "" && status === Image.Ready
                     }
                     Text {
                         anchors.centerIn: parent; visible: !artImg.visible
@@ -1238,12 +1231,12 @@ Item {
         readonly property bool _barAtBottom: Config.barPosition === "bottom"
         readonly property bool _fused: Config.barMode === "fixed" && Config.fixedFusedPanels
         readonly property real _barGap: _fused
-            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + FusedPopups.barEdgeGap)
             : Config.barMode === "fixed"
                 ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
                 : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4)
         readonly property real _barGapBot: _fused
-            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + FusedPopups.barEdgeGap)
             : Config.barMode === "fixed"
                 ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
                 : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)

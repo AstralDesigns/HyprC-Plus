@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Effects
 import Quickshell.Io
 import ".."
 
@@ -53,11 +54,23 @@ Item {
                         implicitWidth:  MediaPlayerState.thumbSize
                         implicitHeight: MediaPlayerState.thumbSize
                         anchors.verticalCenter: parent.verticalCenter
+                        // Circular crop on-GPU (no pre-baked ImageMagick PNG) so the
+                        // spinning thumb always samples full-res art and stays crisp.
+                        // Mask is applied to the Image child, NOT this rotating container
+                        // (a layer.effect on the RotationAnimator target freezes the spin).
+                        Rectangle {
+                            id: discMask
+                            anchors.fill: parent
+                            radius: width / 2
+                            color: "white"
+                            opacity: 0
+                            layer.enabled: true
+                        }
 
                         // Placeholder: spinning music-note glyph (visible when no art)
                         Text {
                             id: discGlyph
-                            visible: MediaPlayerState.artPath === "" || artImage.status !== Image.Ready
+                            visible: MediaPlayerState.artUrl === "" || artImage.status !== Image.Ready
                             anchors.centerIn: parent
                             text: "󰀥" // 󰀥 󰎆 󰎍 󰺕 󱥸 󱨧
                             color: Theme.cWc9
@@ -83,12 +96,26 @@ Item {
                         Image {
                             id: artImage
                             anchors.fill: parent
-                            visible: MediaPlayerState.artPath !== ""
-                            source: MediaPlayerState.artPath !== ""
-                                ? ("file://" + MediaPlayerState.artPath)
-                                : ""
+                            layer.enabled: true
+                            layer.effect: MultiEffect {
+                                maskEnabled:      true
+                                maskSource:       discMask
+                                maskThresholdMin: 0.5
+                                maskSpreadAtMin:  1.0
+                            }
+                            visible: MediaPlayerState.artUrl !== ""
+                            // Native decode of the ORIGINAL art at 2x the thumb
+                            // (Qt image loading, no magick/curl); cached + mipmapped
+                            // so hide/reshow and rotation stay sharp.
+                            source: {
+                                const u = MediaPlayerState.artUrl || ""
+                                if (!u) return ""
+                                if (u.startsWith("/")) return "file://" + u
+                                return u
+                            }
+                            sourceSize: Qt.size(MediaPlayerState.thumbSize * 2, MediaPlayerState.thumbSize * 2)
                             fillMode: Image.PreserveAspectCrop
-                            smooth: true; cache: false; asynchronous: true
+                            smooth: true; mipmap: true; asynchronous: true
                             opacity: status === Image.Ready ? 1.0 : 0.0
                             Behavior on opacity { NumberAnimation { duration: 120 } }
                         }

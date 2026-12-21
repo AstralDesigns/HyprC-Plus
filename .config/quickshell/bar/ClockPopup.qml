@@ -469,12 +469,12 @@ Item {
         readonly property bool _barAtBottom: Config.barPosition === "bottom"
         readonly property bool _fused: Config.barMode === "fixed" && Config.fixedFusedPanels
         readonly property real _barGap: _fused
-            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + FusedPopups.barEdgeGap)
             : Config.barMode === "fixed"
                 ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
                 : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop - 8) : Config.outerMarginTop + 4) + Config.barHeight)
         readonly property real _barGapBot: _fused
-            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+            ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + FusedPopups.barEdgeGap)
             : Config.barMode === "fixed"
                 ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
                 : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom - 8) : Config.outerMarginBottom + 4) + Config.barHeight)

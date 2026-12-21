@@ -1257,6 +1257,10 @@ PanelWindow {
 
         onPaint: {
             const ctx = getContext("2d")
+            // Smooth the fused junction / island curves. Antialiasing is a
+            // per-Canvas Context2D hint (there is no shell.qml-wide flag), so
+            // it is set here on the shell frame's own context.
+            ctx.antialiasing = true
             ctx.reset()
             ctx.clearRect(0, 0, width, height)
 
@@ -1309,7 +1313,6 @@ PanelWindow {
                 _shellHollowPath(ctx, W, H, ri, true)
                 ctx.stroke()
             }
-
         }
 
         function _shellHollowPath(ctx, W, H, r, cw) {
@@ -1351,6 +1354,16 @@ PanelWindow {
             const isTop = bar._isTop
             const isBot = bar._isBottom
 
+            // Bar-edge gap: fused panels sit this many px clear of the island's
+            // bar-facing edge.  The junction flares stretch across it so the
+            // shell stays one continuous shape; only the straight seam opens.
+            // Padded baselines are shadowed inside each hasP* block below so
+            // the panel's painted near edge shifts with its window margin.
+            const gap = (isTop || isBot) ? FusedPopups.barEdgeGap : 0
+            const leftHP = leftH + gap
+            const centerHP = centerH + gap
+            const rightHP = rightH + gap
+
             function pRadii(p) {
                 const pr = Math.min(r, p.h * 0.45, p.w * 0.45)
                 return { rt: pr, fa: pr * 0.78, fv: pr * 0.5 }
@@ -1380,6 +1393,7 @@ PanelWindow {
                     ctx.lineTo(cX1 - fa, armT)
                     ctx.quadraticCurveTo(cX1, armT, cX1, armT + fv)
                     if (hasPC) {
+                        const centerH = centerHP
                         const px1 = pC.x, px2 = pC.x + pC.w, py = centerH + pC.h
                         if (px1 < cX1 - 2) {
                             ctx.lineTo(cX1, centerH - pCC.fv)
@@ -1420,6 +1434,7 @@ PanelWindow {
                     ctx.lineTo(rX1 - faR, armT)
                     ctx.quadraticCurveTo(rX1, armT, rX1, armT + fvR)
                     if (hasPR) {
+                        const rightH = rightHP
                         const px1 = pR.x, px2 = pR.x + pR.w, py = rightH + pR.h
                         const touchesArm = px2 >= W - armT - 2
                         const sL = stepRadii(px1 - rX1, pR.h, r)
@@ -1463,6 +1478,8 @@ PanelWindow {
                     const botRightY = H - rightH
                     const botArmY = H - armT
                     if (hasPR) {
+                        const rightH = rightHP
+                        const botRightY = H - rightHP
                         const px1 = pR.x, px2 = pR.x + pR.w, py = H - (rightH + pR.h)
                         const touchesArm = px2 >= W - armT - 2
                         const sL = stepRadii(px1 - rX1, pR.h, r)
@@ -1510,6 +1527,8 @@ PanelWindow {
                     ctx.lineTo(cX2 + fa, botArmY)
                     ctx.quadraticCurveTo(cX2, botArmY, cX2, botArmY - fv)
                     if (hasPC) {
+                        const centerH = centerHP
+                        const botTabY = H - centerHP
                         const px1 = pC.x, px2 = pC.x + pC.w, py = H - (centerH + pC.h)
                         if (px2 > cX2 + 2) {
                             ctx.lineTo(cX2, botTabY + pCC.fv)
@@ -1552,6 +1571,8 @@ PanelWindow {
                     ctx.lineTo(lX2 + faL, botArmY)
                     ctx.quadraticCurveTo(lX2, botArmY, lX2, botArmY - fvL)
                     if (hasPL) {
+                        const leftH = leftHP
+                        const botLeftY = H - leftHP
                         const px2 = armT + pL.w, py = H - (leftH + pL.h)
                         if (px2 > lX2 + 2) {
                             ctx.lineTo(lX2, botLeftY + pLC.fv)
@@ -1581,6 +1602,7 @@ PanelWindow {
 
                 if (isTop && leftActive) {
                     if (hasPL) {
+                        const leftH = leftHP
                         const px2 = armT + pL.w, py = leftH + pL.h
                         ctx.lineTo(armT, py + pLC.fv)
                         ctx.quadraticCurveTo(armT, py, armT + pLC.fa, py)
@@ -1614,6 +1636,7 @@ PanelWindow {
                     ctx.moveTo(lX2 + faL, armT)
                     ctx.quadraticCurveTo(lX2, armT, lX2, armT + fvL)
                     if (hasPL) {
+                        const leftH = leftHP
                         const px2 = armT + pL.w, py = leftH + pL.h
                         if (px2 > lX2 + 2) {
                             ctx.lineTo(lX2, leftH - pLC.fv)
@@ -1645,6 +1668,8 @@ PanelWindow {
                     const botLeftY = H - leftH
                     const botArmY = H - armT
                     if (hasPL) {
+                        const leftH = leftHP
+                        const botLeftY = H - leftHP
                         const px2 = armT + pL.w, py = H - (leftH + pL.h)
                         ctx.lineTo(armT, py - pLC.fv)
                         ctx.quadraticCurveTo(armT, py, armT + pLC.fa, py)
@@ -1680,6 +1705,8 @@ PanelWindow {
                     ctx.lineTo(cX1 - fa, botArmY)
                     ctx.quadraticCurveTo(cX1, botArmY, cX1, botArmY - fv)
                     if (hasPC) {
+                        const centerH = centerHP
+                        const botTabY = H - centerHP
                         const px1 = pC.x, px2 = pC.x + pC.w, py = H - (centerH + pC.h)
                         if (px1 < cX1 - 2) {
                             ctx.lineTo(cX1, botTabY + pCC.fv)
@@ -1722,6 +1749,8 @@ PanelWindow {
                     ctx.lineTo(rX1 - faR, botArmY)
                     ctx.quadraticCurveTo(rX1, botArmY, rX1, botArmY - fvR)
                     if (hasPR) {
+                        const rightH = rightHP
+                        const botRightY = H - rightHP
                         const px1 = pR.x, px2 = pR.x + pR.w, py = H - (rightH + pR.h)
                         const touchesArm = px2 >= W - armT - 2
                         const sL = stepRadii(px1 - rX1, pR.h, r)
@@ -1763,6 +1792,7 @@ PanelWindow {
 
                 if (isTop && rightActive) {
                     if (hasPR) {
+                        const rightH = rightHP
                         const px1 = pR.x, px2 = pR.x + pR.w, py = rightH + pR.h
                         const touchesArm = px2 >= W - armT - 2
                         const sL = stepRadii(px1 - rX1, pR.h, r)
@@ -1808,6 +1838,7 @@ PanelWindow {
                     ctx.lineTo(cX2 + fa, armT)
                     ctx.quadraticCurveTo(cX2, armT, cX2, armT + fv)
                     if (hasPC) {
+                        const centerH = centerHP
                         const px1 = pC.x, px2 = pC.x + pC.w, py = centerH + pC.h
                         if (px2 > cX2 + 2) {
                             ctx.lineTo(cX2, centerH - pCC.fv)

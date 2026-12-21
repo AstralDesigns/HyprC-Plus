@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""
+gh-auth-login.py — pty driver for the HyprCandy GitHub device-flow login.
+
+Runs `gh auth login --web` on a real pseudo-TTY (so gh's interactive prompt
+works) while we sit in the middle and:
+  * strip ANSI/OSC escapes before anything reaches the terminal (no garbled
+    colour-query / cursor-report bytes on screen),
+  * auto-answer the "Press Enter to open …" prompt and relabel it,
+  * mirror the one-time code to a state file (CC GitHub tab), a notify-send
+    notification and the clipboard.
+The browser itself is launched by gh through $BROWSER (a detached, silent
+xdg-open wrapper created by gh-auth-login.sh), so gh never waits on it.
+"""
+import os
+import pty
+import re
+import select
+import shutil
+import subprocess
+import sys
+
+STATE = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+CODE_FILE = os.path.join(STATE, "hyprcandy-gh-login-code")
+LOG_FILE = os.path.join(STATE, "hyprcandy-gh-login.log")
+
+ANSI = re.compile(
+    rb"\x1b\[[0-9;?]*[a-zA-Z]"          # CSI
+    rb"|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"  # OSC (BEL or ST terminated)
+    rb"|\x1b[=>78]"                      # single-char escapes
+    rb"|\x1b\[\?[0-9]+[hl]"
+)
+CODE_RE = re.compile(rb"[A-Z0-9]{4}-[A-Z0-9]{4}")
+PROMPT = "Press Enter to open"
+RELABEL = "Paste the code in the browser tab and authorize your device"
+
+
+def publish(code: str):
+    try:
+        with open(CODE_FILE, "w") as f:
+            f.write(code)
+    except OSError:
+        pass
+    if shutil.which("notify-send"):
+        subprocess.run(
+            ["notify-send", "-a", "GitHub", "GitHub login code",
+             "One-time code: %s — enter it on github.com/login/device" % code],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    if shutil.which("wl-copy"):
+        subprocess.run(["wl-copy", code],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def main():
+    for f in (CODE_FILE, LOG_FILE):
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+
+    env = dict(os.environ)
+    # Plain output: stops gh/survey from emitting colour queries whose
+    # terminal responses would otherwise leak into the visible stream.
+    env["TERM"] = "dumb"
+    env["NO_COLOR"] = "1"
+    env["CLICOLOR"] = "0"
+    env["FORCE_COLOR"] = "0"
+
+    master, slave = pty.openpty()
+    proc = subprocess.Popen(
+        ["gh", "auth", "login", "--hostname", "github.com",
+         "--git-protocol", "https", "--web"],
+        stdin=slave, stdout=slave, stderr=slave,
+        env=env, close_fds=True,
+    )
+    os.close(slave)
+
+    log = open(LOG_FILE, "wb")
+    pending = ""
+    sent_enter = False
+    seen_code = None
+
+    def emit(text):
+        sys.stdout.write(text)
+        sys.stdout.flush()
+
+    while True:
+        r, _, _ = select.select([master], [], [], 0.2)
+        if master in r:
+            try:
+                data = os.read(master, 65536)
+            except OSError:
+                data = b""
+            if not data:
+                break
+            log.write(data)
+            log.flush()
+            clean = ANSI.sub(b"", data).decode("utf-8", errors="replace")
+            m = CODE_RE.search(clean.encode("utf-8", errors="replace"))
+            if m:
+                code = m.group().decode()
+                if code != seen_code:
+                    seen_code = code
+                    publish(code)
+            pending += clean
+            if not sent_enter and PROMPT in pending:
+                sent_enter = True
+                # Drop gh's own prompt line and show our instruction instead.
+                idx = pending.index(PROMPT)
+                pending = pending[:idx]
+                emit(RELABEL + "\n")
+                try:
+                    os.write(master, b"\n")
+                except OSError:
+                    pass
+            # Flush complete lines; keep any partial tail buffered.
+            while "\n" in pending:
+                line, pending = pending.split("\n", 1)
+                emit(line + "\n")
+        if proc.poll() is not None:
+            # Drain whatever is left in the pty buffer.
+            while True:
+                r, _, _ = select.select([master], [], [], 0.1)
+                if master not in r:
+                    break
+                try:
+                    data = os.read(master, 65536)
+                except OSError:
+                    break
+                if not data:
+                    break
+                log.write(data)
+                emit(ANSI.sub(b"", data).decode("utf-8", errors="replace"))
+            break
+
+    if pending:
+        emit(pending)
+    log.close()
+    try:
+        os.close(master)
+    except OSError:
+        pass
+    proc.wait()
+    for f in (CODE_FILE, LOG_FILE):
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+    return proc.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

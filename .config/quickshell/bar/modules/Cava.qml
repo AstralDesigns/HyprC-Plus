@@ -21,7 +21,7 @@ Item {
 
     // Run whenever the island is shown — smooth continuous stream.
     readonly property bool _procShouldRun: Config.showCava && root._mediaActive
-    readonly property int  _cavaFramerate: 60
+    readonly property int  _cavaFramerate: 30
 
     readonly property int _asciiGlyphSize: Math.max(Config.glyphSize, Math.round(Config.moduleHeight * 0.76))
 
@@ -334,7 +334,7 @@ Item {
     }
 
     Timer {
-        interval: 16
+        interval: 33
         repeat: true
         running: waveCanvas.visible && root._procShouldRun
         onTriggered: waveCanvas.requestPaint()

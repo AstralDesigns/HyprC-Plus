@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # GitHub CLI Interactive Account Manager for HyprCandy Control Center
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 while true; do
     clear
     echo -e "\033[1;36m====================================================\033[0m"
@@ -26,7 +28,7 @@ while true; do
             ;;
         2)
             echo ""
-            gh auth login
+            GH_AUTH_IN_MENU=1 "$SCRIPT_DIR/gh-auth-login.sh"
             echo ""
             read -rp "Press Enter to return to menu..."
             ;;

@@ -127,9 +127,9 @@ QtObject {
     }
 
     // ── Media equalizer (EasyEffects) persistence ────────────────────────
-    property var eqGains
+    property var eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     // 10 band gains, dB
-    property string eqPreset
+    property string eqPreset: "Flat"
     property bool eqExpanded
     // ── Bar mode & position ──────────────────────────────────────────────
     //  "bar"    — blurBackground fill + border on whole bar; islands are
@@ -1061,7 +1061,7 @@ QtObject {
         } catch (e) {
         }
         v = _settings.value("eqPreset");
-        eqPreset = v;
+        eqPreset = v || "Flat";
         v = _settings.value("eqExpanded");
         eqExpanded = _toBool(v);
         v = _settings.value("cavaActiveOpacity");

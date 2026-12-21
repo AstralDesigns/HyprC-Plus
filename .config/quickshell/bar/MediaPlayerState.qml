@@ -162,7 +162,6 @@ Item {
 
                     if (titleChanged || urlChanged) {
                         item.artPath = ""
-                        if (url) artProc.launchForPlayer(name, url)
                     }
                 }
 
@@ -281,45 +280,6 @@ Item {
             root.artPath = ""
             root.mediaPlayers = []
             root.activePlayerIndex = 0
-        }
-    }
-
-    // ── Art URL → circle PNG (ImageMagick) ───────────────────────────────
-    Process {
-        id: artProc
-        property string _dst: "/tmp/qs_bar_art.png"
-        property string _cmd: "true"
-        property string _targetPlayer: ""
-        command: ["bash", "-c", artProc._cmd]
-        function launchForPlayer(playerName, url) {
-            const s   = root.thumbSize
-            const r   = Math.round(s / 2)
-            const src = url.startsWith("file://") ? url.substring(7) : url
-            const esc = src.replace(/'/g, "'\\''")
-            const hash = Math.abs((playerName + url).split('').reduce((a,b)=>{a=((a<<5)-a)+b.charCodeAt(0);return a&a},0)).toString(16)
-            _targetPlayer = playerName
-            _dst = "/tmp/qs_bar_art_" + hash + ".png"
-            
-            _cmd = "SRC='" + esc + "'; DST='" + _dst + "'; S=" + s + "; R=" + r + "; " +
-                "[ -f \"$SRC\" ] || { curl -sf --max-time 8 \"$SRC\" -o /tmp/qs_art_raw.png 2>/dev/null && SRC=/tmp/qs_art_raw.png; }; " +
-                "magick \"$SRC\" -resize ${S}x${S}^ -gravity center -extent ${S}x${S} " +
-                "  \\( +clone -alpha extract -fill black -colorize 100 " +
-                "     -fill white -draw \"roundrectangle 0,0 $((S-1)),$((S-1)) $R,$R\" \\) " +
-                "-alpha off -compose CopyOpacity -composite -strip \"$DST\""
-            if (running) running = false
-            running = true
-        }
-        onExited: function(code) {
-            if (code === 0 && artProc._targetPlayer !== "") {
-                let list = root.mediaPlayers.slice()
-                let idx = list.findIndex(p => p.name === artProc._targetPlayer)
-                if (idx >= 0) {
-                    let item = Object.assign({}, list[idx])
-                    item.artPath = artProc._dst
-                    list[idx] = item
-                    root.mediaPlayers = list
-                }
-            }
         }
     }
 

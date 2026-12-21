@@ -5,6 +5,7 @@ git-config.py — Read and update ~/.gitconfig and GitHub CLI status for HyprCan
 
 import sys
 import os
+import re
 import subprocess
 import argparse
 
@@ -43,6 +44,29 @@ def get_gh_user():
     except Exception:
         return ""
 
+def get_gh_accounts():
+    """Return [[login, is_active], ...] from `gh auth status` (all hosts)."""
+    try:
+        res = subprocess.run(
+            ["gh", "auth", "status"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True
+        )
+        out = res.stdout or ""
+    except Exception:
+        return []
+    accts = []
+    for line in out.splitlines():
+        m = re.search(r"Logged in to \S+ account (\S+)", line)
+        if m:
+            accts.append([m.group(1), False])
+            continue
+        m2 = re.search(r"Active account:\s*(true|false)", line)
+        if m2 and accts:
+            accts[-1][1] = (m2.group(1) == "true")
+    return accts
+
 def cmd_get():
     name    = get_git_val("user.name")
     email   = get_git_val("user.email")
@@ -51,6 +75,7 @@ def cmd_get():
     safedir = get_git_val("safe.directory")
     editor  = get_git_val("core.editor")
     gh_user = get_gh_user()
+    gh_accts = get_gh_accounts()
 
     raw = ""
     if os.path.exists(CONFIG_PATH):
@@ -67,6 +92,8 @@ def cmd_get():
     print(f"SAFEDIR\t{safedir}")
     print(f"EDITOR\t{editor}")
     print(f"GH_USER\t{gh_user}")
+    for login, active in gh_accts:
+        print(f"GH_ACCT\t{login}\t{1 if active else 0}")
     print("RAW_START")
     print(raw, end="")
 

@@ -46,10 +46,10 @@ PanelWindow {
     // ── Bar state (read from qs_bar_state.json, same as startmenu) ───────
     property bool   _barAtBottom: Config.barPosition === "bottom"
     property real _barGap: Config.barMode === "fixed"
-        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + (Config.fixedFusedPanels ? 0 : 6))
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + (Config.fixedFusedPanels ? FusedPopups.barEdgeGap : 6))
         : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop - 8) : Config.outerMarginTop + 4) + Config.barHeight)
     property real _barGapBot: Config.barMode === "fixed"
-        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + (Config.fixedFusedPanels ? 0 : 6))
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + (Config.fixedFusedPanels ? FusedPopups.barEdgeGap : 6))
         : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom - 8) : Config.outerMarginBottom + 4) + Config.barHeight)
     property real   _sideMargin:  Config.outerMarginSide
 
@@ -367,18 +367,34 @@ PanelWindow {
         }
     }
 
-    // Game-mode state reader: mirrors the ALT+G keybind by reading the live
-    // animations:enabled bool (false => game-mode is active). Top-level so it
-    // re-syncs on every CC open even if the keybind flipped state meanwhile.
+    // Game-mode state reader: mirrors the ALT+G keybind, which turns ALL THREE
+    // of animations/blur/shadow off. Reading animations:enabled alone falsely
+    // reported game-mode whenever an animation preset disabled animations while
+    // blur/shadow stayed on, so the pill lit up on CC launch with no game-mode.
+    // Active only when all three are off. Top-level so it re-syncs on every CC
+    // open even if the keybind flipped state meanwhile.
     Process {
         id: _gameModeReader
-        command: ["bash", "-c", "hyprctl getoption animations:enabled -j 2>/dev/null"]
+        command: ["bash", "-c",
+            "hyprctl getoption animations:enabled -j 2>/dev/null; " +
+            "hyprctl getoption decoration:blur:enabled -j 2>/dev/null; " +
+            "hyprctl getoption decoration:shadow:enabled -j 2>/dev/null"]
         running: false
+        property bool _anim: true
+        property bool _blur: true
+        property bool _shadow: true
+        onRunningChanged: if (running) { _anim = true; _blur = true; _shadow = true }
         stdout: SplitParser {
             splitMarker: "\n"
             onRead: function(l) {
-                if (l.indexOf('"bool": true') > -1)       ccWin._gameMode = false
-                else if (l.indexOf('"bool": false') > -1) ccWin._gameMode = true
+                const m = l.match(/"bool":\s*(true|false)/)
+                if (!m) return
+                const on = m[1] === "true"
+                if (l.indexOf('"animations:enabled"') > -1)             _gameModeReader._anim = on
+                else if (l.indexOf('"decoration:blur:enabled"') > -1)   _gameModeReader._blur = on
+                else if (l.indexOf('"decoration:shadow:enabled"') > -1) _gameModeReader._shadow = on
+                else return
+                ccWin._gameMode = !_gameModeReader._anim && !_gameModeReader._blur && !_gameModeReader._shadow
             }
         }
     }
@@ -7183,6 +7199,23 @@ PanelWindow {
 
                                     Component.onCompleted: refreshAll()
 
+                                    // Pick up external sshd / ~/.ssh/config changes: re-read when the
+                                    // SSH sub-tab is entered and when the CC re-opens onto it (same
+                                    // freshness contract as the GitHub tab).
+                                    Connections {
+                                        target: sysSubStack
+                                        function onCurrentIndexChanged() {
+                                            if (sysSubStack.currentIndex === 2) sshPage.refreshAll()
+                                        }
+                                    }
+                                    Connections {
+                                        target: ControlCenterState
+                                        function onVisibleChanged() {
+                                            if (ControlCenterState.visible && sysSubStack.currentIndex === 2)
+                                                sshPage.refreshAll()
+                                        }
+                                    }
+
                                     CCScrollPane {
                                         // Plain-Item page: Layout.* is inert here, so size via anchors
                                         anchors.fill: parent
@@ -8069,6 +8102,9 @@ PanelWindow {
                                         property string safedir: ""
                                         property string editor: ""
                                         property string ghUser: ""
+                                        property string ghDeviceCode: ""
+                                        property var ghAccounts: []
+                                        property bool ghAccountsOpen: false
                                         property string rawContent: ""
                                         property bool loaded: false
                                         property bool dirty: false
@@ -8101,6 +8137,7 @@ PanelWindow {
                                             command: ["python3", ccWin.scriptDir + "/git-config.py", "get"]
                                             property bool _inRaw: false
                                             property var _rawLines: []
+                                            property var _accts: []
                                             stdout: SplitParser {
                                                 splitMarker: "\n"
                                                 onRead: function(line) {
@@ -8119,16 +8156,25 @@ PanelWindow {
                                                     else if (line.startsWith("SAFEDIR\t")) gitTab.safedir = line.slice(8)
                                                     else if (line.startsWith("EDITOR\t")) gitTab.editor = line.slice(7)
                                                     else if (line.startsWith("GH_USER\t")) gitTab.ghUser = line.slice(8)
+                                                    else if (line.startsWith("GH_ACCT\t")) {
+                                                        const p = line.split("\t")
+                                                        if (p.length >= 3)
+                                                            gitReadProc._accts.push({ login: p[1], active: p[2] === "1" })
+                                                    }
                                                 }
                                             }
                                             onRunningChanged: {
                                                 if (running) {
                                                     _inRaw = false
                                                     _rawLines = []
+                                                    _accts = []
                                                 }
                                             }
                                             onExited: {
                                                 gitTab.rawContent = _rawLines.join("\n")
+                                                // Swap the accounts list in one go so an open container
+                                                // never collapses to empty mid-refresh.
+                                                gitTab.ghAccounts = _accts
                                                 gitNameTI.text    = gitTab.name
                                                 gitEmailTI.text   = gitTab.email
                                                 gitBranchTI.text  = gitTab.branch
@@ -8174,9 +8220,9 @@ PanelWindow {
                                             running: false
                                             command: [
                                                 "setsid", "--fork", "kitty",
-                                                "--class", "floating-installer",
+                                                "--class", "github-terminal",
                                                 "--title", "   GitHub Login",
-                                                "-e", "gh", "auth", "login"
+                                                "-e", Quickshell.env("HOME") + "/.config/quickshell/bar/scripts/gh-auth-login.sh"
                                             ]
                                             onExited: {
                                                 running = false
@@ -8184,12 +8230,34 @@ PanelWindow {
                                             }
                                         }
 
+                                        // Device-flow code mirror: the login wrapper publishes the
+                                        // one-time code to a runtime state file; poll it while the
+                                        // GitHub sub-tab is open so the code shows up on the desktop.
+                                        Process {
+                                            id: ghCodeReader
+                                            running: false
+                                            command: ["bash", "-c", "cat \"${XDG_RUNTIME_DIR:-/tmp}/hyprcandy-gh-login-code\" 2>/dev/null"]
+                                            stdout: StdioCollector {
+                                                onStreamFinished: gitTab.ghDeviceCode = text.trim()
+                                            }
+                                            onExited: running = false
+                                        }
+
+                                        Timer {
+                                            id: ghCodePoll
+                                            interval: 700
+                                            repeat: true
+                                            running: ControlCenterState.visible && sysSubStack.currentIndex === 5
+                                            onRunningChanged: if (running && !ghCodeReader.running) ghCodeReader.running = true
+                                            onTriggered: if (!ghCodeReader.running) ghCodeReader.running = true
+                                        }
+
                                         Process {
                                             id: ghStatusProc
                                             running: false
                                             command: [
                                                 "setsid", "--fork", "kitty",
-                                                "--class", "floating-installer",
+                                                "--class", "github-terminal",
                                                 "--title", "   GitHub Account Manager",
                                                 "-e", Quickshell.env("HOME") + "/.config/quickshell/bar/scripts/gh-auth-menu.sh"
                                             ]
@@ -8202,13 +8270,25 @@ PanelWindow {
                                         Connections {
                                             target: sysSubStack
                                             function onCurrentIndexChanged() {
-                                                if (sysSubStack.currentIndex === 5 && !gitTab.loaded && !gitReadProc.running)
+                                                if (sysSubStack.currentIndex === 5 && !gitReadProc.running)
+                                                    gitReadProc.running = true
+                                            }
+                                        }
+
+                                        // Reload on every CC open so logout / account switches made
+                                        // outside (or in the gh terminal) are reflected immediately.
+                                        Connections {
+                                            target: ControlCenterState
+                                            function onVisibleChanged() {
+                                                if (ControlCenterState.visible && !gitReadProc.running)
                                                     gitReadProc.running = true
                                             }
                                         }
 
                                         Component.onCompleted: {
-                                            if (sysSubStack.currentIndex === 5 && !gitReadProc.running)
+                                            // Pre-load gh / git data as soon as the CC exists so the
+                                            // GitHub tab is populated before the user navigates to it.
+                                            if (!gitReadProc.running)
                                                 gitReadProc.running = true
                                         }
 
@@ -8246,7 +8326,8 @@ PanelWindow {
                                                     }
                                                     Text {
                                                         text: gitTab.ghUser !== ""
-                                                            ? ("Connected as @" + gitTab.ghUser + " (github.com)")
+                                                            ? ("Connected as @" + gitTab.ghUser + " (github.com)"
+                                                               + (gitTab.ghAccounts.length > 1 ? "  ·  " + gitTab.ghAccounts.length + " accounts" : ""))
                                                             : "Not logged in to GitHub CLI (gh)"
                                                         color: gitTab.ghUser !== "" ? Theme.cOnSurf : Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.5)
                                                         font.family: Config.labelFont
@@ -8257,10 +8338,10 @@ PanelWindow {
 
                                                 CCPillBtn {
                                                     Layout.alignment: Qt.AlignVCenter
-                                                    text: gitTab.ghUser !== "" ? "Accounts" : "Login (gh)"
+                                                    text: gitTab.ghUser !== "" ? (gitTab.ghAccountsOpen ? "Hide" : "Accounts") : "Login (gh)"
                                                     active: true
                                                     onClicked: {
-                                                        if (gitTab.ghUser !== "") ghStatusProc.running = true
+                                                        if (gitTab.ghUser !== "") gitTab.ghAccountsOpen = !gitTab.ghAccountsOpen
                                                         else ghLoginProc.running = true
                                                     }
                                                 }
@@ -8285,6 +8366,194 @@ PanelWindow {
                                                         cursorShape: Qt.PointingHandCursor
                                                         onClicked: Quickshell.execDetached(["xdg-open", "https://github.com"])
                                                     }
+                                                }
+                                            }
+                                        }
+
+                                        // ── Collapsible accounts list ──
+                                        // Click a row to make it the active account (same interaction
+                                        // as the lockscreen / greeter / animations option rows); each
+                                        // row also carries its own logout button.
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            visible: gitTab.ghAccountsOpen && gitTab.ghAccounts.length > 0
+                                            radius: 10
+                                            color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.30)
+                                            border.width: 1
+                                            border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.16)
+                                            implicitHeight: acctCol.implicitHeight + 16
+
+                                            ColumnLayout {
+                                                id: acctCol
+                                                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 }
+                                                spacing: 6
+
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 8
+                                                    Text {
+                                                        text: "Accounts"
+                                                        color: Theme.cPrimary
+                                                        font.family: Config.labelFont
+                                                        font.pixelSize: 12
+                                                        font.weight: Font.DemiBold
+                                                    }
+                                                    Text {
+                                                        text: gitTab.ghAccounts.length + " signed in"
+                                                        color: Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.6)
+                                                        font.family: Config.labelFont
+                                                        font.pixelSize: 11
+                                                    }
+                                                    Item { Layout.fillWidth: true }
+                                                    CCPillBtn {
+                                                        text: "Manage (gh)"
+                                                        onClicked: ghStatusProc.running = true
+                                                    }
+                                                }
+
+                                                Repeater {
+                                                    model: gitTab.ghAccounts
+                                                    delegate: Rectangle {
+                                                        required property var modelData
+                                                        Layout.fillWidth: true
+                                                        Layout.preferredHeight: 36
+                                                        radius: 8
+                                                        color: acctRowMa.containsMouse
+                                                            ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.10)
+                                                            : (modelData.active ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.14) : "transparent")
+                                                        border.width: 1
+                                                        border.color: modelData.active
+                                                            ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.40)
+                                                            : Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.12)
+
+                                                        MouseArea {
+                                                            id: acctRowMa
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            cursorShape: Qt.PointingHandCursor
+                                                            onClicked: {
+                                                                if (!modelData.active) {
+                                                                    ghSwitchProc._user = modelData.login
+                                                                    ghSwitchProc.running = true
+                                                                }
+                                                            }
+                                                        }
+
+                                                        RowLayout {
+                                                            anchors { fill: parent; leftMargin: 10; rightMargin: 8 }
+                                                            spacing: 8
+                                                            Text {
+                                                                text: modelData.active ? "\u{F2BD}" : "\u{F2BE}"
+                                                                color: modelData.active ? Theme.cPrimary : Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.5)
+                                                                font.family: Config.fontFamily
+                                                                font.pixelSize: 14
+                                                            }
+                                                            Text {
+                                                                Layout.fillWidth: true
+                                                                text: "@" + modelData.login
+                                                                color: Theme.cOnSurf
+                                                                font.family: Config.labelFont
+                                                                font.pixelSize: 12
+                                                                elide: Text.ElideRight
+                                                            }
+                                                            Text {
+                                                                visible: modelData.active
+                                                                text: "active"
+                                                                color: Theme.cPrimary
+                                                                font.family: Config.labelFont
+                                                                font.pixelSize: 10
+                                                            }
+                                                            CCPillBtn {
+                                                                text: "Logout"
+                                                                onClicked: {
+                                                                    ghLogoutProc._user = modelData.login
+                                                                    ghLogoutProc.running = true
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: "Click an account to make it active."
+                                                    color: Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.5)
+                                                    font.family: Config.labelFont
+                                                    font.pixelSize: 10
+                                                }
+                                            }
+                                        }
+
+                                        Process {
+                                            id: ghSwitchProc
+                                            running: false
+                                            property string _user: ""
+                                            command: ["gh", "auth", "switch", "--hostname", "github.com", "--user", _user]
+                                            onExited: {
+                                                running = false
+                                                gitReadProc.running = true
+                                            }
+                                        }
+
+                                        Process {
+                                            id: ghLogoutProc
+                                            running: false
+                                            property string _user: ""
+                                            // Logout, then if no active account remains but others do,
+                                            // promote the first remaining one so the tab shows the next
+                                            // account instead of falling back to "not logged in".
+                                            command: ["bash", "-c",
+                                                'gh auth logout --hostname github.com --user "$1"; ' +
+                                                'if ! gh api user -q .login >/dev/null 2>&1; then ' +
+                                                'nxt=$(gh auth status 2>&1 | sed -n "s/.*Logged in to github.com account \\([^ ]*\\).*/\\1/p" | head -n1); ' +
+                                                '[ -n "$nxt" ] && gh auth switch --hostname github.com --user "$nxt" >/dev/null 2>&1; fi',
+                                                "_", _user]
+                                            onExited: {
+                                                running = false
+                                                gitTab.ghAccountsOpen = true
+                                                gitReadProc.running = true
+                                            }
+                                        }
+
+                                        // ── Device-flow one-time code (browser login) ──
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: 44
+                                            visible: gitTab.ghDeviceCode !== ""
+                                            radius: 10
+                                            color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.45)
+                                            border.width: 1
+                                            border.color: Qt.rgba(Theme.cErr.r, Theme.cErr.g, Theme.cErr.b, 0.45)
+
+                                            RowLayout {
+                                                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 10; rightMargin: 10 }
+                                                spacing: 10
+
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    spacing: 2
+                                                    Text {
+                                                        text: "One-time code — enter it in the browser"
+                                                        color: Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.6)
+                                                        font.family: Config.labelFont
+                                                        font.pixelSize: 10
+                                                    }
+                                                    Text {
+                                                        text: gitTab.ghDeviceCode
+                                                        color: Theme.cPrimary
+                                                        font.family: Config.fontFamily
+                                                        font.pixelSize: 16
+                                                        font.weight: Font.DemiBold
+                                                        font.letterSpacing: 2
+                                                    }
+                                                }
+
+                                                CCPillBtn {
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    text: "Copy"
+                                                    active: true
+                                                    onClicked: Quickshell.clipboardText = gitTab.ghDeviceCode
                                                 }
                                             }
                                         }

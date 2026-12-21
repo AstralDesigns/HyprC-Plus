@@ -36,6 +36,9 @@ Item {
     // cOnSecondary surface comes from the Menu background.
     component WebMenuItem: MenuItem {
         id: wmi
+        // Optional right-aligned accelerator (e.g. "Ctrl+V"); empty hides it,
+        // so the page context menu items keep their label-only look.
+        property string accel: ""
         // Zero-height when hidden: ListView keeps invisible delegates in
         // its layout, so collapsing them here makes the popup height track
         // only the options the current page actually offers.
@@ -45,13 +48,26 @@ Item {
         padding: 0
         hoverEnabled: true
         opacity: enabled ? 1 : 0.4
-        contentItem: Text {
-            text: wmi.text
-            color: Theme.cPrimary
-            font.pixelSize: 12
-            verticalAlignment: Text.AlignVCenter
-            leftPadding: 10
-            rightPadding: 14
+        contentItem: Item {
+            implicitHeight: 30
+            Text {
+                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                text: wmi.text
+                color: Theme.cPrimary
+                font.pixelSize: 12
+                verticalAlignment: Text.AlignVCenter
+                leftPadding: 10
+                rightPadding: 14
+            }
+            Text {
+                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                visible: wmi.accel !== ""
+                text: wmi.accel
+                color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.5)
+                font.pixelSize: 10
+                verticalAlignment: Text.AlignVCenter
+                rightPadding: 14
+            }
         }
         background: Rectangle {
             radius: 6
@@ -755,6 +771,7 @@ Item {
             readonly property bool webHeaderKeepOpen: win.webHeaderKeepFocus
                                                         || win.webShowBookmarks || win.webShowCredentials
                                                         || win.webShowDownloads || win.webShowHistory
+                                                        || urlContextMenu.visible
             readonly property bool webHeaderShown: win.tab === "websearch" && win.webEnabled
                                                      && (win.webHeaderHover || win.webHeaderKeepOpen)
             Timer {
@@ -5460,6 +5477,26 @@ Item {
                                                     }
                                                     onAccepted: urlInput._go()
                                                     Keys.onEscapePressed: { urlInput._sync(); urlInput.focus = false }
+                                                    // Right-click edit menu (themed like the page
+                                                    // context menu). Right button only, so left-drag
+                                                    // selection still reaches the TextInput.
+                                                    MouseArea {
+                                                        anchors.fill: parent
+                                                        acceptedButtons: Qt.RightButton
+                                                        onClicked: {
+                                                            urlInput.forceActiveFocus()
+                                                            // Snapshot the edit state at open time: hovering
+                                                            // into the menu can unfocus the input and clear
+                                                            // its live selection, so the menu must not depend
+                                                            // on it staying focused while open.
+                                                            urlContextMenu.selStart = urlInput.selectionStart
+                                                            urlContextMenu.selEnd   = urlInput.selectionEnd
+                                                            urlContextMenu.hadUndo  = urlInput.canUndo
+                                                            urlContextMenu.clipText = Quickshell.clipboardText
+                                                            urlContextMenu.hasText  = urlInput.text !== ""
+                                                            urlContextMenu.popup()
+                                                        }
+                                                    }
                                                     Connections {
                                                         target: win
                                                         function onWebRevChanged() { if (!urlInput.activeFocus) urlInput._sync() }
@@ -5761,6 +5798,85 @@ Item {
                                                 text: "Copy"
                                                 visible: webContextMenu.selectedText !== ""
                                                 onTriggered: webContextMenu.targetView.triggerWebAction(WebEngineView.Copy)
+                                            }
+                                        }
+                                        // Right-click edit menu for the address bar. Same surface
+                                        // and item palette as the page context menu; accelerators
+                                        // are shown for the standard edit shortcuts. TextInput has
+                                        // no native undo/cut/copy/paste menu, so these call its
+                                        // built-in edit methods directly.
+                                        Menu {
+                                            id: urlContextMenu
+                                            // Do NOT steal focus from urlInput: opening the menu must
+                                            // keep the input's selection / undo stack alive so Cut / Copy /
+                                            // Delete / Undo stay enabled and act on the right text.
+                                            focus: false
+                                            // Render inline (not as a separate popup window): a windowed
+                                            // menu activates its own window and drops urlInput's active
+                                            // focus, whose onActiveFocusChanged then re-syncs the text and
+                                            // undoes Cut/Delete. Inline keeps focus + selection highlight
+                                            // on the url bar for the whole time the menu is open.
+                                            popupType: Popup.Item
+                                            // Snapshot of the input state captured when the menu opened.
+                                            property int selStart: 0
+                                            property int selEnd: 0
+                                            property bool hadUndo: false
+                                            property string clipText: ""
+                                            property bool hasText: false
+                                            function _restoreSel() {
+                                                urlInput.forceActiveFocus()
+                                                urlInput.select(selStart, selEnd)
+                                            }
+                                            padding: 4
+                                            implicitWidth: Math.ceil(cmFontMetrics.advanceWidth("Paste and go")) + 86
+                                            background: Rectangle {
+                                                radius: 10
+                                                color: Theme.cOnSecondary
+                                                border.width: 1
+                                                border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.25)
+                                            }
+                                            WebMenuItem {
+                                                text: "Undo"; accel: "Ctrl+Z"
+                                                enabled: urlContextMenu.hadUndo
+                                                onTriggered: { urlInput.forceActiveFocus(); urlInput.undo() }
+                                            }
+                                            WebMenuItem {
+                                                text: "Cut"; accel: "Ctrl+X"
+                                                enabled: urlContextMenu.selStart !== urlContextMenu.selEnd
+                                                onTriggered: { urlContextMenu._restoreSel(); urlInput.cut() }
+                                            }
+                                            WebMenuItem {
+                                                text: "Copy"; accel: "Ctrl+C"
+                                                enabled: urlContextMenu.selStart !== urlContextMenu.selEnd
+                                                onTriggered: { urlContextMenu._restoreSel(); urlInput.copy() }
+                                            }
+                                            WebMenuItem {
+                                                text: "Paste"; accel: "Ctrl+V"
+                                                enabled: urlContextMenu.clipText !== ""
+                                                onTriggered: { urlContextMenu._restoreSel(); urlInput.paste() }
+                                            }
+                                            WebMenuItem {
+                                                text: "Paste and go"
+                                                enabled: urlContextMenu.clipText !== ""
+                                                onTriggered: { urlContextMenu._restoreSel(); urlInput.paste(); urlInput._go() }
+                                            }
+                                            MenuSeparator {
+                                                implicitHeight: 13
+                                                verticalPadding: 6
+                                                contentItem: Rectangle {
+                                                    implicitHeight: 1
+                                                    color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.15)
+                                                }
+                                            }
+                                            WebMenuItem {
+                                                text: "Delete"
+                                                enabled: urlContextMenu.selStart !== urlContextMenu.selEnd
+                                                onTriggered: { urlContextMenu._restoreSel(); urlInput.remove(urlInput.selectionStart, urlInput.selectionEnd - urlInput.selectionStart) }
+                                            }
+                                            WebMenuItem {
+                                                text: "Select all"; accel: "Ctrl+A"
+                                                enabled: urlContextMenu.hasText
+                                                onTriggered: { urlInput.forceActiveFocus(); urlInput.selectAll() }
                                             }
                                         }
                                         // Themed HTML <select> dropdown overlay for SearXNG

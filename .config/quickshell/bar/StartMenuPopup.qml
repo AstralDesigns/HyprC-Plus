@@ -30,12 +30,12 @@ PanelWindow {
     readonly property real  _panelMargin: _fused ? Config.shellArmThickness : Config.barMode === "fixed" ? (Config.shellArmThickness + 4) : Config.barMode === "shell" ? Config.popupSideMargin : Config.popupSideMargin * 2
     readonly property real  _panelRadius: Config.barMode === "island" ? Config.islandRadius : Config.barRadius
     property real _barGap: _fused
-        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + FusedPopups.barEdgeGap)
         : Config.barMode === "fixed"
             ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
             : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginTop) : Config.outerMarginTop) + Config.barHeight + 4)
     property real _barGapBot: _fused
-        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad)
+        ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + FusedPopups.barEdgeGap)
         : Config.barMode === "fixed"
             ? (Config.shellArmThickness + Config.moduleHeight + Config.barPad + 4)
             : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 4)

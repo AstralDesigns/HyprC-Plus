@@ -62,10 +62,15 @@
 // negligible disk savings. The three --disable-background*/--disable-renderer-
 // backgrounding flags stay - they DO cost idle CPU, but keep the YouTube ad-skip
 // interval, the agent, and buffered media alive while the window is hidden.
+// IntensiveWakeUpThrottling is ALSO disabled: it throttles chained background
+// timers after ~5 min even with --disable-background-timer-throttling, which
+// would stall the ad-skip / keep-alive intervals once the launcher stays hidden.
+// --autoplay-policy=no-user-gesture-required lets buffered media resume/start
+// while hidden without a fresh user gesture. Neither adds idle CPU.
 // SafeBrowsing is intentionally left ON (security); add it to --disable-features
 // only if you accept that trade-off. Confirm the flags reached a live renderer:
 //   tr '\0' '\n' < /proc/$(pgrep -f "type=renderer")/cmdline | grep -- --enable-gpu
-//@ pragma Env QTWEBENGINE_CHROMIUM_FLAGS=--renderer-process-limit=1 --enable-gpu-rasterization --ignore-gpu-blocklist --num-raster-threads=1 --disk-cache-size=1 --media-cache-size=1 --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --disable-breakpad --no-service-autorun --disable-client-side-phishing-detection --disable-default-apps --disable-features=Translate,MediaRouter,OptimizationHints,OptimizationGuideModelDownloading,NetworkTimeServiceQuerying,BackForwardCache,AutofillServerCommunication,InterestFeedContentSuggestions,DownloadPreview --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --no-pings --remote-debugging-port=9222 --proxy-server=http://127.0.0.1:8888 --proxy-bypass-list=127.0.0.1,localhost
+//@ pragma Env QTWEBENGINE_CHROMIUM_FLAGS=--renderer-process-limit=1 --enable-gpu-rasterization --ignore-gpu-blocklist --num-raster-threads=1 --disk-cache-size=1 --media-cache-size=1 --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --disable-breakpad --no-service-autorun --disable-client-side-phishing-detection --disable-default-apps --disable-features=Translate,MediaRouter,OptimizationHints,OptimizationGuideModelDownloading,NetworkTimeServiceQuerying,BackForwardCache,AutofillServerCommunication,InterestFeedContentSuggestions,DownloadPreview,IntensiveWakeUpThrottling --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --no-pings --autoplay-policy=no-user-gesture-required --remote-debugging-port=9222 --proxy-server=http://127.0.0.1:8888 --proxy-bypass-list=127.0.0.1,localhost
 // --use-gl=angle --use-angle=gl --num-raster-threads=1
 // (CDP is now permanent on loopback port 9222: the agent's live web-preview
 //  tools (local_runtime/cdp_client.py) drive the canvas preview iframe through
@@ -313,7 +318,10 @@ ShellRoot {
     Loader { active: LicenseState.activated && (WeatherPopupState.visible || WeatherPopupState.widgetVisible); source: "WeatherPopup.qml" }
     Loader { active: LicenseState.activated && (SystemMonitorPopupState.visible || SystemMonitorPopupState.widgetVisible); source: "SystemMonitorPopup.qml" }
     Loader { active: LicenseState.activated && (NotificationsState.historyVisible || NotificationsState.notifications.length > 0); source: "NotificationsPopup.qml" }
-    Loader { active: StartMenuState.menuVisible;    source: "StartMenuPopup.qml"    }
+    // Preloaded like the control centre: the popup's processes and fused sync
+    // stay gated on StartMenuState.menuVisible, so this only moves the QML
+    // instantiation cost off the open click.
+    Loader { id: startMenuLoader; active: true; asynchronous: !StartMenuState.menuVisible; source: "StartMenuPopup.qml" }
     Loader { active: LicenseState.activated && ScreenshotPopupState.visible; source: "ScreenshotPopup.qml" }
     Loader { active: LicenseState.activated && RecorderPopupState.visible; source: "RecorderPopup.qml" }
     Loader { active: LicenseState.activated && CaptureMenuState.visible; source: "CaptureMenuPopup.qml" }

@@ -19,6 +19,25 @@ Item {
         running: false
     }
 
+    // Recording indicator — same horizontal err→primary gradient and 500ms
+    // pulse rate as the record button in StartMenuPopup.qml. A filled circle
+    // sits behind the power glyph while a capture is running; the glyph itself
+    // breathes (0.3↔1.0) on the identical clock so the bar reads as "recording"
+    // at a glance even with the start menu closed.
+    Rectangle {
+        anchors.centerIn: parent
+        width: parent.width - 2; height: parent.height - 2
+        radius: width / 2
+        visible: StartMenuState.isRecording
+        border.width: 1
+        border.color: Qt.rgba(Theme.cErr.r, Theme.cErr.g, Theme.cErr.b, 0.85)
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0.0; color: Qt.rgba(Theme.cErr.r, Theme.cErr.g, Theme.cErr.b, 0.85) }
+            GradientStop { position: 1.0; color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.70) }
+        }
+    }
+
     // Single power glyph; every StartMenu visibility change (button toggle open/
     // close, backdrop click, or Esc) spins it a further 180° in the same direction.
     Text {
@@ -26,12 +45,23 @@ Item {
         property real _spin: 0
         anchors.centerIn: parent
         text: ""
-        color: Config.powerGlyphColor
+        color: StartMenuState.isRecording ? Theme.cOnPrim : Config.powerGlyphColor
         font.family: Config.fontFamily
         font.pixelSize: Config.fontSize
         transformOrigin: Item.Center
         rotation: _spin
         Behavior on rotation { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+
+        // Breathes on the record button's clock while recording; snaps back to
+        // full opacity the moment the capture ends.
+        SequentialAnimation {
+            id: recPulse
+            running: StartMenuState.isRecording
+            loops: Animation.Infinite
+            NumberAnimation { target: powerText; property: "opacity"; to: 0.3; duration: 500 }
+            NumberAnimation { target: powerText; property: "opacity"; to: 1.0; duration: 500 }
+            onStopped: powerText.opacity = 1.0
+        }
 
         Connections {
             target: StartMenuState

@@ -60,6 +60,14 @@ QtObject {
     /// retargeted or shortened ease can't strand the content until the end.
     readonly property int morphCleadMs: 80
 
+    /// px of daylight between the bar-side island edge and a fused panel's
+    /// near edge (top/bottom bar). The shell keeps painting ONE continuous
+    /// fused shape: the junction flares stretch across this gap while the
+    /// panel's painted near edge shifts down (top bar) / up (bottom bar) by
+    /// it. Every publishing popup adds the same value to its bar-side window
+    /// margin so content tracks the backdrop. Set 0 for the flush fused look.
+    readonly property real barEdgeGap: 4
+
     /// The layer the fused shell AND every fused panel must share.
     ///
     /// Top is not enough, because the launcher is a Top-layer surface too and

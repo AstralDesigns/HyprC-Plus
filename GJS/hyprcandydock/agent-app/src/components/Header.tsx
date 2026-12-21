@@ -640,13 +640,22 @@ export const Header: React.FC = () => {
             store.contextFiles.some(f => f.path === pane.path) ||
             store.contextImages.some(i => i.path === pane.path)
           );
-          // Keep the menu inside the viewport.
+          // Keep the menu inside the viewport. As the workspace height drops
+          // below the menu's natural height, it collapses to the room left
+          // below the click (10px padding off the bottom edge) and scrolls
+          // internally — the themed global scrollbar applies. Only pull it up
+          // when even a minimal menu wouldn't fit beneath the cursor.
+          const bottomPad = 10;
+          const minMenuH = 180;
           const left = Math.min(tabMenu.x, window.innerWidth - 210);
-          const top = Math.min(tabMenu.y, window.innerHeight - 420);
+          let top = tabMenu.y;
+          if (window.innerHeight - bottomPad - top < minMenuH)
+            top = Math.max(bottomPad, window.innerHeight - bottomPad - minMenuH);
+          const maxHeight = Math.max(minMenuH, window.innerHeight - bottomPad - top);
           return (
             <div
               className="agent-context-menu tab-context-menu"
-              style={{ left, top }}
+              style={{ left, top, maxHeight, overflowY: 'auto', overscrollBehavior: 'contain' }}
               onPointerDown={(e) => e.stopPropagation()}
               onContextMenu={(e) => e.preventDefault()}
             >

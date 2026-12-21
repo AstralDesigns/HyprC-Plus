@@ -740,10 +740,11 @@ ShellRoot {
     property string mediaTitle:         activePlayer ? (activePlayer.title || "No media") : "No media"
     property string mediaArtist:        activePlayer ? activePlayer.artist : ""
     property string mediaArtUrl:        activePlayer ? activePlayer.artUrl : ""
-    property string _circularArtPath:   activePlayer ? (activePlayer.circularArtPath || "") : ""
     property string mediaShuffleStatus: activePlayer ? activePlayer.shuffle : "off"
     property string mediaLoopStatus:    activePlayer ? activePlayer.loop : "none"
-    property real   mediaPosition:      activePlayer ? activePlayer.position : 0
+    property real   mediaPosition:      activePlayer
+        ? (_playing && _posTimestamp > 0 ? _interpPos : activePlayer.position) : 0
+    property real   _interpPos:         0
     property real   mediaDuration:      activePlayer ? activePlayer.duration : 0
     property real   _posTimestamp:      activePlayer ? activePlayer._posTimestamp : 0
 
@@ -814,7 +815,6 @@ ShellRoot {
                         item.duration = 0
                         item._posTimestamp = 0
                         item.circularArtPath = ""
-                        if (url) artConvProc.launchForPlayer(name, url)
                     }
 
                     if (idx >= 0) {
@@ -861,6 +861,7 @@ ShellRoot {
                     if (!isNaN(pos) && pos >= 0) {
                         item.position = pos
                         item._posTimestamp = Date.now()
+                        root._interpPos = pos
                     }
                     if (!isNaN(dur) && dur > 0) item.duration = dur
                     list[idx] = item
@@ -870,29 +871,21 @@ ShellRoot {
             _line = ""
         }
     }
-    // Poll every second while any source is Playing
+    // Poll every 2s while any source is Playing (interpolation keeps it smooth)
     Timer {
-        interval: 1000; repeat: true
+        interval: 2000; repeat: true
         running: root._playing
         onTriggered: if (!posProc.running) posProc.running = true
         Component.onCompleted: posProc.running = true
     }
-    // Smooth interpolation between polls — advance position by wall-clock elapsed time
+    // Interpolate between polls by advancing a single real (no array rebuild).
     Timer {
         interval: 200; repeat: true
         running: root._playing && root.mediaDuration > 0 && root._posTimestamp > 0
         onTriggered: {
-            const now = Date.now()
-            const elapsed = (now - root._posTimestamp) / 1000.0
-            let list = root.mediaPlayers.slice()
-            let idx  = root.activePlayerIndex
-            if (idx >= 0 && idx < list.length) {
-                let item = Object.assign({}, list[idx])
-                item._posTimestamp = now
-                item.position = Math.min(item.position + elapsed, item.duration)
-                list[idx] = item
-                root.mediaPlayers = list
-            }
+            const base    = root.activePlayer ? root.activePlayer.position : 0
+            const elapsed = (Date.now() - root._posTimestamp) / 1000.0
+            root._interpPos = Math.max(0, Math.min(base + elapsed, root.mediaDuration))
         }
     }
 
@@ -924,7 +917,7 @@ ShellRoot {
             const lines = [
                 "[general]",
                 "bars = " + bars,
-                "framerate = 60",
+                "framerate = 15",
                 "",
                 "[output]",
                 "method = raw",
@@ -962,47 +955,6 @@ ShellRoot {
         }
         function onMediaStatusChanged() {
             if (root._playing && !posProc.running) posProc.running = true
-        }
-    }
-
-    // ── Art conversion ───────────────────────────────────────────────────────
-    Process {
-        id:artConvProc
-        property string _dst: "/tmp/qs_art_circle.png"
-        property string _cmd: "true"
-        property string _targetPlayer: ""
-        command:["bash","-c", artConvProc._cmd]
-        function launchForPlayer(playerName, url) {
-            const src = url.startsWith("file://") ? url.substring(7) : url
-            const hash = Math.abs((playerName + url).split('').reduce(
-                (a,b)=>{a=((a<<5)-a)+b.charCodeAt(0);return a&a},0)).toString(16)
-            _targetPlayer = playerName
-            _dst = "/tmp/qs_art_circle_" + hash + ".png"
-            _cmd = "SRC='" + src.replace(/'/g,"'\\''") + "'; " +
-                   "DST='" + _dst + "'; " +
-                   "[ -f \"$SRC\" ] || { curl -sf --max-time 10 \"$SRC\" -o /tmp/qs_art_raw.png 2>/dev/null && SRC=/tmp/qs_art_raw.png; }; " +
-                   "magick \"$SRC\" " +
-                   "  -resize 192x192^ -gravity center -extent 192x192 " +
-                   "  \\( +clone -alpha extract " +
-                   "     -fill black -colorize 100 " +
-                   "     -fill white -draw 'circle 96,96 96,0' \\) " +
-                   "  -alpha off -compose CopyOpacity -composite " +
-                   "  -strip \"$DST\""
-            if (running) running = false
-            running = true
-        }
-        onExited: function(code){
-            if(code === 0 && artConvProc._targetPlayer !== "") {
-                const ver = _dst + "?" + Date.now()
-                let list = root.mediaPlayers.slice()
-                let idx = list.findIndex(p => p.name === artConvProc._targetPlayer)
-                if (idx >= 0) {
-                    let item = Object.assign({}, list[idx])
-                    item.circularArtPath = ver
-                    list[idx] = item
-                    root.mediaPlayers = list
-                }
-            }
         }
     }
 
@@ -1608,7 +1560,7 @@ ShellRoot {
                                                 }
                                                 fillMode: Image.PreserveAspectCrop
                                                 smooth: true
-                                                cache: false
+                                                sourceSize: Qt.size(512, 512)
                                                 visible: root.mediaArtUrl !== ""
                                             }
                                         }
@@ -1940,16 +1892,37 @@ ShellRoot {
                                                 antialiasing: true
                                                 layer.enabled: true
                                                 layer.smooth: true
+                                                Rectangle {
+                                                    id: discMask
+                                                    anchors.fill: parent
+                                                    radius: width / 2
+                                                    color: "white"
+                                                    opacity: 0
+                                                    layer.enabled: true
+                                                }
 
                                                 Image {
                                                     id: artImg
                                                     anchors.fill: parent
-                                                    source: root._circularArtPath !== ""
-                                                        ? ("file://" + root._circularArtPath.split("?")[0] + "?v=" + root._circularArtPath.split("?")[1])
-                                                        : ""
+                                                    // Mask on the STATIC image, not the rotating disc:
+                                                    // a layer.effect on the animator target freezes it.
+                                                    layer.enabled: true
+                                                    layer.effect: MultiEffect {
+                                                        maskEnabled:      true
+                                                        maskSource:       discMask
+                                                        maskThresholdMin: 0.5
+                                                        maskSpreadAtMin:  1.0
+                                                    }
+                                                    source: {
+                                                        const u = root.mediaArtUrl || ""
+                                                        if (!u) return ""
+                                                        if (u.startsWith("/")) return "file://" + u
+                                                        return u
+                                                    }
+                                                    sourceSize: Qt.size(184, 184)
                                                     fillMode: Image.PreserveAspectCrop
-                                                    smooth: true; cache: false
-                                                    visible: root._circularArtPath !== "" && status === Image.Ready
+                                                    smooth: true; mipmap: true
+                                                    visible: root.mediaArtUrl !== "" && status === Image.Ready
                                                 }
                                                 Text {
                                                     anchors.centerIn: parent; visible: !artImg.visible
