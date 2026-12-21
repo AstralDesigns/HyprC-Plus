@@ -1887,6 +1887,28 @@ ShellRoot {
                                                 antialiasing: true
                                                 layer.enabled: true
                                                 layer.smooth: true
+                                                // Spin while playing (art or placeholder); on pause
+                                                // glide forward from the live angle to 0 at the spin's
+                                                // own speed; resume picks up mid-glide.
+                                                readonly property int _spinMs: 16000
+                                                property bool _playing: root.mediaStatus === "Playing"
+                                                on_PlayingChanged: {
+                                                    if (_playing) {
+                                                        settleAnim.stop()
+                                                        spinAnim.from = rotation % 360
+                                                        spinAnim.to = spinAnim.from + 360
+                                                        spinAnim.start()
+                                                    } else {
+                                                        spinAnim.stop()
+                                                        const theta = rotation % 360
+                                                        if (theta > 0.01) {
+                                                            settleAnim.from = theta
+                                                            settleAnim.to = 360
+                                                            settleAnim.start()
+                                                        } else rotation = 0
+                                                    }
+                                                }
+                                                Component.onCompleted: if (_playing && !spinAnim.running) { spinAnim.from = 0; spinAnim.to = 360; spinAnim.start() }
                                                 Rectangle {
                                                     id: discMask
                                                     anchors.fill: parent
@@ -1921,8 +1943,8 @@ ShellRoot {
                                                 }
                                                 Text {
                                                     anchors.centerIn: parent; visible: !artImg.visible
-                                                    text: "󰽲"; font.pixelSize:32; font.family:"Symbols Nerd Font Mono"
-                                                    color: root.cOnSurfVar; opacity: 0.35
+                                                    text: "󰫔"; font.pixelSize:90; font.family:"Symbols Nerd Font Mono"
+                                                    color: root.cScrim; opacity: 1.0
                                                 }
                                                 Rectangle {
                                                     anchors.fill: parent
@@ -1931,10 +1953,17 @@ ShellRoot {
                                                     border.width: 1
                                                     border.color: root.cWc11
                                                 }
-                                                RotationAnimator on rotation {
-                                                    from:0; to:360; duration:16000
-                                                    loops:Animation.Infinite
-                                                    running: root.mediaStatus === "Playing"
+                                                RotationAnimator {
+                                                    id: spinAnim
+                                                    target: artDisc
+                                                    duration: artDisc._spinMs; loops: Animation.Infinite
+                                                    easing.type: Easing.Linear
+                                                }
+                                                RotationAnimator {
+                                                    id: settleAnim
+                                                    target: artDisc
+                                                    duration: 500; easing.type: Easing.OutCubic
+                                                    onFinished: artDisc.rotation = 0
                                                 }
                                             }
                                         }

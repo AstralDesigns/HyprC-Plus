@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
@@ -363,6 +364,19 @@ PanelWindow {
                             clip: true
                             Behavior on height { enabled: !startMenuPanel._fused; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
+                            // Rounded viewport (radius 99): Item.clip only ever
+                            // cuts rectangles, so the capsule comes from a GPU
+                            // mask — same idiom as the history flickable. The
+                            // mask must be a SIBLING of the Flickable (a child
+                            // would scroll with the content).
+                            Rectangle {
+                                id: micInputsFlickMask
+                                anchors.fill: micInputsFlick
+                                radius: 99
+                                color: "white"
+                                opacity: 0
+                                layer.enabled: true
+                            }
                             Flickable {
                                 id: micInputsFlick
                                 anchors {
@@ -373,6 +387,11 @@ PanelWindow {
                                 contentWidth: Math.max(width, micInputsInner.implicitWidth)
                                 contentHeight: height
                                 clip: true
+                                layer.enabled: true
+                                layer.effect: MultiEffect {
+                                    maskEnabled: true; maskSource: micInputsFlickMask
+                                    maskThresholdMin: 0.5; maskSpreadAtMin: 1.0
+                                }
                                 boundsBehavior: Flickable.StopAtBounds
                                 flickableDirection: Flickable.HorizontalFlick
 
@@ -402,7 +421,7 @@ PanelWindow {
                                             required property var modelData
                                             height: parent.height - 4
                                             anchors.verticalCenter: parent.verticalCenter
-                                            radius: 6
+                                            radius: 99
                                             implicitWidth: micInpLbl.implicitWidth + 18
                                             color: micInpMA.containsMouse
                                                 ? Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.5)
@@ -515,7 +534,7 @@ PanelWindow {
                     // (hotspot-toggle.sh) without dropping this device's own link.
                     Rectangle {
                         id: hsBtn
-                        width: 24; height: 24; radius: 6
+                        width: 24; height: 24; radius: 99
                         // Live tip text; shared OnSecondary/Primary tooltip surface.
                         readonly property string tipText: StartMenuState.hotspotBusy
                             ? "Hotspot — switching…"
@@ -553,7 +572,7 @@ PanelWindow {
                     // Rescan button — triggers nmcli dev wifi rescan then refreshes list.
                     // Only visible while the Wi-Fi section is expanded.
                     Rectangle {
-                        width: 24; height: 24; radius: 6
+                        width: 24; height: 24; radius: 99
                         visible: StartMenuState.networkExpanded
                         color: rescanH.containsMouse
                             ? Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.65) : Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.35)
@@ -584,7 +603,7 @@ PanelWindow {
                     // Advanced network settings — launches nm-connection-editor.
                     // Always visible, like the expand/minimize toggle.
                     Rectangle {
-                        width: 24; height: 24; radius: 6
+                        width: 24; height: 24; radius: 99
                         color: netSettingsH.containsMouse ? Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.65) : Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.35)
                         border.width: 1; border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.55)
                         Behavior on color { ColorAnimation { duration: 100 } }
@@ -597,7 +616,7 @@ PanelWindow {
                     // Expand/minimize the Wi-Fi network list — always visible,
                     // always the last control before the BT separator.
                     Rectangle {
-                        width: 24; height: 24; radius: 6
+                        width: 24; height: 24; radius: 99
                         color: nxh.containsMouse ? Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.65) : Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.35)
                         border.width: 1; border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.55)
                         Behavior on color { ColorAnimation { duration: 100 } }
@@ -620,7 +639,7 @@ PanelWindow {
                             onClicked: StartMenuState.toggleBtPower() }
                     }
                     Rectangle {
-                        width: 24; height: 24; radius: 6
+                        width: 24; height: 24; radius: 99
                         color: bxh.containsMouse ? Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.65) : Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.35)
                         border.width: 1; border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.55)
                         Behavior on color { ColorAnimation { duration: 100 } }
@@ -1226,7 +1245,7 @@ PanelWindow {
                                                 RowLayout {
                                                     width: parent.width; spacing: 4
                                                     Rectangle {
-                                                        height: 22; radius: 6; implicitWidth: sdLbl.implicitWidth + 20
+                                                        height: 22; radius: 99; implicitWidth: sdLbl.implicitWidth + 20
                                                         visible: btDelegate.modelData.connected &&
                                                                  StartMenuState.btHasAudioCard[btDelegate.modelData.mac] === true
                                                         color: sdh.containsMouse ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.22)
@@ -1241,7 +1260,7 @@ PanelWindow {
                                                             onClicked: StartMenuState.btSetDefaultSink(btDelegate.modelData.mac) }
                                                     }
                                                     Rectangle {
-                                                        id: trustRect; height: 22; radius: 6; implicitWidth: trLbl.implicitWidth + 20
+                                                        id: trustRect; height: 22; radius: 99; implicitWidth: trLbl.implicitWidth + 20
                                                         property bool _isTrusted: StartMenuState.btIsTrusted(btDelegate.modelData.mac)
                                                         visible: {
                                                             const ic = (btDelegate.modelData.icon || "").toLowerCase()
@@ -1270,7 +1289,7 @@ PanelWindow {
                                                             onClicked: StartMenuState.btSetTrust(btDelegate.modelData.mac, !trustRect._isTrusted) }
                                                     }
                                                     Rectangle {
-                                                        height: 22; radius: 6; implicitWidth: sfLbl.implicitWidth + 20
+                                                        height: 22; radius: 99; implicitWidth: sfLbl.implicitWidth + 20
                                                         visible: {
                                                             const ic = (btDelegate.modelData.icon || "").toLowerCase()
                                                             return ic === "phone" || ic === "computer" || ic === "printer" ||
@@ -1289,7 +1308,7 @@ PanelWindow {
                                                     }
                                                     Item { Layout.fillWidth: true }
                                                     Rectangle {
-                                                        height: 22; radius: 6; implicitWidth: rpLbl.implicitWidth + 20
+                                                        height: 22; radius: 99; implicitWidth: rpLbl.implicitWidth + 20
                                                         color: rph.containsMouse ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.22)
                                                             : Qt.rgba(Theme.cSurfHi.r, Theme.cSurfHi.g, Theme.cSurfHi.b, 0.8)
                                                         border.width: 1; border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.45)
@@ -1302,7 +1321,7 @@ PanelWindow {
                                                             onClicked: StartMenuState.btRepair(btDelegate.modelData.mac) }
                                                     }
                                                     Rectangle {
-                                                        height: 22; radius: 6; implicitWidth: fgLbl.implicitWidth + 20
+                                                        height: 22; radius: 99; implicitWidth: fgLbl.implicitWidth + 20
                                                         color: fgh.containsMouse ? Qt.rgba(Theme.cErr.r, Theme.cErr.g, Theme.cErr.b, 0.18)
                                                             : Qt.rgba(Theme.cSurfHi.r, Theme.cSurfHi.g, Theme.cSurfHi.b, 0.8)
                                                         border.width: 1; border.color: Qt.rgba(Theme.cErr.r, Theme.cErr.g, Theme.cErr.b, 0.45)
@@ -1409,7 +1428,7 @@ PanelWindow {
         required property string pProfile
         required property string pMac
         property bool isActive: (StartMenuState.btActiveProfile[pMac] || "").indexOf(pProfile) >= 0
-        height: 24; radius: 6; width: pillLbl.implicitWidth + 20
+        height: 24; radius: 99; width: pillLbl.implicitWidth + 20
         color: isActive ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.25)
             : Qt.rgba(Theme.cSurfHi.r, Theme.cSurfHi.g, Theme.cSurfHi.b, 0.8)
         border.width: 1

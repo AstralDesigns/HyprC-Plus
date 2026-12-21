@@ -1008,11 +1008,15 @@ Item {
                 Rectangle {
                     id: artDisc
                     anchors.centerIn: parent
-                    width: 92; height: 92; radius: 46
+                    width: 92; height: 92; radius: 99
                     color: Theme.cSurfHi
                     antialiasing: true
                     layer.enabled: true
                     layer.smooth:  true
+                    // Phase-synced with the bar island disc and the pinned
+                    // widget: all read the single MediaPlayerState spin driver
+                    // (16s/rev spin, snappy 0.5s ease-out settle to 0° on pause).
+                    rotation: MediaPlayerState.discAngle
                     // Circular crop done on-GPU (same mask pattern as the card)
                     // instead of a pre-baked ImageMagick PNG, so the disc always
                     // samples the full-res art and stays crisp across hide/show.
@@ -1054,8 +1058,8 @@ Item {
                     }
                     Text {
                         anchors.centerIn: parent; visible: !artImg.visible
-                        text: "󰽲"; font.pixelSize: 32; font.family: "Symbols Nerd Font Mono"
-                        color: Theme.cOnSurfVar; opacity: 0.35
+                        text: "󰫔"; font.pixelSize:90; font.family:"Symbols Nerd Font Mono"
+                        color: Theme.cScrim; opacity: 1.0
                     }
                     Rectangle {
                         anchors.fill: parent
@@ -1063,11 +1067,6 @@ Item {
                         color: "transparent"
                         border.width: 1
                         border.color: Theme.cWc11
-                    }
-                    RotationAnimator on rotation {
-                        from: 0; to: 360; duration: 16000
-                        loops: Animation.Infinite
-                        running: root.mediaStatus === "Playing"
                     }
                 }
             }

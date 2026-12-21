@@ -35,7 +35,39 @@ Item {
     // module, or the launcher's websearch tab while it badges its media tabs
     // (LauncherWindow drives launcherWantsMedia from its own visibility).
     property bool launcherWantsMedia: false
+    // The popup/widget card reads the shared spin driver below, so keep the
+    // MPRIS poll alive while either surface is open even if the bar module
+    // and cava are both hidden.
     readonly property bool _watchMedia: Config.showMediaPlayer || Config.showCava || launcherWantsMedia
+        || MediaPlayerPopupState.visible || MediaPlayerPopupState.widgetVisible
+
+    // ── Shared disc spin driver ────────────────────────────────────────────
+    // One angle source for every disc in this process (bar island, popup
+    // card, pinned widget) so spin, pause-settle and resume stay in phase.
+    // GUI-thread NumberAnimation on a plain real: ticks even though the
+    // singleton is hidden (a render-thread Animator would not tick here).
+    // 16s/rev spin; on pause a snappy 0.5s ease-out glide to 0°.
+    readonly property real discAngle: _discAngle
+    property real _discAngle: 0
+    onPlayingChanged: {
+        if (playing) {
+            discSettle.stop()
+            discSpin.from = _discAngle % 360
+            discSpin.to = discSpin.from + 360
+            discSpin.start()
+        } else {
+            discSpin.stop()
+            const theta = _discAngle % 360
+            if (theta > 0.01) {
+                discSettle.from = theta
+                discSettle.to = 360
+                discSettle.start()
+            } else _discAngle = 0
+        }
+    }
+    NumberAnimation { id: discSpin; target: root; property: "_discAngle"; duration: 16000; loops: Animation.Infinite; easing.type: Easing.Linear }
+    NumberAnimation { id: discSettle; target: root; property: "_discAngle"; duration: 500; easing.type: Easing.OutCubic; onFinished: root._discAngle = 0 }
+    Component.onCompleted: if (playing) { discSpin.from = 0; discSpin.to = 360; discSpin.start() }
 
     readonly property string label: {
         const full = artist ? (title + " \u2013 " + artist) : title

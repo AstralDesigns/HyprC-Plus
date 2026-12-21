@@ -31,6 +31,12 @@ Item {
     }
     property bool dndEnabled: false
 
+    // The media popup owns the overlay while open: toasts would stack on top
+    // of it, so suppress the whole toast queue (history still records every
+    // notice, prompts included, with live controls on the cards).
+    readonly property bool _mediaPopupOpen: MediaPlayerPopupState.visible
+    on_MediaPopupOpenChanged: if (_mediaPopupOpen) ns.notifications = []
+
     function toggle()        { ns.historyVisible = !ns.historyVisible }
     function toggleHistory() { ns.historyVisible = !ns.historyVisible }
     function open()          { ns.historyVisible = true }
@@ -158,7 +164,7 @@ Item {
 
         // Toast queue — replace same-group non-prompt (bump count)
         // Toast queue — suppress when DnD is active (prompts + critical always show)
-        if (!ns.dndEnabled || n.isPrompt || n.urgency >= 2) {
+        if ((!ns.dndEnabled || n.isPrompt || n.urgency >= 2) && !ns._mediaPopupOpen) {
             const q = ns.notifications.slice()
             const ei = q.findIndex(function(x) { return x.groupKey === n.groupKey && !x.isPrompt })
             if (ei >= 0 && !n.isPrompt) {

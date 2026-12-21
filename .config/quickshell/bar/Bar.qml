@@ -284,6 +284,11 @@ PanelWindow {
 
                 Island { bgType: "workspace"; visible_: Config.showWorkspaces; Modules.Workspaces {} }
                 Island {
+                    bgType: "mediadisc"
+                    visible_: Config.showMediaPlayer
+                    Modules.MediaDisc {}
+                }
+                Island {
                     bgType: "media"
                     visible_: Config.showMediaPlayer
                     Modules.MediaPlayer {}
@@ -2010,6 +2015,13 @@ PanelWindow {
         implicitWidth:  innerRow.implicitWidth
         implicitHeight: Config.moduleHeight
 
+        // The disc pill scales with Config.mediaThumbSize: the fill/border
+        // overhang (or shrink) vertically via margins so the painted pill is
+        // always a thumbSize-sized CIRCLE while the island item itself keeps
+        // moduleHeight — rows stay aligned no matter how big the disc grows.
+        readonly property real _discOverhang: bgType === "mediadisc"
+            ? (Config.moduleHeight - innerRow.implicitHeight) / 2 : 0
+
         readonly property color _effectiveBgColor: {
             switch (bgType) {
                 case "workspace":    return Config.wsBgColor
@@ -2021,6 +2033,7 @@ PanelWindow {
                 case "weatherbat":   return Config.ungroupedBgColor
                 case "startmenu":    return Config.startMenuBgColor
                 case "media":        return Config.mediaBgColor
+                case "mediadisc":    return Config.mediaBgColor
                 case "cava":         return Config.cavaBgColor
                 case "distro":       return Config.distroBgColor
                 case "tray":         return Config.trayBgColor
@@ -2040,6 +2053,7 @@ PanelWindow {
                 case "weatherbat":   return Config.weatherBatBgOpacity
                 case "startmenu":    return Config.startMenuBgOpacity
                 case "media":        return Config.mediaBgOpacity
+                case "mediadisc":    return Config.mediaBgOpacity
                 case "cava":         return Config.cavaBgOpacity
                 case "distro":       return Config.distroBgOpacity
                 case "tray":         return Config.trayBgOpacity
@@ -2063,6 +2077,7 @@ PanelWindow {
                 case "rightgroup": return Config.borderRightGroup
                 case "startmenu":  return Config.borderStartMenu
                 case "media":      return Config.borderMedia
+                case "mediadisc":  return Config.borderMedia
                 case "cava":       return Config.borderCava
                 case "distro":     return Config.borderDistro
                 default:           return true
@@ -2071,8 +2086,8 @@ PanelWindow {
 
         Rectangle {
             id: islFill
-            anchors.fill: parent
-            radius: Config.islandRadius
+            anchors { fill: parent; topMargin: isl._discOverhang; bottomMargin: isl._discOverhang }
+            radius: isl.bgType === "mediadisc" ? width / 2 : Config.islandRadius
             color: "transparent"
             clip: true
             z: 0
@@ -2100,8 +2115,8 @@ PanelWindow {
         }
 
         Rectangle {
-            anchors.fill: parent
-            radius: Config.islandRadius
+            anchors { fill: parent; topMargin: isl._discOverhang; bottomMargin: isl._discOverhang }
+            radius: isl.bgType === "mediadisc" ? width / 2 : Config.islandRadius
             color: "transparent"
             border.width: isl.bgType === "workspace" ? 0 : (isl._borderOn ? Config.islandBorder : 0)
             border.color: Qt.rgba(Config.islandBorderColor.r, Config.islandBorderColor.g,
@@ -2165,6 +2180,11 @@ PanelWindow {
 
             Island { bgType: "workspace"; visible_: Config.showWorkspaces; Modules.Workspaces {} }
 
+            Island {
+                bgType: "mediadisc"
+                visible_: Config.showMediaPlayer
+                Modules.MediaDisc {}
+            }
             Island {
                 bgType: "media"
                 visible_: Config.showMediaPlayer
@@ -2318,6 +2338,11 @@ PanelWindow {
 
                 Island { bgType: "workspace"; visible_: Config.showWorkspaces; Modules.Workspaces {} }
                 Island {
+                    bgType: "mediadisc"
+                    visible_: Config.showMediaPlayer
+                    Modules.MediaDisc {}
+                }
+                Island {
                     bgType: "media"
                     visible_: Config.showMediaPlayer
                     Modules.MediaPlayer {
@@ -2383,6 +2408,11 @@ PanelWindow {
                 onImplicitWidthChanged: if (bar._fixedMode) shellFrame.requestPaint()
 
                 Island { bgType: "workspace"; visible_: Config.showWorkspaces; Modules.Workspaces {} }
+                Island {
+                    bgType: "mediadisc"
+                    visible_: Config.showMediaPlayer
+                    Modules.MediaDisc {}
+                }
                 Island {
                     bgType: "media"
                     visible_: Config.showMediaPlayer
