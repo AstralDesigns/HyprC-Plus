@@ -478,7 +478,7 @@ QtObject {
     // show glyph separator between buttons
     property string wsSeparatorGlyph
     property real wsSeparatorOpacity
-    readonly property color wsSeparatorColor: Qt.rgba(Theme.cWc13.r, Theme.cWc13.g, Theme.cWc13.b, wsSeparatorOpacity)
+    readonly property color wsSeparatorColor: Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g, Theme.cSurfaceTint.b, wsSeparatorOpacity)
     property int wsSeparatorSize // px — font size of the separator glyph
     property int wsSeparatorPadLeft // px — space between left ws button and separator
     property int wsSeparatorPadRight // px — space between separator and right ws button
