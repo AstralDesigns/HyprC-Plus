@@ -29,7 +29,17 @@ PopupWindow {
         const gx = anchorItem.width / 2 - popup.width / 2 + BarTipState.offsetX
         const gy = popup._below ? anchorItem.height + 6 : -(popup.height + 6)
         const pos = anchorItem.QsWindow.contentItem.mapFromItem(anchorItem, gx, gy)
-        return Qt.rect(pos.x, pos.y, 0, 0)
+        // The bar window spans the full screen width, so window coords are
+        // screen coords horizontally: keep edge-module tips (media at left,
+        // start at right) inside the screen with a proper edge margin instead
+        // of letting PopupAdjustment.None spill them past the edge.
+        const scr = anchorItem.QsWindow.window.screen
+        let x = pos.x
+        if (scr) {
+            const m = Math.max(8, Config.outerMarginSide)
+            x = Math.max(m, Math.min(x, scr.width - m - popup.width))
+        }
+        return Qt.rect(x, pos.y, 0, 0)
     }
 
     anchor {

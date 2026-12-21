@@ -26,14 +26,28 @@ Item {
         Component.onCompleted: running = true
     }
 
-    // Safety fallback: auto-deactivate after 12s if process terminated abnormally
+    // Safety fallback: clear a stale file only when the lock launcher AND the
+    // lockscreen process are both gone (e.g. SIGKILL skipped the cleanup trap).
+    // A fixed 12s cutoff used to drop the overlay mid-load on busy machines,
+    // flashing the unlocked desktop before the lock surface appeared — so while
+    // either process is alive we keep covering and re-check on the next tick.
     Timer {
         id: safetyTimeout
         interval: 12000
-        repeat: false
+        repeat: true
         running: state.active
-        onTriggered: {
-            state.active = false
+        onTriggered: if (!safetyCheck.running) safetyCheck.running = true
+    }
+    Process {
+        id: safetyCheck
+        command: ["bash", "-c",
+            "if pgrep -f 'qs -p .*lockscreens/' >/dev/null 2>&1 || " +
+            "pgrep -f 'scripts/candylock.sh' >/dev/null 2>&1; then echo 1; else echo 0; fi"]
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: function(line) {
+                if (line.trim() !== "1") state.active = false
+            }
         }
     }
 }
