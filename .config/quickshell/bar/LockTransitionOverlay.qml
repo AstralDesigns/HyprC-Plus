@@ -47,7 +47,7 @@ Variants {
                 Text {
                     id: lockGlyph
                     anchors.centerIn: parent
-                    text: "󰳌"
+                    text: "󱥸"
                     font.family: "Symbols Nerd Font Mono"
                     font.pixelSize: 200
                     color: Theme.cWc11
