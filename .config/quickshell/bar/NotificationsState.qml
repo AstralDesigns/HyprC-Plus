@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import Quickshell.Services.SystemTray
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  NotificationsState — single source for notification daemon, BT agent,
@@ -54,6 +55,13 @@ Item {
     // ═════════════════════════════════════════════════════════════════════
     property var notifications: []   // active toasts
     property var history: []         // persistent history
+
+    // Grace window after the last toast leaves: shell.qml gates the popup
+    // Loader on toastStackAlive so the final remove transition can finish
+    // before the whole popup component is destroyed.
+    Timer { id: _toastGraceTimer; interval: 300; repeat: false }
+    property bool toastStackAlive: notifications.length > 0 || _toastGraceTimer.running
+    onNotificationsChanged: if (notifications.length === 0) _toastGraceTimer.restart()
     property int _nextId: 1
     property var _notifAppMap: ({})
 
@@ -229,24 +237,52 @@ Item {
         command: ["xdg-open", urlOpenerProc._url] }
 
     // ── Smart redirect ────────────────────────────────────────────────────
-    // Opens a path in Nautilus with the file selected (screenshot/recording).
-    Process { id: nautilusSelectProc; property string _path: ""
-        command: ["nautilus", "--select", nautilusSelectProc._path]
+    // Opens a path in a real GUI file manager. The xdg-mime default for
+    // inode/directory can be a terminal emulator (e.g. kitty-open.desktop),
+    // which is not a file manager — discard those and probe installed GUI FMs.
+    // nautilus/dolphin/nemo support --select (file highlighted); other FMs open
+    // the containing folder. Directory paths open in the FM at that directory.
+    Process { id: fmSelectProc; property string _path: ""
+        command: ["bash", "-c",
+                  'p="$1"; ' +
+                  'fm=$(xdg-mime query default inode/directory 2>/dev/null); ' +
+                  'case "$fm" in *kitty*|*terminal*|*konsole*|*alacritty*|*foot*|*wezterm*|*xterm*) fm="";; esac; ' +
+                  'if [ -n "$fm" ]; then for d in /usr/share/applications "$HOME/.local/share/applications"; do ' +
+                  'if [ -f "$d/$fm" ] && grep -q "TerminalEmulator" "$d/$fm"; then fm=""; fi; done; fi; ' +
+                  'if [ -z "$fm" ]; then for c in nautilus dolphin nemo thunar pcmanfm-qt pcmanfm cosmic-files caja spacefm krusader; do ' +
+                  'if command -v "$c" >/dev/null 2>&1; then fm="$c"; break; fi; done; fi; ' +
+                  'case "$fm" in ' +
+                  '*nautilus*) b=nautilus; sel=1;; ' +
+                  '*dolphin*) b=dolphin; sel=1;; ' +
+                  '*nemo*) b=nemo; sel=1;; ' +
+                  '*thunar*) b=thunar; sel=0;; ' +
+                  '*pcmanfm-qt*) b=pcmanfm-qt; sel=0;; ' +
+                  '*pcmanfm*) b=pcmanfm; sel=0;; ' +
+                  '*cosmic-files*) b=cosmic-files; sel=0;; ' +
+                  '*caja*) b=caja; sel=0;; ' +
+                  '*spacefm*) b=spacefm; sel=0;; ' +
+                  '*krusader*) b=krusader; sel=0;; ' +
+                  '*) b=""; sel=0;; esac; ' +
+                  'if [ -z "$b" ]; then if [ -d "$p" ]; then exec xdg-open "$p"; else exec xdg-open "$(dirname "$p")"; fi; fi; ' +
+                  'if [ -d "$p" ]; then exec "$b" "$p"; fi; ' +
+                  'if [ "$sel" = 1 ]; then exec "$b" --select "$p"; fi; ' +
+                  'exec "$b" "$(dirname "$p")"',
+                  "fm-select", fmSelectProc._path]
         onRunningChanged: {
-            if (!running && nautilusSelectProc._pending !== "") {
-                nautilusSelectProc._path = nautilusSelectProc._pending
-                nautilusSelectProc._pending = ""
-                Qt.callLater(function() { nautilusSelectProc.running = true })
+            if (!running && fmSelectProc._pending !== "") {
+                fmSelectProc._path = fmSelectProc._pending
+                fmSelectProc._pending = ""
+                Qt.callLater(function() { fmSelectProc.running = true })
             }
         }
         property string _pending: ""
     }
-    function _launchNautilus(path) {
-        if (nautilusSelectProc.running) {
-            nautilusSelectProc._pending = path
+    function _launchFileManager(path) {
+        if (fmSelectProc.running) {
+            fmSelectProc._pending = path
         } else {
-            nautilusSelectProc._path = path
-            nautilusSelectProc.running = true
+            fmSelectProc._path = path
+            fmSelectProc.running = true
         }
     }
 
@@ -332,30 +368,93 @@ Item {
     function openUrl(notif) {
         const u = ns.notifUrl(notif)
         if (u === "") return false
+        return ns._openUrlString(u)
+    }
+
+    // Hand an already-resolved URL to xdg-open (shared dispatch helper).
+    function _openUrlString(u) {
+        if (!/^https?:\/\//i.test(u)) return false
         urlOpenerProc._url = u
         if (!urlOpenerProc.running) urlOpenerProc.running = true
         return true
     }
 
+    // Best-effort browser window match for dispatch: class match first, then
+    // prefer a window whose title contains one of the needles (track title,
+    // site keyword). Exact tab navigation needs a browser extension — title
+    // matching is the closest we can get from the compositor side. Returns
+    // the title-matched window, else any window of that browser, else null.
+    function _findBrowserWindow(browserKey, titleNeedles) {
+        const tlModel = Hyprland.toplevels
+        if (!tlModel || !tlModel.values) return null
+        const key = String(browserKey || "").toLowerCase().replace(/\.desktop$/, "")
+        if (key === "") return null
+        const normKey = key.split(".").pop()
+        const needles = (titleNeedles || [])
+            .map(s => String(s || "").toLowerCase())
+            .filter(s => s.length >= 3)
+        let fallback = null
+        const vals = tlModel.values
+        for (let i = 0; i < vals.length; i++) {
+            const w = vals[i]
+            if (!w) continue
+            const ipc = w.lastIpcObject || {}
+            const wc = String(ipc.class || ipc.initialClass || "").toLowerCase()
+            const wi = String(ipc.initialClass || ipc.class || "").toLowerCase()
+            const hit = (k, c) => k !== "" && c !== "" && (c.includes(k) || k.includes(c))
+            if (!hit(normKey, wc) && !hit(normKey, wi) && !hit(key, wc) && !hit(key, wi)) continue
+            if (!fallback) fallback = w
+            const title = String(ipc.title || w.title || "").toLowerCase()
+            for (const nd of needles)
+                if (title.includes(nd)) return w
+        }
+        return fallback
+    }
+
+    // Best-effort restore of an app that is running but hidden in the system
+    // tray (no mapped toplevel): send the tray item's SNI Activate, which most
+    // tray-aware apps implement as "show my window". Matches the notification's
+    // desktop entry / app name against the tray item's id/title/icon. Returns
+    // true when an item was activated.
+    function _activateTrayItem(keys) {
+        if (typeof SystemTray === "undefined" || !SystemTray.items) return false
+        const needles = (keys || [])
+            .map(s => String(s || "").toLowerCase().replace(/\.desktop$/, ""))
+            .filter(s => s.length >= 3)
+        if (needles.length === 0) return false
+        const items = SystemTray.items
+        for (let i = 0; i < items.length; i++) {
+            const it = items[i]
+            if (!it) continue
+            const cands = [it.id, it.title, it.icon, it.tooltipTitle]
+                .map(s => String(s || "").toLowerCase())
+            for (const nd of needles) {
+                for (const c of cands) {
+                    if (c !== "" && (c.includes(nd) || nd.includes(c))) {
+                        it.activate()
+                        return true
+                    }
+                }
+            }
+        }
+        return false
+    }
+
     // ── Primary redirect entry point ──────────────────────────────────────
+    // Exclusive routing: the first branch that dispatches ends the redirect —
+    // raising a running window never also opens a URL on top of it.
     function redirectNotification(notif) {
         const ic = (notif.icon    || "").toLowerCase()
         const ap = (notif.appName || "").toLowerCase()
         const de = (notif.desktopEntry || "").toLowerCase()
 
-        // 0a. Media notifications — URL/app resolution is unreliable; skip redirect.
-        if (notif.category === "media.playing") return
-
-        // 0b. Browser web-push notifications — URL and desktop-entry resolution
-        //     is unreliable (Zen→firefox, url always empty); skip redirect.
         const _browserIds = ["brave-browser", "google-chrome", "google-chrome-stable",
                              "chromium", "chromium-browser", "firefox", "zen-browser",
                              "zen", "librewolf", "vivaldi-stable", "vivaldi",
                              "microsoft-edge", "microsoft-edge-stable", "opera"]
-        if (_browserIds.some(b => de === b || ap.includes(b.replace("-stable","").replace("-browser",""))))
-            return
+        const isBrowser = _browserIds.some(b => de === b || ap.includes(b.replace("-stable","").replace("-browser","")))
 
-        // 0c. Storage/unmount notifications (Nautilus, udisks, gvfs) have no
+        // 0. Storage/unmount notifications (Nautilus, udisks, gvfs) have no
         //    meaningful redirect target — bail out immediately.
         const _noRedirectApp = ["nautilus", "org.gnome.nautilus", "udisks", "gvfs", "devicekit"]
         const _noRedirectIcon = ["media-removable", "drive-removable-media",
@@ -363,10 +462,10 @@ Item {
         for (const nr of _noRedirectApp) { if (ap.includes(nr)) return }
         for (const nr of _noRedirectIcon) { if (ic.includes(nr)) return }
 
-        // 1. Screenshot/recording with embedded file path → Nautilus select
+        // 1. Screenshot/recording with embedded file path → FM select
         const fp = ns._savedFilePath(notif)
         if (fp) {
-            ns._launchNautilus(fp)
+            ns._launchFileManager(fp)
             return
         }
 
@@ -378,15 +477,64 @@ Item {
                              ap.includes("obs")    || ap.includes("wf-recorder") ||
                              ap.includes("gpu-screen-recorder") || ap.includes("kooha")
         if (isScreenshot) {
-            ns._launchNautilus(Quickshell.env("HOME") + "/Pictures/Screenshots")
+            ns._launchFileManager(Quickshell.env("HOME") + "/Pictures/Screenshots")
             return
         }
         if (isRecording) {
-            ns._launchNautilus(Quickshell.env("HOME") + "/Videos/Recordings")
+            ns._launchFileManager(Quickshell.env("HOME") + "/Videos/Recordings")
             return
         }
 
-        // 3. Resolve via NotifAppState.
+        // 3. Media playback — the daemon resolves desktop_entry via MPRIS.
+        if (notif.category === "media.playing") {
+            if (isBrowser) {
+                // Browser-hosted player (e.g. Spotify in Zen): raise the tab's
+                // window by title match, else any window of that browser.
+                const bw = ns._findBrowserWindow(de || ap, [notif.summary || "", ap])
+                if (bw) { MinimizeState.raise(bw); return }
+                ns._openUrlString(ns.notifUrl(notif))
+                return
+            }
+            // Native player: raise its running window via class match.
+            const tlModel = Hyprland.toplevels
+            if (tlModel && tlModel.values) {
+                const vals = tlModel.values
+                const normAp = ap.split(".").pop()
+                const normDe = de.replace(/\.desktop$/, "")
+                for (let i = 0; i < vals.length; i++) {
+                    const w = vals[i]
+                    if (!w) continue
+                    const ipc = w.lastIpcObject || {}
+                    const wc = String(ipc.class || ipc.initialClass || "").toLowerCase()
+                    const wi = String(ipc.initialClass || ipc.class || "").toLowerCase()
+                    if ((normAp && (wc.includes(normAp) || wi.includes(normAp))) ||
+                        (normDe && (wc.includes(normDe) || wi.includes(normDe)))) {
+                        MinimizeState.raise(w)
+                        return
+                    }
+                }
+            }
+            // Running but hidden in the tray: summon via SNI Activate.
+            if (ns._activateTrayItem([de, ap])) return
+            // Not running: launch the player entry, else fall back to the URL.
+            const entryId = (de || ap).replace(/\.desktop$/, "")
+            const entry = entryId !== "" ? DesktopEntries.byId(entryId) : null
+            if (entry) { TuiLaunch.launchEntry(entry); return }
+            ns._openUrlString(ns.notifUrl(notif))
+            return
+        }
+
+        // 4. Browser web-push: raise the originating browser window if it is
+        //    running; else open source_url when present; else no-op.
+        if (isBrowser) {
+            const bw = ns._findBrowserWindow(de || ap, [])
+            if (bw) { MinimizeState.raise(bw); return }
+            const su = String(notif._sourceUrl || notif.source_url || "").trim()
+            ns._openUrlString(su)
+            return
+        }
+
+        // 5. Generic apps — resolve via NotifAppState.
         const deKey  = (notif.desktopEntry || "").toLowerCase()
         const stored = NotifAppState.lookup(deKey) || NotifAppState.lookup(ap) || {}
         const desktopId = stored.desktopId || ""
@@ -396,7 +544,7 @@ Item {
                        || (bodyUrl ? bodyUrl[0] : "")
                        || storedUrl
 
-        // 3a. Try to find a running Hyprland window.
+        // 5a. Try to find a running Hyprland window.
         // This build exposes Hyprland.toplevels — the old `Hyprland.windows`
         // name is undefined, so the previous `if (Hyprland.windows)` guard made
         // the entire lookup dead code — and class/initialClass only live on
@@ -424,7 +572,7 @@ Item {
         }
 
         if (client) {
-            // 3b. Raise the running window through the dock's rules: a window
+            // 5b. Raise the running window through the dock's rules: a window
             // the user minimized is summoned onto the workspace in view, any
             // other window is focused (which navigates to it). The legacy
             // `focuswindow address:...` form used here is not a dispatcher in
@@ -433,8 +581,13 @@ Item {
             // so a notification click could never raise the app, only spawn a
             // second instance.
             MinimizeState.raise(client)
-        } else if (desktopId) {
-            // 3c. Launch via DesktopEntry (TuiLaunch handles Terminal=true)
+            return
+        }
+        // Running but hidden in the tray: summon via SNI Activate before
+        // spawning a second instance.
+        if (ns._activateTrayItem([deKey, ap, desktopId])) return
+        if (desktopId) {
+            // 5c. Launch via DesktopEntry (TuiLaunch handles Terminal=true)
             const entry = DesktopEntries.byId(desktopId)
             if (entry) {
                 TuiLaunch.launchEntry(entry)
@@ -442,13 +595,11 @@ Item {
                 _notifLaunchProc._cmd = desktopId.replace(".desktop","")
                 _notifLaunchTimer.restart()
             }
+            return
         }
 
-        // 4. URL fallback
-        if (url) {
-            urlOpenerProc._url = url
-            if (!urlOpenerProc.running) urlOpenerProc.running = true
-        }
+        // 6. URL fallback — only reached when nothing else dispatched.
+        if (url) ns._openUrlString(url)
     }
 
     function _writeNotifAppState(appName, iconName, summary, body, sourceUrl) {

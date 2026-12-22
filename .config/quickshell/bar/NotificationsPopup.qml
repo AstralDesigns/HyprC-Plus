@@ -16,14 +16,25 @@ import Quickshell.Hyprland
 
 Item {
     id: notifRoot
-    visible: NotificationsState.historyVisible || NotificationsState.notifications.length > 0
+    visible: NotificationsState.historyVisible || toastWindow.visible
 
     // ═══════════════════════════════════════════════════════════════════
     //  TOAST WINDOW
     // ═══════════════════════════════════════════════════════════════════
     PanelWindow {
         id: toastWindow
-        visible: NotificationsState.notifications.length > 0
+        // Keep the window mapped briefly after the last toast leaves so its
+        // remove transition can finish (same exit-delay pattern as history).
+        property bool _hasToasts: NotificationsState.notifications.length > 0
+        on_HasToastsChanged: if (!_hasToasts) _toastExitDelay.restart()
+        Timer { id: _toastExitDelay; interval: 260; repeat: false }
+        // Pre-remove list height, held through the exit slide so the surface
+        // never collapses onto (and clips) the dying delegate.
+        property real _holdH: 0
+        Timer { id: _holdTimer; interval: 260; repeat: false
+            onTriggered: toastWindow._holdH = 0
+        }
+        visible: _hasToasts || _toastExitDelay.running
         WlrLayershell.namespace: "quickshell:notifications:toasts"
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: {
@@ -47,49 +58,126 @@ Item {
             left:   Config.barMode === "fixed" ? (Config.shellArmThickness + 6) : Config.barMode === "shell" ? (Config.shellArmThickness + 6) : 6
         }
         implicitWidth:  364
-        implicitHeight: toastCol.implicitHeight + 4
+        implicitHeight: toastList.height + 4
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
 
-        Column {
-            id: toastCol
+        // ── Stable-identity toast model ─────────────────────────────────
+        // NotificationsState.notifications is a var array that gets wholesale
+        // reassigned on every change; feeding it straight to a view would
+        // rebuild every delegate (replayed fade-ins, progress bars resetting).
+        // This ListModel mirrors it by id so delegates survive array swaps:
+        // only genuinely new/removed toasts are inserted/removed.
+        ListModel { id: toastModel }
+        function _syncToastModel() {
+            const arr = NotificationsState.notifications
+            const preH = toastList.contentHeight
+            let removed = false
+            // Drop rows whose id vanished (backwards so indices stay valid).
+            for (let i = toastModel.count - 1; i >= 0; i--) {
+                const rid = toastModel.get(i).n.id
+                let found = false
+                for (let j = 0; j < arr.length; j++)
+                    if (arr[j].id === rid) { found = true; break }
+                if (!found) { removed = true; toastModel.remove(i) }
+            }
+            // Walk the array front-to-back: update survivors in place, move
+            // out-of-order ones, insert newcomers at their array index.
+            for (let j = 0; j < arr.length; j++) {
+                if (j < toastModel.count && toastModel.get(j).n.id === arr[j].id) {
+                    // set() (not setProperty): insert creates the role with
+                    // ListModel's object typing, setProperty's variant-map
+                    // typing mismatches it and warns on every update.
+                    toastModel.set(j, { n: arr[j] })
+                    continue
+                }
+                let k = -1
+                for (let m = j + 1; m < toastModel.count; m++)
+                    if (toastModel.get(m).n.id === arr[j].id) { k = m; break }
+                if (k >= 0) toastModel.move(k, j, 1)
+                else toastModel.insert(j, { n: arr[j] })
+            }
+            // Hold the pre-remove height briefly so the window surface does not
+            // collapse onto the dying delegate and clip its exit slide.
+            if (removed) {
+                toastWindow._holdH = Math.max(toastWindow._holdH, preH)
+                _holdTimer.restart()
+            }
+        }
+        Connections {
+            target: NotificationsState
+            function onNotificationsChanged() { toastWindow._syncToastModel() }
+        }
+        Component.onCompleted: _syncToastModel()
+
+        ListView {
+            id: toastList
             anchors { top: parent.top; left: parent.left; right: parent.right }
+            height: Math.max(contentHeight, toastWindow._holdH)
             spacing: 6
-            Repeater {
-                model: NotificationsState.notifications
-                delegate: Item {
+            interactive: false
+            keyNavigationEnabled: false
+            boundsBehavior: Flickable.StopAtBounds
+            // Index 0 is newest: keep it nearest the bar in both positions.
+            verticalLayoutDirection: toastWindow._barAtBottom ? ListView.BottomToTop : ListView.TopToBottom
+            model: toastModel
+
+            // Entry/exit motion animates the delegate's own _swipeX/_exitFade
+            // so the opacity binding stays live and survivors are untouched.
+            add: Transition {
+                ParallelAnimation {
+                    NumberAnimation { property: "_swipeX"; from: -40; to: 0; duration: 240; easing.type: Easing.OutCubic }
+                    NumberAnimation { property: "_exitFade"; from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic }
+                }
+            }
+            remove: Transition {
+                // Target x/opacity directly: animating the intermediate _swipeX
+                // (which x is bound to) does not propagate during a remove
+                // transition, leaving the toast fading in place. The dying
+                // delegate no longer needs its swipe bindings, so overriding
+                // x/opacity here is safe.
+                ParallelAnimation {
+                    NumberAnimation { property: "x"; to: -420; duration: 220; easing.type: Easing.OutCubic }
+                    NumberAnimation { property: "opacity"; to: 0; duration: 220; easing.type: Easing.OutCubic }
+                }
+            }
+            displaced: Transition {
+                NumberAnimation { properties: "y"; duration: 200; easing.type: Easing.OutCubic }
+            }
+            move: Transition {
+                NumberAnimation { properties: "y"; duration: 200; easing.type: Easing.OutCubic }
+            }
+
+            delegate: Item {
                     id: toastDelegate
-                    required property var modelData
-                    required property int index
-                    readonly property var notif: modelData
-                    readonly property real progressTimestamp: modelData.timestamp
+                    required property var n
+                    readonly property var notif: n
+                    readonly property real progressTimestamp: notif.timestamp
                     property bool _hov: toastMA.containsMouse
                     property real _radius: 14
-                    onModelDataChanged: progTrackItem._age = 0
-                    property real _p: 0
                     property real _swipeX: 0
+                    property real _exitFade: 1
                     property bool _dismissing: false
                     property bool _swipeLock: false
 
                     height: cardInner.implicitHeight + 24 + (progTrackItem.visible ? 4 : 0)
-                    width: toastCol.width
+                    width: ListView.view.width
                     x: _swipeX
-                    opacity: _p * (1.0 - Math.min(Math.abs(_swipeX) / 160, 0.55))
-                    // Slide in from left: _slideIn animates from -40 to 0 when card first appears
-                    property real _slideIn: -40
-                    transform: Translate { x: toastDelegate._slideIn }
-                    NumberAnimation on _p { from:0; to:1; duration:200; easing.type:Easing.OutCubic; running:true }
-                    NumberAnimation on _slideIn { from:-40; to:0; duration:240; easing.type:Easing.OutCubic; running:true }
+                    opacity: _exitFade * (1.0 - Math.min(Math.abs(_swipeX) / 160, 0.55))
+                    // The swipe Behavior only owns _swipeX during live gestures;
+                    // view transitions drive it otherwise (guards below).
                     Behavior on _swipeX {
-                        enabled: !_swipeLock
+                        enabled: !_swipeLock && !ListView.delayRemove && !ListView.add && !ListView.displaced && !ListView.move
                         NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
                     }
+                    Behavior on _exitFade { NumberAnimation { duration: 150 } }
 
                     function _commitDismiss() {
                         if (_dismissing) return
                         _dismissing = true
+                        _exitFade = 0
                         _swipeX = (_swipeX >= 0 ? 1 : -1) * (width + 40)
-                        Qt.callLater(function() { NotificationsState.dismissNotification(notif.id) })
+                        swipeExitTimer.restart()
                     }
                     function _endSwipe() {
                         _swipeLock = false
@@ -98,6 +186,8 @@ Item {
                         else _swipeX = 0
                     }
                     Timer { id: toastSwipeIdle; interval:200; repeat:false; onTriggered: _endSwipe() }
+                    Timer { id: swipeExitTimer; interval:240; repeat:false
+                        onTriggered: NotificationsState.dismissNotification(notif.id) }
 
                     layer.enabled: true
                     layer.effect: MultiEffect {
@@ -428,7 +518,6 @@ Item {
                         }
                     }
                 }
-            }
         }
     }
 

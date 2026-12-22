@@ -327,7 +327,7 @@ ShellRoot {
     // QML compile/instantiation burst on the open click (measured ~25% CPU for
     // ~1.5s); async incubation at boot spreads it. Polls stay gated on _active.
     Loader { id: sysmonLoader; active: LicenseState.activated; asynchronous: !(SystemMonitorPopupState.visible || SystemMonitorPopupState.widgetVisible); source: "SystemMonitorPopup.qml" }
-    Loader { active: LicenseState.activated && (NotificationsState.historyVisible || NotificationsState.notifications.length > 0); source: "NotificationsPopup.qml" }
+    Loader { active: LicenseState.activated && (NotificationsState.historyVisible || NotificationsState.toastStackAlive); source: "NotificationsPopup.qml" }
     // Preloaded like the control centre: the popup's processes and fused sync
     // stay gated on StartMenuState.menuVisible, so this only moves the QML
     // instantiation cost off the open click.
