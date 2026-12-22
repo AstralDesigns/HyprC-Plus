@@ -8017,7 +8017,6 @@ PanelWindow {
                                         property string safedir: ""
                                         property string editor: ""
                                         property string ghUser: ""
-                                        property string ghDeviceCode: ""
                                         property var ghAccounts: []
                                         property bool ghAccountsOpen: false
                                         property string rawContent: ""
@@ -8143,28 +8142,6 @@ PanelWindow {
                                                 running = false
                                                 gitReadProc.running = true
                                             }
-                                        }
-
-                                        // Device-flow code mirror: the login wrapper publishes the
-                                        // one-time code to a runtime state file; poll it while the
-                                        // GitHub sub-tab is open so the code shows up on the desktop.
-                                        Process {
-                                            id: ghCodeReader
-                                            running: false
-                                            command: ["bash", "-c", "cat \"${XDG_RUNTIME_DIR:-/tmp}/hyprcandy-gh-login-code\" 2>/dev/null"]
-                                            stdout: StdioCollector {
-                                                onStreamFinished: gitTab.ghDeviceCode = text.trim()
-                                            }
-                                            onExited: running = false
-                                        }
-
-                                        Timer {
-                                            id: ghCodePoll
-                                            interval: 700
-                                            repeat: true
-                                            running: ControlCenterState.visible && sysSubStack.currentIndex === 5
-                                            onRunningChanged: if (running && !ghCodeReader.running) ghCodeReader.running = true
-                                            onTriggered: if (!ghCodeReader.running) ghCodeReader.running = true
                                         }
 
                                         Process {
@@ -8427,49 +8404,6 @@ PanelWindow {
                                                 running = false
                                                 gitTab.ghAccountsOpen = true
                                                 gitReadProc.running = true
-                                            }
-                                        }
-
-                                        // ── Device-flow one-time code (browser login) ──
-                                        Rectangle {
-                                            Layout.fillWidth: true
-                                            Layout.preferredHeight: 44
-                                            visible: gitTab.ghDeviceCode !== ""
-                                            radius: 10
-                                            color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.45)
-                                            border.width: 1
-                                            border.color: Qt.rgba(Theme.cErr.r, Theme.cErr.g, Theme.cErr.b, 0.45)
-
-                                            RowLayout {
-                                                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 10; rightMargin: 10 }
-                                                spacing: 10
-
-                                                ColumnLayout {
-                                                    Layout.fillWidth: true
-                                                    Layout.alignment: Qt.AlignVCenter
-                                                    spacing: 2
-                                                    Text {
-                                                        text: "One-time code — enter it in the browser"
-                                                        color: Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.6)
-                                                        font.family: Config.labelFont
-                                                        font.pixelSize: 10
-                                                    }
-                                                    Text {
-                                                        text: gitTab.ghDeviceCode
-                                                        color: Theme.cPrimary
-                                                        font.family: Config.fontFamily
-                                                        font.pixelSize: 16
-                                                        font.weight: Font.DemiBold
-                                                        font.letterSpacing: 2
-                                                    }
-                                                }
-
-                                                CCPillBtn {
-                                                    Layout.alignment: Qt.AlignVCenter
-                                                    text: "Copy"
-                                                    active: true
-                                                    onClicked: Quickshell.clipboardText = gitTab.ghDeviceCode
-                                                }
                                             }
                                         }
 

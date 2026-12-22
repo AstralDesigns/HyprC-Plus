@@ -7,8 +7,8 @@ works) while we sit in the middle and:
   * strip ANSI/OSC escapes before anything reaches the terminal (no garbled
     colour-query / cursor-report bytes on screen),
   * auto-answer the "Press Enter to open …" prompt and relabel it,
-  * mirror the one-time code to a state file (CC GitHub tab), a notify-send
-    notification and the clipboard.
+  * mirror the one-time code to a notify-send notification and the clipboard
+    (plus a runtime state file kept for debugging).
 The browser itself is launched by gh through $BROWSER (a detached, silent
 xdg-open wrapper created by gh-auth-login.sh), so gh never waits on it.
 """
