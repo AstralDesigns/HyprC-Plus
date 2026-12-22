@@ -7,8 +7,7 @@ works) while we sit in the middle and:
   * strip ANSI/OSC escapes before anything reaches the terminal (no garbled
     colour-query / cursor-report bytes on screen),
   * auto-answer the "Press Enter to open …" prompt and relabel it,
-  * mirror the one-time code to a notify-send notification and the clipboard
-    (plus a runtime state file kept for debugging).
+  * mirror the one-time code to a notify-send notification and the clipboard.
 The browser itself is launched by gh through $BROWSER (a detached, silent
 xdg-open wrapper created by gh-auth-login.sh), so gh never waits on it.
 """
@@ -21,7 +20,6 @@ import subprocess
 import sys
 
 STATE = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
-CODE_FILE = os.path.join(STATE, "hyprcandy-gh-login-code")
 LOG_FILE = os.path.join(STATE, "hyprcandy-gh-login.log")
 
 ANSI = re.compile(
@@ -39,11 +37,6 @@ CRED_RELABEL = "Git credential helper configured automatically — continuing si
 
 
 def publish(code: str):
-    try:
-        with open(CODE_FILE, "w") as f:
-            f.write(code)
-    except OSError:
-        pass
     if shutil.which("notify-send"):
         subprocess.run(
             ["notify-send", "-a", "GitHub", "GitHub login code",
@@ -56,11 +49,10 @@ def publish(code: str):
 
 
 def main():
-    for f in (CODE_FILE, LOG_FILE):
-        try:
-            os.remove(f)
-        except OSError:
-            pass
+    try:
+        os.remove(LOG_FILE)
+    except OSError:
+        pass
 
     env = dict(os.environ)
     # Plain output: stops gh/survey from emitting colour queries whose
@@ -188,11 +180,10 @@ def main():
     except OSError:
         pass
     proc.wait()
-    for f in (CODE_FILE, LOG_FILE):
-        try:
-            os.remove(f)
-        except OSError:
-            pass
+    try:
+        os.remove(LOG_FILE)
+    except OSError:
+        pass
     return proc.returncode
 
 
