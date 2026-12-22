@@ -8262,6 +8262,19 @@ PanelWindow {
                                             }
                                         }
 
+                                        // ── First-login browser hint ──
+                                        // HyprCandy ships no default browser (the launcher's
+                                        // pseudo-browser can't complete gh's device authorization),
+                                        // so advise installing one before starting the login flow.
+                                        Text {
+                                            visible: gitTab.ghUser === ""
+                                            Layout.fillWidth: true
+                                            text: "Before logging in, make sure a default browser is installed — HyprCandy ships none, and the launcher's built-in browser can't complete GitHub's device authorization."
+                                            color: Theme.cTertiary; opacity: 0.85
+                                            font.family: Config.labelFont; font.pixelSize: 10
+                                            wrapMode: Text.Wrap
+                                        }
+
                                         // ── Collapsible accounts list ──
                                         // Click a row to make it the active account (same interaction
                                         // as the lockscreen / greeter / animations option rows); each
