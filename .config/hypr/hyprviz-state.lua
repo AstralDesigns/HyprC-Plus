@@ -24,6 +24,18 @@ hl.config({
     },
 })
 
+-- Bar colours track the window border; see bar/hc-hyprbars in hyprviz.lua.
+if hl.plugin and hl.plugin.hc_hyprbars then
+    hl.config({
+        plugin = {
+            hc_hyprbars = {
+                bar_color = primary_container,
+                bar_color_inactive = inverse_primary,
+            },
+        },
+    })
+end
+
 hl.layer_rule({
     name = "hyprcandy-xray-state",
     match = {
