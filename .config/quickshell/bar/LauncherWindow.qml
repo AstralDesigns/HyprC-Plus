@@ -262,22 +262,16 @@ Item {
 
             property bool favCollapsed: true
             property bool selectMode: false
-            // Left tab-rail AUTO-collapse: the vertical tab pill folds into a 3px
-            // hotspot strip (tabPill width -> 0) at rest and expands while the pointer
-            // is over the pill or its ON/OFF toggles, folding back a beat after the
-            // pointer leaves. No manual toggle. While folded the apps grid reclaims the
-            // pill's 52px reservation (see card.cols) and fills the freed width.
+            // Left tab-rail: hover REVEALS only. The vertical tab pill folds to a
+            // short tint indicator at rest; hovering the transparent left-edge zone
+            // (or the indicator) expands it, and it stays open until the chevron
+            // toggle on its right border collapses it. No auto-fold on exit. While
+            // folded the apps grid reclaims the pill's 52px reservation (see card.cols).
             property bool tabRailCollapsed: true
-            Timer {
-                id: tabRailCollapseTimer
-                interval: 260
-                onTriggered: win.tabRailCollapsed = true
-            }
-            function _railEnter() {
-                tabRailCollapseTimer.stop()
-                win.tabRailCollapsed = false
-            }
-            function _railExit() { tabRailCollapseTimer.restart() }
+            function _railEnter() { win.tabRailCollapsed = false }
+            // Collapse is explicit (railCollapseToggle); kept as a no-op so the
+            // legacy exit hooks on the rail toggles stay harmless.
+            function _railExit() { }
             property var selectedIds: []
             // "Add to:" popup state (selection mode) — adds the selected apps to
             // an existing group / Favorites instead of creating a new group.
@@ -754,19 +748,21 @@ Item {
             // and shared by the tab, the JSON search path and the web preview.
             property bool _everVisible: false
 
-            // ── Auto-collapsing web header (tab strip + nav toolbar) ─────
+            // ── Auto-revealing web header (tab strip + nav toolbar) ─────
             // The two chrome rows fold to a thin rounded hotspot so sites get maximum
-            // render space. Hovering the hotspot or the rows expands them; the header
-            // AUTO-collapses a beat after the pointer leaves (into the page). It stays
-            // open while the URL field has focus or a header dropdown is up. No manual
-            // collapse/pin toggle. Several surfaces claim the pointer as it moves across
-            // the chrome -- the under-row band, the two rows, the strip's bar gutter -- and
-            // the fold is NOT decided by whichever exit fires last: Qt leaves the old source
-            // before entering the next, so a handover inside the header (tab chip down into
-            // the gutter, chip up into a row margin) used to fold it with the cursor still
-            // on the chrome. webHeaderAnyHover below is re-read when the timer expires, so an
-            // in-header handover survives and a real departure still folds.
+            // render space. Hovering the hotspot band or the rows REVEALS the header and
+            // it stays open (latched); collapse is EXPLICIT via the chevron-circle-up
+            // toggle in the top bar notch. It also stays open while the URL field has
+            // focus or a header dropdown is up. Several surfaces claim the pointer as it
+            // moves across the chrome -- the under-row band, the two rows, the strip's
+            // bar gutter -- but since reveal is latched and exit never folds, in-header
+            // handovers can no longer race a collapse.
             property bool webHeaderHover: false
+            // After an explicit collapse the pointer is still inside the hover
+            // band (the notch sits within the collapsed 18px band), so hiding the
+            // toggle re-delivers hover to the band and would instantly re-reveal.
+            // Reveal stays disarmed until the pointer genuinely exits the band.
+            property bool _webRevealArmed: true
             property bool webHeaderKeepFocus: false   // urlInput focused
             readonly property bool webHeaderKeepOpen: win.webHeaderKeepFocus
                                                         || win.webShowBookmarks || win.webShowCredentials
@@ -774,25 +770,15 @@ Item {
                                                         || urlContextMenu.visible
             readonly property bool webHeaderShown: win.tab === "websearch" && win.webEnabled
                                                      && (win.webHeaderHover || win.webHeaderKeepOpen)
-            Timer {
-                id: webHeaderCollapseTimer
-                interval: 320
-                // The fold is decided from the LIVE hover state at expiry instead of
-                // trusting enter/exit ordering. Qt moves the pointer between the band,
-                // the rows and a control by leaving the old source before entering the new
-                // one, and a source that merely loses the handover (a tab chip down into
-                // the strip's bar gutter, or up into a row margin) restarted the timer with
-                // the cursor still on the chrome. Each claim is gated on its item being
-                // visible, so a folded header can never be pinned open by a stale hover.
-                onTriggered: if (!win.webHeaderAnyHover) win.webHeaderHover = false
+            function _webHeaderEnter() { win.webHeaderHover = true }
+            // No auto-fold: leaving the chrome keeps the header open until the
+            // chevron toggle (or a tab/view change) collapses it.
+            function _webHeaderExit() { }
+            function _webHeaderCollapse() {
+                win.webHeaderHover = false
+                urlInput.focus = false
+                win._webRevealArmed = false
             }
-            readonly property bool webHeaderAnyHover:
-                  (webHeaderHoverZone.visible && webHeaderHoverZone.containsMouse)
-               || (tabStripRow.visible && tabStripHover.hovered)
-               || (tabFlick.visible && tabFlickHover.hovered)
-               || (webNavRow.visible && navRowHover.hovered)
-            function _webHeaderEnter() { webHeaderCollapseTimer.stop(); win.webHeaderHover = true }
-            function _webHeaderExit() { webHeaderCollapseTimer.restart() }
 
             FileView {
                 id: webStateFile
@@ -3701,7 +3687,7 @@ Item {
                         // GJS .search-frame: pill radius + blur_background8 fill +
                         // 1px @primary 0.20 border (matugen/wallust via Theme).
                         radius: 99
-                        color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.35)
+                        color: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.35)
                         border.width: 1
                         // Same 1px @primary 0.20 as the list frame — shared
                         // subtle indented/concave look, no focus brightening.
@@ -3783,10 +3769,65 @@ Item {
                     radius: Config.launcherListRadius
                     // GJS .list-frame: same blur_background8 fill as the search
                     // field + 1px @primary 0.20 border.
-                    color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.35)
+                    color: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.35)
                     border.width: 1
                     border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g,
                                           Theme.cPrimary.b, 0.2)
+
+                    // ── Unified pill paint: body + toggle notch in ONE path ─────
+                    // Fill and border are a single Canvas shape whose right edge
+                    // detours in a semicircle around the collapse toggle's outer
+                    // half (same notch language as the web header top bar), so the
+                    // pill reads as one continuous outline instead of a rectangle
+                    // border plus a separate arc. Painted BELOW tabPill (declared
+                    // first) so the tab buttons stay on top; tabPill itself is now
+                    // a transparent geometry/clip host.
+                    Canvas {
+                        id: tabPillPaint
+                        visible: tabPill.width > 1
+                        x: tabPill.x - 1
+                        y: tabPill.y - 1
+                        width: tabPill.width + 14
+                        height: tabPill.height + 2
+                        property color fill: Qt.rgba(Theme.cInversePrimary.r, Theme.cInversePrimary.g,
+                                                     Theme.cInversePrimary.b, 0.75)
+                        property color stroke: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g,
+                                                       Theme.cScrim.b, 0.5)
+                        onFillChanged: requestPaint()
+                        onStrokeChanged: requestPaint()
+                        onWidthChanged: requestPaint()
+                        onHeightChanged: requestPaint()
+                        onPaint: {
+                            var ctx = getContext("2d"); ctx.reset()
+                            ctx.translate(1, 1)
+                            var w = tabPill.width, h = tabPill.height
+                            if (w < 2 || h < 2) return
+                            var r = Math.min(30, w / 2, h / 2)
+                            // Notch circle: radius 13 centred on the toggle (3px
+                            // inside the right edge); intersect it with the edge.
+                            var cx = w - 3, cy = h / 2, R = 13
+                            var dy = Math.sqrt(Math.max(0, R * R - 9))
+                            var a = Math.atan2(dy, 3)
+                            ctx.beginPath()
+                            ctx.moveTo(r, 0)
+                            ctx.lineTo(w - r, 0)
+                            ctx.arc(w - r, r, r, -Math.PI / 2, 0, false)
+                            ctx.lineTo(w, cy - dy)
+                            ctx.arc(cx, cy, R, -a, a, false)
+                            ctx.lineTo(w, h - r)
+                            ctx.arc(w - r, h - r, r, 0, Math.PI / 2, false)
+                            ctx.lineTo(r, h)
+                            ctx.arc(r, h - r, r, Math.PI / 2, Math.PI, false)
+                            ctx.lineTo(0, r)
+                            ctx.arc(r, r, r, Math.PI, 1.5 * Math.PI, false)
+                            ctx.closePath()
+                            ctx.fillStyle = fill
+                            ctx.fill()
+                            ctx.strokeStyle = stroke
+                            ctx.lineWidth = 1
+                            ctx.stroke()
+                        }
+                    }
 
                     // Vertical tab pill
                     Rectangle {
@@ -3803,12 +3844,8 @@ Item {
                             ? Math.round((searchRow.y + searchRow.height
                                           + Math.round(win.ip / 2) - win.ip) / 2)
                             : 0
-                        color: win.tabRailCollapsed ? "transparent"
-                               : Qt.rgba(Theme.cInversePrimary.r, Theme.cInversePrimary.g,
-                                         Theme.cInversePrimary.b, 0.75)
-                        border.width: win.tabRailCollapsed ? 0 : 1
-                        border.color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g,
-                                              Theme.cScrim.b, 0.5)
+                        // Fill + border (incl. the toggle notch) live in tabPillPaint.
+                        color: "transparent"
 
                         Column {
                             id: tabCol
@@ -3864,16 +3901,14 @@ Item {
                         height: tabPill.height
                     }
 
-                    // ── Collapsed tab-rail hotspot: a 4px vertical strip ──────
-                    // The folded pill's replacement, set FLUSH against the listFrame's
-                    // LEFT edge (leftMargin 0) so it is the outermost thing the cursor
-                    // meets. 4px wide, 2px radius, Theme.cSurfaceTint. Hover or tap to
-                    // re-expand. The agent/websearch ON/OFF toggles fold with the pill
-                    // and share this single sidebar hotspot.
+                    // ── Collapsed tab-rail indicator: a short tint bar ──────
+                    // Purely visual now (4px wide, short): the reveal hover lives on
+                    // the transparent left-edge zone below, so this bar only signals
+                    // "rail here" and brightens while that zone is hovered.
                     Rectangle {
                         id: tabRailHotspot
                         width: 4
-                        height: tabPill.height
+                        height: 48
                         radius: 20
                         visible: win.tabRailCollapsed
                         anchors.left: parent.left
@@ -3883,44 +3918,79 @@ Item {
                             ? Math.round((searchRow.y + searchRow.height
                                           + Math.round(win.ip / 2) - win.ip) / 2)
                             : 0
-                        color: railZoneHover.hovered ? Theme.cSurfaceTint
+                        color: railEdgeHover.hovered ? Theme.cSurfaceTint
                                : Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g,
                                          Theme.cSurfaceTint.b, 0.6)
                         Behavior on color { ColorAnimation { duration: 120 } }
                     }
 
-                    // ── Single left-edge hover zone (drives auto-collapse) ──────
-                    // ONE passive HoverHandler FLUSH against the listFrame LEFT edge
-                    // (leftMargin 0, same as the strip) whose RIGHT edge tracks the tab
-                    // pill's right edge (tabPill.width + 6 == tabPill.right, since the pill
-                    // sits at x=6). That leaves it the SAME margin from the content as the
-                    // pill itself (pageArea starts at tabPill.right + 4) and stops the zone
-                    // ever overlapping the content -- the old +10 overhang reached 6px into
-                    // the content, which is what made expand/collapse fight. Present in BOTH
-                    // states so the strip and pill share one seamless region: the right
-                    // (content-facing) edge is the ONLY boundary that folds the rail back.
-                    // HoverHandler never blocks the tab buttons or the toggles underneath.
+                    // ── Transparent left-edge reveal zone ──────
+                    // Flush against the listFrame LEFT edge, spanning the frame height
+                    // minus the reserved header band (launcher switcher row / icons
+                    // category row) so hovering those buttons never reveals the rail.
+                    // Reveal-only: collapse is the chevron toggle on the pill border.
                     Item {
-                        id: tabRailHoverZone
+                        id: tabRailEdgeZone
                         anchors.left: parent.left
-                        anchors.leftMargin: 0
-                        anchors.verticalCenter: tabPill.verticalCenter
-                        anchors.verticalCenterOffset: win.immersiveTab
-                            ? Math.round((searchRow.y + searchRow.height
-                                          + Math.round(win.ip / 2) - win.ip) / 2)
-                            : 0
-                        width: tabPill.width + (win.tabRailCollapsed ? 12 : 10)
-                        height: tabPill.height + 20
+                        anchors.top: parent.top
+                        anchors.topMargin: (win.tab === "launcher" || win.tab === "emoji") ? 46 : 0
+                        anchors.bottom: parent.bottom
+                        width: 6
                         HoverHandler {
-                            id: railZoneHover
-                            // blocking:false -> the zone sits on top of the pill (declared
-                            // after it) purely to drive auto-collapse, but passes hover
-                            // through to the tab buttons / toggles underneath. Without this
-                            // its default exclusive grab shadows each button's own tabHover,
-                            // so the pill's hover-through highlight looks dead.
+                            id: railEdgeHover
                             blocking: false
-                            onHoveredChanged: hovered ? win._railEnter() : win._railExit()
+                            onHoveredChanged: if (hovered) win._railEnter()
                         }
+                    }
+
+                    // ── Pill collapse toggle: straddles the pill's right border ─────
+                    // Half in the pill, half in the unchanged 6px pill->content gutter
+                    // (18px hit area centred 3px inside the border => 6px protrusion).
+                    // The border detour around its outer half is painted by
+                    // tabPillPaint as part of the unified pill outline. Vertically
+                    // centred on pill.
+                    Item {
+                        id: railCollapseToggle
+                        visible: !win.tabRailCollapsed
+                        width: 18; height: 18
+                        x: tabPill.x + tabPill.width - 12
+                        y: tabPill.y + (tabPill.height - 18) / 2
+                        z: 3
+                        // Icon-only toggle: the glyph fills the whole 18px hit area,
+                        // SurfaceTint at rest, Secondary while pressed (animated both
+                        // ways). No background disc behind it.
+                        Text {
+                            anchors.fill: parent
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            text: "\u{F137}"   // nf-fa-chevron_circle_left
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 18
+                            color: railToggleMa.pressed ? Theme.cSecondary : Theme.cSurfaceTint
+                            Behavior on color { ColorAnimation { duration: 120 } }
+                        }
+                        MouseArea {
+                            id: railToggleMa
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: win.tabRailCollapsed = true
+                        }
+                    }
+
+                    // ── Right-border collapse strip ──────
+                    // The chevron is a small target; the whole right vertical
+                    // border of the pill (including the notch bulge up to the
+                    // gutter edge) also collapses it on click.
+                    MouseArea {
+                        id: railBorderMa
+                        visible: !win.tabRailCollapsed
+                        x: tabPill.x + tabPill.width - 4
+                        y: tabPill.y
+                        width: 10
+                        height: tabPill.height
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: win.tabRailCollapsed = true
                     }
 
                     // ── Workspace ON/OFF circular toggle (tab-rail top) ──
@@ -4906,8 +4976,8 @@ Item {
                                     visible: win.tab === "websearch" && win.webEnabled
                                     anchors { top: parent.top; left: parent.left; right: parent.right }
                                     height: win.webFullscreenTabId >= 0 ? 0 : Math.max(18, webBody.y)
-                                    onEntered: win._webHeaderEnter()
-                                    onExited: { win._webHeaderExit(); win._chromeTipHide() }
+                                    onEntered: if (win._webRevealArmed) win._webHeaderEnter()
+                                    onExited: { win._webRevealArmed = true; win._webHeaderExit(); win._chromeTipHide() }
                                     // Deliberately NO wheel handler here. A wheel route over
                                     // the header competes with the header itself: the band spans
                                     // the whole collapsed/expanded area, so a wheel meant for the
@@ -4967,14 +5037,19 @@ Item {
                                 ColumnLayout {
                                     anchors.fill: parent
                                     anchors.margins: 0
-                                    spacing: 6
+                                    // Tight gaps: the collapse-toggle notch row below is
+                                    // paid for by the reduced strip/nav spacing so the
+                                    // expanded header keeps its old overall height.
+                                    spacing: 2
 
                                     // ── Collapsed-header REVEAL hotspot (websearch) ─────
                                     // When the chrome rows are folded this thin rounded
-                                    // handle is all that shows; hover expands, double-click
-                                    // pins open. Collapse is EXPLICIT only (chevron-up) —
-                                    // the old auto-collapse-on-exit raced the native view's
-                                    // event grabbing and folded the header unexpectedly.
+                                    // handle is all that shows; hovering the band above
+                                    // the chrome reveals (latches) the header. Collapse is
+                                    // EXPLICIT only -- the chevron-circle-up toggle in the
+                                    // top-bar notch -- so exit handovers can never fold it.
+                                    // The handle doubles as the site loading progress line
+                                    // (same role as the expanded notch bar).
                                     Rectangle {
                                         visible: win.tab === "websearch" && win.webEnabled
                                                  && !win.webHeaderShown
@@ -4982,12 +5057,126 @@ Item {
                                         Layout.leftMargin: 8
                                         Layout.rightMargin: 8
                                         Layout.topMargin: 6
-                                        Layout.preferredHeight: 6
-                                        radius: 3
+                                        // Same 3px line weight as the expanded notch bar
+                                        // (ctx.lineWidth 3) so both progress lines match.
+                                        Layout.preferredHeight: 3
+                                        radius: 1.5
                                         color: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.55)
                                         // Hover is owned by webHeaderHoverZone (the single
                                         // content-sided band above the chrome); this handle
                                         // is purely the visual affordance now.
+                                        // Clicking the line reveals the header (same action as
+                                        // hovering the band); the hit area overhangs the 3px
+                                        // line by 2px so it is aimable without thickening it
+                                        // or reaching into the web body below.
+                                        MouseArea {
+                                            id: webHandleMa
+                                            anchors.fill: parent
+                                            anchors.margins: -2
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win._webHeaderEnter()
+                                        }
+                                        Rectangle {
+                                            anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+                                            width: parent.width * ((win.webRev, win.activeView && win.activeView.loading)
+                                                                   ? win.activeView.loadProgress / 100 : 0)
+                                            visible: width > 0
+                                            radius: 1.5
+                                            color: Theme.cPrimary
+                                        }
+                                    }
+
+                                    // ── Header collapse toggle in the top-bar notch ─────
+                                    // A top bar spans the header width; at centre it curves
+                                    // up around the chevron-circle-up toggle (4px clearance),
+                                    // the icon straddling the bar so it stays inside the
+                                    // header just above the tab strip. Clicking it collapses
+                                    // the header; hover reveals as before. The bar doubles
+                                    // as the site loading progress line: the loaded fraction
+                                    // is overdrawn in Primary along the same notched path.
+                                    Item {
+                                        id: webHeaderToggleRow
+                                        visible: win.webHeaderShown && win.webFullscreenTabId < 0
+                                        Layout.fillWidth: true
+                                        Layout.leftMargin: 8
+                                        Layout.rightMargin: 8
+                                        Layout.preferredHeight: 28
+                                        readonly property real cx: width / 2
+                                        readonly property real cy: 15
+                                        Canvas {
+                                            anchors.fill: parent
+                                            property color barColor: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g,
+                                                                             Theme.cSurface.b, 0.55)
+                                            property real frac: (win.webRev, win.activeView && win.activeView.loading)
+                                                                ? win.activeView.loadProgress / 100 : 0
+                                            onBarColorChanged: requestPaint()
+                                            onFracChanged: requestPaint()
+                                            onPaint: {
+                                                var ctx = getContext("2d"); ctx.reset()
+                                                ctx.lineWidth = 3
+                                                ctx.lineCap = "round"
+                                                var cx = webHeaderToggleRow.cx
+                                                var cy = webHeaderToggleRow.cy
+                                                ctx.strokeStyle = barColor
+                                                ctx.beginPath()
+                                                ctx.moveTo(0, cy)
+                                                ctx.lineTo(cx - 14, cy)
+                                                ctx.arc(cx, cy, 14, Math.PI, 2 * Math.PI, false)
+                                                ctx.lineTo(width, cy)
+                                                ctx.stroke()
+                                                if (frac > 0) {
+                                                    // Clip to the loaded fraction and re-stroke
+                                                    // the same notched path in Primary.
+                                                    ctx.save()
+                                                    ctx.beginPath()
+                                                    ctx.rect(0, 0, width * frac, height)
+                                                    ctx.clip()
+                                                    ctx.strokeStyle = Theme.cPrimary
+                                                    ctx.beginPath()
+                                                    ctx.moveTo(0, cy)
+                                                    ctx.lineTo(cx - 14, cy)
+                                                    ctx.arc(cx, cy, 14, Math.PI, 2 * Math.PI, false)
+                                                    ctx.lineTo(width, cy)
+                                                    ctx.stroke()
+                                                    ctx.restore()
+                                                }
+                                            }
+                                        }
+                                        // Whole top-bar line is a collapse target: the
+                                        // chevron alone is small, so clicking anywhere
+                                        // on the notch row folds the header too.
+                                        MouseArea {
+                                            id: webRowCollapseMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onEntered: win._webHeaderEnter()
+                                            onClicked: win._webHeaderCollapse()
+                                        }
+                                        // Icon-only toggle: the glyph fills the whole 20px hit
+                                        // area, SurfaceTint at rest, Secondary while pressed
+                                        // (animated both ways). No background disc behind it.
+                                        Text {
+                                            x: webHeaderToggleRow.cx - 10
+                                            y: webHeaderToggleRow.cy - 10
+                                            width: 20; height: 20
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                            text: "\u{F139}"   // nf-fa-chevron_circle_up
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 20
+                                            color: webCollapseMa.pressed ? Theme.cSecondary : Theme.cSurfaceTint
+                                            Behavior on color { ColorAnimation { duration: 120 } }
+                                        }
+                                        MouseArea {
+                                            id: webCollapseMa
+                                            x: webHeaderToggleRow.cx - 10
+                                            y: webHeaderToggleRow.cy - 10
+                                            width: 20; height: 20
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win._webHeaderCollapse()
+                                        }
                                     }
 
                                     // ── Tab strip (websearch only) ───────────────
@@ -5002,7 +5191,7 @@ Item {
                                         Layout.fillWidth: true
                                         Layout.leftMargin: 8
                                         Layout.rightMargin: 8
-                                        Layout.topMargin: 8
+                                        Layout.topMargin: 0
                                         spacing: 4
                                         // Keeps the header open wherever the pointer sits in this
                                         // row -- a chip, the 4px gaps, the "+", the strip margins.
@@ -5410,7 +5599,7 @@ Item {
                                         Layout.fillWidth: true
                                         Layout.leftMargin: 10
                                         Layout.rightMargin: 10
-                                        Layout.topMargin: 10
+                                        Layout.topMargin: 0
                                         Layout.bottomMargin: 2
                                         spacing: 6
                                         // See the tab strip row: keeps the header open over any part
@@ -5652,23 +5841,6 @@ Item {
                                                 var v = win.activeView
                                                 if (v && v.url) Qt.openUrlExternally(v.url.toString())
                                             }
-                                        }
-                                    }
-
-                                    // Thin progress bar while loading (active view).
-                                    // Websearch tab only — the agent workspace lives in
-                                    // its own tab and has no header / URL bar to fill.
-                                    Rectangle {
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: (win.webRev, win.tab === "websearch" && win.webFullscreenTabId < 0 && win.activeView && win.activeView.loading) ? 3 : 0
-                                        visible: (win.webRev, win.tab === "websearch" && win.webFullscreenTabId < 0 && !!(win.activeView && win.activeView.loading))
-                                        radius: 2
-                                        color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.18)
-                                        Rectangle {
-                                            anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
-                                            width: parent.width * ((win.webRev, win.activeView ? win.activeView.loadProgress : 0) / 100)
-                                            radius: 2
-                                            color: Theme.cPrimary
                                         }
                                     }
 

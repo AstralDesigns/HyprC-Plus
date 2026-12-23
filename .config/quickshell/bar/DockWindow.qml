@@ -1767,6 +1767,9 @@ PanelWindow {
         property string imageSource: ""   // non-empty → render brand image instead of glyph
         property real glyphSize: -1   // <=0 -> auto (iconD*0.62)
         readonly property bool hovered: hover.hovered
+        // Full-turn click spin for the start badge (StartMenu's 180° pattern,
+        // 360° here); accumulates so each click adds one eased revolution.
+        property real _spin: 0
         signal clicked
         signal rightClicked
 
@@ -1801,6 +1804,14 @@ PanelWindow {
             }
         }
 
+        // Glyph + brand image spin together on start clicks; the wrapper is
+        // badge-sized and centred so the icon turns about its own centre.
+        Item {
+            anchors.fill: parent
+            rotation: badge.kind === "start" ? badge._spin : 0
+            transformOrigin: Item.Center
+            Behavior on rotation { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+
         Text {
             anchors.centerIn: parent
             text: badge.glyph
@@ -1826,13 +1837,14 @@ PanelWindow {
             mipmap: true
             onStatusChanged: if (status === Image.Error) badge.imageSource = ""
         }
+        }
         HoverHandler { id: hover; onHoveredChanged: dock._setTip(badge, hovered) }
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             onClicked: function(mouse) {
                 if (mouse.button === Qt.RightButton) badge.rightClicked()
-                else badge.clicked()
+                else { if (badge.kind === "start") badge._spin += 360; badge.clicked() }
             }
         }
     }
