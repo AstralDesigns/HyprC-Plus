@@ -3850,9 +3850,9 @@ PanelWindow {
                                                 "bash", "-c",
                                                 nowEnabled
                                                     ? 'f="$HOME/.config/hyprcandy/hooks/wallpaper_integration.sh"; ' +
-                                                      'sed -i \'33s/^#[[:space:]]*//' + "'" + ' "$f"'
+                                                      'sed -i \'78s/^#[[:space:]]*//' + "'" + ' "$f"'
                                                     : 'f="$HOME/.config/hyprcandy/hooks/wallpaper_integration.sh"; ' +
-                                                      'sed -i \'33s/^\\([^#]\\)/# \\1/' + "'" + ' "$f"'
+                                                      'sed -i \'78s/^\\([^#]\\)/# \\1/' + "'" + ' "$f"'
                                             ]
                                             _colorRegenSedProc._runAfter = nowEnabled
                                             _colorRegenSedProc.running = true
