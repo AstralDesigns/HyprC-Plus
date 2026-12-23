@@ -14,6 +14,9 @@ Item {
     implicitHeight: Config.moduleHeight
 
     property string _glyph: Config.ccGlyph
+    // Full-turn click spin (StartMenu's 180° pattern, 360° here): accumulates
+    // so every click adds one eased revolution instead of snapping back.
+    property real _ccSpin: 0
     readonly property bool _distro:    Config.ccIconMode === "distro"
     readonly property bool _custom:    Config.ccIconMode === "custom"
     readonly property bool _glyphMode: !root._distro && !root._custom
@@ -85,6 +88,16 @@ Item {
     // custom → a user image chosen from ~/Pictures/Icons
     // ccGlyphOpacity fades all three (color alpha for the glyph, element
     // opacity for images).
+    // All three modes spin together: the wrapper is parent-sized and centred,
+    // so rotating it turns the icon about its own centre in every mode.
+    Item {
+        id: iconSpin
+        anchors.fill: parent
+        z: 2
+        rotation: root._ccSpin
+        transformOrigin: Item.Center
+        Behavior on rotation { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+
     Text {
         id: ccIcon
         anchors.centerIn: parent
@@ -139,6 +152,7 @@ Item {
             color: Theme.cOnSecondary
         }
     }
+    }
 
     opacity: ma.containsMouse ? 0.7 : 1.0
     Behavior on opacity { NumberAnimation { duration: 150 } }
@@ -151,6 +165,6 @@ Item {
         z: 3
         onEntered: if (Config.tipControlCenter) BarTipState.show("Left-click: Control center", parent)
         onExited: BarTipState.hide(parent)
-        onClicked: ControlCenterState.toggle()
+        onClicked: { root._ccSpin += 360; ControlCenterState.toggle() }
     }
 }
