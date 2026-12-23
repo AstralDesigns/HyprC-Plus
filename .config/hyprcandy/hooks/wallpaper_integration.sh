@@ -8,6 +8,36 @@ RELOAD_SO="/usr/local/lib/gtk3-reload.so"
 RELOAD_SRC="/usr/local/share/gtk3-reload/gtk3-reload.c"
 HOOKS_DIR="$HOME/.config/hyprcandy/hooks"
 
+# ── Single-owner cancel & restart ─────────────────────────────────────────────
+# Every theme/wallpaper application funnels through this script. Run in our own
+# session so a NEWER application can cancel this ENTIRE tree (wallust, wal,
+# matugen, magick, hooks) with one process-group kill — a different theme button
+# or wallpaper change restarts cleanly instead of queueing behind / overlapping
+# the previous ~40s run.
+if [ "${HC_WI_SESSION:-}" != "1" ]; then
+    export HC_WI_SESSION=1
+    exec setsid bash "$0" "$@"
+fi
+RUNFILE="${XDG_CACHE_HOME:-$HOME/.cache}/hyprcandy/wi-apply.pgid"
+mkdir -p "$(dirname "$RUNFILE")"
+_oldpgid=$(cat "$RUNFILE" 2>/dev/null)
+# Verify the stale pgid still belongs to an integration run before killing —
+# pgid numbers get reused by unrelated processes after a reboot / exit.
+if [ -n "$_oldpgid" ] && [ "$_oldpgid" != "$$" ] \
+   && pgrep -g "$_oldpgid" -f "wallpaper_integration.sh" >/dev/null 2>&1; then
+    echo "⏹ Cancelling previous theme application (pgid $_oldpgid)"
+    kill -TERM -- "-$_oldpgid" 2>/dev/null
+    for _i in 1 2 3 4 5 6 7 8; do
+        kill -0 -- "-$_oldpgid" 2>/dev/null || break
+        sleep 0.25
+    done
+    kill -KILL -- "-$_oldpgid" 2>/dev/null
+fi
+echo "$$" > "$RUNFILE"
+# Only clear the registration if it is still OURS — a newer run may have
+# already overwritten it while we were being cancelled.
+trap '[ "$(cat "$RUNFILE" 2>/dev/null)" = "$$" ] && rm -f "$RUNFILE"' EXIT
+
 get_waypaper_background() {
     # Prefer quickshell wallpaper picker config, fall back to waypaper config
     for cfg in "$WP_CONFIG" "$WAYPAPER_CONFIG"; do

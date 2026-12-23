@@ -35,6 +35,14 @@ Item {
             onTriggered: toastWindow._holdH = 0
         }
         visible: _hasToasts || _toastExitDelay.running
+        // ── Fixed-size surface (history-panel pattern) ─────────────────────
+        // Resizing a mapped layer surface makes the compositor scale the
+        // stale buffer into the new size for a frame — survivors visibly
+        // squish/shimmer (animated OR instant). The history window avoids it
+        // by keeping implicitHeight at screen height and animating only the
+        // inner panel; we do the same: the surface NEVER resizes while
+        // mapped, and an input mask keeps the transparent rest click-through.
+        mask: Region { item: toastList }
         WlrLayershell.namespace: "quickshell:notifications:toasts"
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: {
@@ -58,7 +66,7 @@ Item {
             left:   Config.barMode === "fixed" ? (Config.shellArmThickness + 6) : Config.barMode === "shell" ? (Config.shellArmThickness + 6) : 6
         }
         implicitWidth:  364
-        implicitHeight: toastList.height + 4
+        implicitHeight: (screen ? screen.height : 1080)
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
 
@@ -69,6 +77,10 @@ Item {
         // This ListModel mirrors it by id so delegates survive array swaps:
         // only genuinely new/removed toasts are inserted/removed.
         ListModel { id: toastModel }
+        // Object references written on the last sync, in model order. Lets the
+        // shim skip re-set()ting unchanged survivors (which re-renders the card
+        // and reads as a flicker when a neighbour leaves).
+        property var _lastSynced: []
         function _syncToastModel() {
             const arr = NotificationsState.notifications
             const preH = toastList.contentHeight
@@ -87,8 +99,11 @@ Item {
                 if (j < toastModel.count && toastModel.get(j).n.id === arr[j].id) {
                     // set() (not setProperty): insert creates the role with
                     // ListModel's object typing, setProperty's variant-map
-                    // typing mismatches it and warns on every update.
-                    toastModel.set(j, { n: arr[j] })
+                    // typing mismatches it and warns on every update. Only
+                    // rewrite when the state object actually changed (or is a
+                    // live prompt); unchanged survivors keep their delegate.
+                    if (toastWindow._lastSynced[j] !== arr[j] || arr[j].isPrompt)
+                        toastModel.set(j, { n: arr[j] })
                     continue
                 }
                 let k = -1
@@ -103,6 +118,7 @@ Item {
                 toastWindow._holdH = Math.max(toastWindow._holdH, preH)
                 _holdTimer.restart()
             }
+            toastWindow._lastSynced = arr.slice()
         }
         Connections {
             target: NotificationsState
@@ -112,7 +128,13 @@ Item {
 
         ListView {
             id: toastList
-            anchors { top: parent.top; left: parent.left; right: parent.right }
+            // Pin to the bar-side edge of the now screen-tall surface.
+            anchors {
+                top: toastWindow._barAtBottom ? undefined : parent.top
+                bottom: toastWindow._barAtBottom ? parent.bottom : undefined
+                left: parent.left
+                right: parent.right
+            }
             height: Math.max(contentHeight, toastWindow._holdH)
             spacing: 6
             interactive: false

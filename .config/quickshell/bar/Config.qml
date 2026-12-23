@@ -108,15 +108,20 @@ QtObject {
     // Signature of the last state flushed to disk (see _persistSig).
 
     property string _lastSig: ""
-    // Change-guarded auto-save: every 5s flush ONLY if a persisted value differs
-    // from the last write, so idle sessions never touch the disk. The timer is
-    // the crash safety net; save-on-quit above handles clean exits.
+    // Live signature of all persisted values: QML re-evaluates this binding
+    // whenever any dependency (a CC slider/toggle value) changes, giving a
+    // save-on-write trigger with NO background polling interval.
+    property string _persistSigLive: _persistSig()
+    // Save-on-write: each persisted edit (re)starts a short debounce so slider
+    // drags coalesce into one flush ~200ms after the last movement; idle
+    // sessions never touch the disk. The change guard keeps remote loads and
+    // our own flush echoes from writing back. CC edits reach the detached
+    // launcher's FileView near-instantly (the old 5s tick averaged ~3s lag).
     property Timer _saveTimer
 
     _saveTimer: Timer {
-        interval: 5000
-        repeat: true
-        running: true
+        interval: 200
+        repeat: false
         onTriggered: {
             var sig = cfg._persistSig();
             if (sig !== cfg._lastSig) {
@@ -125,6 +130,7 @@ QtObject {
             }
         }
     }
+    on_PersistSigLiveChanged: _saveTimer.restart()
 
     // ── Cross-process live reload ──────────────────────────────────────
     // The launcher runs in its own qs process and instantiates this same
@@ -134,8 +140,14 @@ QtObject {
     // Self-writes are counted and skipped so our own flush echo never
     // clobbers pending in-memory edits.
     property int _selfWrites: 0
+    // Quickshell's Settings.fileName stays undefined (the QSettings path is
+    // resolved internally from Qt.application org/name set in onCompleted),
+    // so watching fileName left this FileView on an empty path and CC edits
+    // made in the bar process never reached the detached launcher. Watch the
+    // resolved ini path explicitly instead.
+    property string _settingsPath: StandardPaths.writableLocation(StandardPaths.ConfigLocation).toString().replace(/^file:\/\//, "") + "/hyprcandy/hyprcandy-bar.conf"
     property FileView _settingsWatch: FileView {
-        path: cfg._settings ? cfg._settings.fileName : ""
+        path: cfg._settingsPath
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
@@ -147,6 +159,10 @@ QtObject {
             if (cfg._persistSig() !== cfg._lastSig) return
             cfg._settings.sync()
             cfg._loadSettings()
+            // Re-baseline so the applied remote values don't read as local
+            // edits (which would block the next remote update and echo a
+            // redundant flush back to disk).
+            cfg._lastSig = cfg._persistSig()
         }
     }
 

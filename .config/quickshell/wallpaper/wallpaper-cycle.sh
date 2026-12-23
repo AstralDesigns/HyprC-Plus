@@ -243,10 +243,10 @@ PYEOF
 echo "Config updated → wallpaper = $TARGET_STORED"
 
 # ── Trigger color regeneration ────────────────────────────────────────────────
-if [[ -x "$INTEGRATION" ]]; then
-    nohup "$INTEGRATION" >/dev/null 2>&1 && sleep 10 && nohup "$INTEGRATION" >/dev/null 2>&1 &
-else
-    pkill -f /usr/bin/bash "$INTEGRATION"
-    sleep 0.5
-    nohup "$INTEGRATION" >/dev/null 2>&1 && sleep 10 && nohup "$INTEGRATION" >/dev/null 2>&1 &
+# Single run: wallpaper_integration.sh chains the full palette regen itself AND
+# cancels any in-flight application (process-group kill) before starting, so a
+# new cycle supersedes the previous run. The old second invocation 10s later is
+# obsolete. bash invocation needs no exec bit.
+if [[ -f "$INTEGRATION" ]]; then
+    nohup bash "$INTEGRATION" >/dev/null 2>&1 &
 fi

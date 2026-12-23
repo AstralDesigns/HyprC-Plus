@@ -4,7 +4,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
-import Quickshell.Services.SystemTray
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  NotificationsState — single source for notification daemon, BT agent,
@@ -411,33 +410,24 @@ Item {
         return fallback
     }
 
-    // Best-effort restore of an app that is running but hidden in the system
-    // tray (no mapped toplevel): send the tray item's SNI Activate, which most
-    // tray-aware apps implement as "show my window". Matches the notification's
-    // desktop entry / app name against the tray item's id/title/icon. Returns
-    // true when an item was activated.
-    function _activateTrayItem(keys) {
-        if (typeof SystemTray === "undefined" || !SystemTray.items) return false
-        const needles = (keys || [])
-            .map(s => String(s || "").toLowerCase().replace(/\.desktop$/, ""))
-            .filter(s => s.length >= 3)
-        if (needles.length === 0) return false
-        const items = SystemTray.items
-        for (let i = 0; i < items.length; i++) {
-            const it = items[i]
-            if (!it) continue
-            const cands = [it.id, it.title, it.icon, it.tooltipTitle]
-                .map(s => String(s || "").toLowerCase())
-            for (const nd of needles) {
-                for (const c of cands) {
-                    if (c !== "" && (c.includes(nd) || nd.includes(c))) {
-                        it.activate()
-                        return true
-                    }
-                }
-            }
+    // MPRIS/notifications report the upstream id ("spotify") while the
+    // installed entry can be a wrapper ("spotify-launcher.desktop", Name
+    // "Spotify (Launcher)"). byId misses those, so scan all entries for an
+    // id-prefix / name-containment match before giving up on launching.
+    function _findEntryFuzzy(needle) {
+        const nd = String(needle || "").toLowerCase().replace(/\.desktop$/, "")
+        if (nd.length < 3 || typeof DesktopEntries === "undefined" || !DesktopEntries.applications) return null
+        const apps = DesktopEntries.applications
+        let best = null
+        for (let i = 0; i < apps.length; i++) {
+            const e = apps[i]
+            if (!e) continue
+            const id = String(e.id || "").toLowerCase().replace(/\.desktop$/, "")
+            const nm = String(e.name || "").toLowerCase()
+            if (id === nd) return e
+            if (!best && (id.startsWith(nd) || nm.includes(nd))) best = e
         }
-        return false
+        return best
     }
 
     // ── Primary redirect entry point ──────────────────────────────────────
@@ -486,41 +476,46 @@ Item {
         }
 
         // 3. Media playback — the daemon resolves desktop_entry via MPRIS.
+        //    Source priority: running window → installed player entry. No
+        //    tray-specific summoning: tray-hidden apps are purposefully hidden,
+        //    and our own hide logic (special:hidden workspace) is already
+        //    covered by MinimizeState.raise. Deliberately NO website/URL
+        //    fallback: a browser search page overrides the app source.
         if (notif.category === "media.playing") {
             if (isBrowser) {
                 // Browser-hosted player (e.g. Spotify in Zen): raise the tab's
                 // window by title match, else any window of that browser.
                 const bw = ns._findBrowserWindow(de || ap, [notif.summary || "", ap])
                 if (bw) { MinimizeState.raise(bw); return }
-                ns._openUrlString(ns.notifUrl(notif))
-                return
-            }
-            // Native player: raise its running window via class match.
-            const tlModel = Hyprland.toplevels
-            if (tlModel && tlModel.values) {
-                const vals = tlModel.values
-                const normAp = ap.split(".").pop()
-                const normDe = de.replace(/\.desktop$/, "")
-                for (let i = 0; i < vals.length; i++) {
-                    const w = vals[i]
-                    if (!w) continue
-                    const ipc = w.lastIpcObject || {}
-                    const wc = String(ipc.class || ipc.initialClass || "").toLowerCase()
-                    const wi = String(ipc.initialClass || ipc.class || "").toLowerCase()
-                    if ((normAp && (wc.includes(normAp) || wi.includes(normAp))) ||
-                        (normDe && (wc.includes(normDe) || wi.includes(normDe)))) {
-                        MinimizeState.raise(w)
-                        return
+            } else {
+                // Native player: raise its running window via class match.
+                // Hyprland.toplevels only lists mapped windows, so a match
+                // here is always raiseable (tray-hidden apps have none).
+                const tlModel = Hyprland.toplevels
+                if (tlModel && tlModel.values) {
+                    const vals = tlModel.values
+                    const normAp = ap.split(".").pop()
+                    const normDe = de.replace(/\.desktop$/, "")
+                    for (let i = 0; i < vals.length; i++) {
+                        const w = vals[i]
+                        if (!w) continue
+                        const ipc = w.lastIpcObject || {}
+                        const wc = String(ipc.class || ipc.initialClass || "").toLowerCase()
+                        const wi = String(ipc.initialClass || ipc.class || "").toLowerCase()
+                        if ((normAp && (wc.includes(normAp) || wi.includes(normAp))) ||
+                            (normDe && (wc.includes(normDe) || wi.includes(normDe)))) {
+                            MinimizeState.raise(w)
+                            return
+                        }
                     }
                 }
             }
-            // Running but hidden in the tray: summon via SNI Activate.
-            if (ns._activateTrayItem([de, ap])) return
-            // Not running: launch the player entry, else fall back to the URL.
+            // No mapped window: launch the player's desktop entry if installed.
             const entryId = (de || ap).replace(/\.desktop$/, "")
-            const entry = entryId !== "" ? DesktopEntries.byId(entryId) : null
+            const entry = entryId !== ""
+                ? (DesktopEntries.byId(entryId) || ns._findEntryFuzzy(entryId))
+                : null
             if (entry) { TuiLaunch.launchEntry(entry); return }
-            ns._openUrlString(ns.notifUrl(notif))
             return
         }
 
@@ -583,12 +578,9 @@ Item {
             MinimizeState.raise(client)
             return
         }
-        // Running but hidden in the tray: summon via SNI Activate before
-        // spawning a second instance.
-        if (ns._activateTrayItem([deKey, ap, desktopId])) return
         if (desktopId) {
-            // 5c. Launch via DesktopEntry (TuiLaunch handles Terminal=true)
-            const entry = DesktopEntries.byId(desktopId)
+            // 5c. Launch via DesktopEntry (TuiLaunch handles Terminal=true).
+            const entry = DesktopEntries.byId(desktopId) || ns._findEntryFuzzy(desktopId)
             if (entry) {
                 TuiLaunch.launchEntry(entry)
             } else {

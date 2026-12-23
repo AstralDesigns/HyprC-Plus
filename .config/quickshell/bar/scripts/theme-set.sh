@@ -45,8 +45,11 @@ else
     sed -i "s/--type scheme-[^ ]*/--type ${SCHEME}/" "$WI"
 fi
 
-# Trigger wallpaper integration (runs matugen → rewrites GTK / Hyprland colors)
-bash "$WI"
-
-# Persist scheme state for restart / reload
+# Persist scheme state for restart / reload BEFORE the long integration run so
+# the CC's post-launch state re-read never sees the previous scheme.
 echo "$SCHEME" > "$HOME/.config/hyprcandy/matugen-state"
+
+# Trigger wallpaper integration (runs matugen → rewrites GTK / Hyprland colors).
+# The integration script cancels any in-flight application itself, so a rapid
+# theme switch restarts the whole chain instead of overlapping it.
+bash "$WI"

@@ -3777,6 +3777,20 @@ PanelWindow {
                             // Seed the Settings sliders from the hook on each CC open.
                             Component.onCompleted: _matugenValReader.running = true
 
+                            // Cancel-and-restart theme application: launch detached so a new
+                            // click never queues behind the previous ~40s run — the integration
+                            // script kills the in-flight tree (pgid file) before starting anew.
+                            // The QML Process only tracks the short launcher, so a stale exit
+                            // signal from a cancelled launch can never kill the new run.
+                            function applyThemeScheme(scheme) {
+                                ccThemeSettings.currentTheme = scheme
+                                _themeProc.command = ["bash", "-c",
+                                    "setsid bash " + JSON.stringify(scriptDir + "/theme-set.sh")
+                                        + " " + JSON.stringify(scheme) + " >/dev/null 2>&1 &"]
+                                if (_themeProc.running) _themeProc.running = false
+                                _themeProc.running = true
+                            }
+
                             // ── Color Generation toggle ────────────────────────────
                             CCSection { text: "󰔎 Color Generation" }
                             RowLayout {
@@ -3902,11 +3916,7 @@ PanelWindow {
                                 CCPillBtn {
                                     text:"☀ Light"
                                     active: ccThemeSettings.currentTheme === "light"
-                                    onClicked: {
-                                        _themeProc.command = [scriptDir+"/theme-set.sh", "light"]
-                                        _themeProc.running = true
-                                        ccThemeSettings.currentTheme = "light"
-                                    }
+                                    onClicked: _themeTab.applyThemeScheme("light")
                                 }
                             }
 
@@ -3929,20 +3939,24 @@ PanelWindow {
                                         required property var modelData
                                         text: modelData.name
                                         active: ccThemeSettings.currentTheme === modelData.scheme
-                                        onClicked: {
-                                            _themeProc.command = [scriptDir+"/theme-set.sh", modelData.scheme]
-                                            _themeProc.running = true
-                                            ccThemeSettings.currentTheme = modelData.scheme
-                                        }
+                                        onClicked: _themeTab.applyThemeScheme(modelData.scheme)
                                     }
                                 }
                             }
-                            // Re-read matugen-state after the script exits to catch any
-                            // discrepancy between what we set and what the script actually wrote.
+                            // Re-read matugen-state shortly after launch to catch any
+                            // discrepancy between what we set and what the script actually
+                            // wrote. The QML Process exits right after spawning the detached
+                            // launcher, so the read is delayed until theme-set.sh has landed
+                            // the state file (it writes it before the long integration run).
                             Process {
                                 id: _themeProc
                                 running: false
-                                onExited: { running = false; _themeRead.running = true }
+                                onExited: { running = false; _themeReadDelay.restart() }
+                            }
+                            Timer {
+                                id: _themeReadDelay
+                                interval: 500
+                                onTriggered: _themeRead.running = true
                             }
                             Process {
                                 id: _themeRead
@@ -3971,11 +3985,7 @@ PanelWindow {
                                 CCPillBtn {
                                     text:" Smart"
                                     active: ccThemeSettings.currentTheme === "scheme-smart"
-                                    onClicked: {
-                                        _themeProc.command = [scriptDir+"/theme-set.sh", "scheme-smart"]
-                                        _themeProc.running = true
-                                        ccThemeSettings.currentTheme = "scheme-smart"
-                                    }
+                                    onClicked: _themeTab.applyThemeScheme("scheme-smart")
                                 }
                             }
 
@@ -5245,7 +5255,10 @@ PanelWindow {
                                 // fallback stops at the first comma INSIDE the table
                                 // and would truncate the argument list.
                                 const tblM = line.match(/(hl\.dsp\.[\w.]+\(\{[^}]*\}\))/)
-                                const dispM = tblM || line.match(/hl\.bind\s*\(\s*"[^"]+"\s*,\s*(hl\.[^,\)]+)/)
+                                // The closing paren MUST be captured: zero-arg
+                                // dispatches like hl.dsp.window.close() otherwise
+                                // round-trip as close( — broken Lua on save.
+                                const dispM = tblM || line.match(/hl\.bind\s*\(\s*"[^"]+"\s*,\s*(hl\.[^,\)]+\))/)
                                 if (dispM) cmd = dispM[1].trim()
                             }
                             return { keys: keys, cmd: cmd, desc: desc, raw: line }

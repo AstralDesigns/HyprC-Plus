@@ -108,11 +108,12 @@ fi
 echo "wallpaper-apply: set → $STORED (output: $OUTPUT)"
 
 # ── Trigger matugen color regeneration ────────────────────────────────────────
+# Single run: wallpaper_integration.sh chains wallust → wal → matugen →
+# update_background.sh itself AND cancels any in-flight application (process-
+# group kill) before starting, so a new wallpaper supersedes the previous run
+# instead of overlapping it. The old second invocation 10s later is obsolete.
+# Invoke via bash so the exec bit is not required (same as theme-set.sh).
 INTEGRATION="${XDG_CONFIG_HOME:-$HOME/.config}/hyprcandy/hooks/wallpaper_integration.sh"
-if [[ -x "$INTEGRATION" ]] ;then
-    nohup "$INTEGRATION" >/dev/null 2>&1 && sleep 10 && nohup "$INTEGRATION" >/dev/null 2>&1 &
-else
-    pkill -f /usr/bin/bash "$INTEGRATION"
-    sleep 0.5
-    nohup "$INTEGRATION" >/dev/null 2>&1 && sleep 10 && nohup "$INTEGRATION" >/dev/null 2>&1 &
+if [[ -f "$INTEGRATION" ]]; then
+    nohup bash "$INTEGRATION" >/dev/null 2>&1 &
 fi

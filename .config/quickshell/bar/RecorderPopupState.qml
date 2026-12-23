@@ -57,6 +57,15 @@ Singleton {
     // can find the file for the saved-notification.
     readonly property string _lastFileMarker: "/tmp/qs_gsr_last_file"
 
+    // Anchored argv match for the CLI recorder ONLY. Linux's /proc/PID/comm
+    // truncates to 15 chars, so `pgrep/pkill -x gpu-screen-reco` also hits the
+    // GUI settings app (gpu-screen-recorder-qt) — making the StartMenu think
+    // a recording is running and Stop kill the GUI. Matching the full command
+    // line with `-f` and requiring a space/EOL right after the name excludes
+    // the "-qt" GUI; the ^ anchor keeps our own bash -c wrappers (whose argv0
+    // is bash, with the pattern merely embedded in the script text) out too.
+    readonly property string _recProcRe: "^(/[^ ]*/)?gpu-screen-recorder( |$)"
+
     // ── Reset to first step ───────────────────────────────────────────────────
     function reset() {
         root.step       = "mode"
@@ -91,16 +100,13 @@ Singleton {
     }
 
     // ── Process monitoring ────────────────────────────────────────────────────
-    // Detects *any* gpu-screen-recorder process (started from our popup, the
-    // GUI, or a hotkey) so the StartMenu toggle + CaptureMenu label pulse in
-    // lockstep with the actual recording/streaming state.
-    //
-    // NOTE: Linux's /proc/PID/comm is limited to 15 chars, so the kernel sees
-    // "gpu-screen-reco" (not the full 19-char name). `pgrep -x` matches against
-    // comm, so we use the truncated form.
+    // Detects CLI gpu-screen-recorder sessions (started from our popup or a
+    // hotkey) so the StartMenu toggle + CaptureMenu label pulse in lockstep
+    // with the actual recording/streaming state. The GUI settings app is
+    // deliberately NOT matched — see _recProcRe above.
     Process {
         id: recCheckProc
-        command: ["bash", "-c", "pgrep -x gpu-screen-reco > /dev/null && echo 1 || echo 0"]
+        command: ["bash", "-c", "pgrep -f '" + root._recProcRe + "' > /dev/null && echo 1 || echo 0"]
         stdout: SplitParser {
             splitMarker: "\n"
             onRead: function(line) {
@@ -196,7 +202,7 @@ Singleton {
             descLine,
             'eval gpu-screen-recorder $TARGET $AUDIO $KFLAG $FM $SFLAGS -o "$DEST" -q "$QUALITY" -f "$FPS" -ac "$ACODEC" -cr "$CRANGE" -cursor "$CURSOR" -v no &>/dev/null &',
             'sleep 0.5',
-            'if pgrep -x gpu-screen-reco > /dev/null; then',
+            'if pgrep -f \'' + root._recProcRe + '\' > /dev/null; then',
             '  echo "$DEST" > "' + marker + '"',
             '  notify-send -a Recorder -i "" "$DESC" "$DEST"',
             'fi'
@@ -209,10 +215,10 @@ Singleton {
         const isStream = root.recordingMode === "stream"
 
         const cmd = isStream
-            ? "pkill -SIGINT -x gpu-screen-reco; " +
+            ? "pkill -SIGINT -f '" + root._recProcRe + "'; " +
               "sleep 1; " +
               "notify-send -a Recorder -i \"\" \"󰁯 Stream Ended\" \"Streaming stopped.\""
-            : "pkill -SIGINT -x gpu-screen-reco; " +
+            : "pkill -SIGINT -f '" + root._recProcRe + "'; " +
               "sleep 1.5; " +
               "FILE=$(cat '" + root._lastFileMarker + "' 2>/dev/null); " +
               "[ -f \"$FILE\" ] || exit 0; " +
