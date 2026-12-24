@@ -157,6 +157,13 @@ Item {
     opacity: ma.containsMouse ? 0.7 : 1.0
     Behavior on opacity { NumberAnimation { duration: 150 } }
 
+    // One more full revolution whenever the popup retracts (click-outside,
+    // close button, keybind…) — same accumulating spin as the click handler.
+    Connections {
+        target: ControlCenterState
+        function onVisibleChanged() { if (!ControlCenterState.visible) root._ccSpin += 360 }
+    }
+
     MouseArea {
         id: ma
         anchors.fill: parent
