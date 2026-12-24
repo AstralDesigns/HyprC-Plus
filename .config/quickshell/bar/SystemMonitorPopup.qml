@@ -1136,33 +1136,56 @@ Item {
                 }
                 ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.94).toString()
                 if (_gl) {
-                    // Widget stack: glyph / value / sub / sub2. The widget ring
-                    // is small, so the popup's 4th line (sub3) is folded back
-                    // onto the sub2 row here instead of stacked — the fit()
-                    // shrink keeps "300MHz 43°" inside the arc without a 5th line.
-                    const w2 = _s2t && _s3t ? _s2t + " " + _s3t : (_s2t || _s3t)
-                    ctx.font = "12px '" + Config.fontFamily + "'"
-                    ctx.textBaseline = "bottom"
-                    ctx.fillStyle = Theme.cInversePrimary.toString()
-                    ctx.fillText(_gl, cx, w2 ? cy - 16 : cy - 12)
-                    ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.94).toString()
-                    fit("bold ", _sm ? 13 : 17, Config.labelFont, _vt)
-                    ctx.textBaseline = "middle"
-                    ctx.fillText(_vt, cx, w2 ? cy - 5 : cy - 1)
-                    if (_sb) {
-                        // Battery state glyph in icon font; shifted ~1px left
-                        // to cancel its extra left side-bearing.
-                        if (_sg) ctx.font = "13px '" + Config.fontFamily + "'"
-                        else fit("", 10, Config.labelFont, _sb)
-                        ctx.textBaseline = "top"
-                        ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.78).toString()
-                        ctx.fillText(_sb, _sg ? cx - 1 : cx, w2 ? cy + 3 : cy + 8)
-                    }
-                    if (w2) {
-                        fit("", 10, Config.labelFont, w2)
-                        ctx.textBaseline = "top"
-                        ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.7).toString()
-                        ctx.fillText(w2, cx, cy + 15)
+                    if (_s3t) {
+                        // dGPU widget: glyph + value + VRAM + clock + temp —
+                        // five rows. The glyph and value shrink so the clock
+                        // sits directly above the temp instead of folding into
+                        // one wide "300MHz 43°" string that reaches the arc.
+                        ctx.font = "10px '" + Config.fontFamily + "'"
+                        ctx.textBaseline = "bottom"
+                        ctx.fillStyle = Theme.cInversePrimary.toString()
+                        ctx.fillText(_gl, cx, cy - 23)
+                        ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.94).toString()
+                        fit("bold ", 14, Config.labelFont, _vt)
+                        ctx.textBaseline = "middle"
+                        ctx.fillText(_vt, cx, cy - 12)
+                        const dsubs = [_sb, _s2t, _s3t].filter(function(s) { return s })
+                        let dy = cy - 3
+                        for (let li = 0; li < dsubs.length; li++) {
+                            fit("", 9, Config.labelFont, dsubs[li])
+                            ctx.textBaseline = "top"
+                            ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b,
+                                            li === 0 ? 0.82 : 0.7).toString()
+                            ctx.fillText(dsubs[li], cx, dy)
+                            dy += 10
+                        }
+                    } else {
+                        // Widget stack: glyph / value / sub / sub2. Non-dense
+                        // dials keep the roomy 4-row layout (iGPU reads its MHz
+                        // on the sub row; nothing overflows the arc).
+                        ctx.font = "12px '" + Config.fontFamily + "'"
+                        ctx.textBaseline = "bottom"
+                        ctx.fillStyle = Theme.cInversePrimary.toString()
+                        ctx.fillText(_gl, cx, _s2t ? cy - 16 : cy - 12)
+                        ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.94).toString()
+                        fit("bold ", _sm ? 13 : 17, Config.labelFont, _vt)
+                        ctx.textBaseline = "middle"
+                        ctx.fillText(_vt, cx, _s2t ? cy - 5 : cy - 1)
+                        if (_sb) {
+                            // Battery state glyph in icon font; shifted ~1px
+                            // left to cancel its extra left side-bearing.
+                            if (_sg) ctx.font = "13px '" + Config.fontFamily + "'"
+                            else fit("", 10, Config.labelFont, _sb)
+                            ctx.textBaseline = "top"
+                            ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.78).toString()
+                            ctx.fillText(_sb, _sg ? cx - 1 : cx, _s2t ? cy + 3 : cy + 8)
+                        }
+                        if (_s2t) {
+                            fit("", 10, Config.labelFont, _s2t)
+                            ctx.textBaseline = "top"
+                            ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.7).toString()
+                            ctx.fillText(_s2t, cx, cy + 15)
+                        }
                     }
                 } else if (_sb) {
                     // Popup stack: value + up to three supporting lines (sub /
