@@ -142,14 +142,14 @@ Item {
                         width: 32
                         height: 22
                         radius: 6
-                        color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.65)
+                        color: Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g, Theme.cSurfaceTint.b, 0.65)
                         border.width: 1
                         border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.40)
                         anchors.verticalCenter: parent.verticalCenter
                         Text {
                             anchors.centerIn: parent
                             text: root._secStr
-                            color: Theme.cPrimary
+                            color: Theme.cOnSecondary
                             font.family: Config.labelFont
                             font.pixelSize: 11
                             font.weight: Font.Bold
@@ -453,12 +453,12 @@ Item {
                     ty = minY + 1
                 }
 
-                ctx.fillStyle = Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.5).toString()
+                ctx.fillStyle = Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g, Theme.cSurfaceTint.b, 0.65).toString()
                 ctx.beginPath()
                 ctx.arc(minX, minY, 8, 0, 2 * Math.PI)
                 ctx.fill()
 
-                ctx.fillStyle = Theme.cOnSurf.toString()
+                ctx.fillStyle = Theme.cOnSecondary.toString()
                 ctx.fillText(minText, tx, ty)
             }
         }
