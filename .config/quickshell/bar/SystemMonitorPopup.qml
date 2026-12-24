@@ -874,12 +874,12 @@ Item {
                 ser.push({ v: Math.min(gpu.temp, 110) / 110, hot: gpu.temp >= 90 })
             for (let s = 0; s < ser.length; s++)
                 ser[s].c = ser[s].hot ? Theme.cErr : scope._fill(s)
-            // Digits: util is the primary; the two support lines surface the
-            // rest. Line 2 is the size metric — VRAM on a discrete board, else
-            // the clock (so an integrated GPU reads its MHz as the secondary
-            // digit). Line 3 carries the clock when VRAM owns line 2, then temp,
-            // then power — matching the arc order (freq above temp). All
-            // font-fitted inside the ring.
+            // Digits: util is the primary; the three support lines surface the
+            // rest, stacked so no single wide string has to shrink into the arc.
+            // Line 2 is the size metric — VRAM on a discrete board, else the
+            // clock (so an integrated GPU reads its MHz there). Line 3 carries
+            // the clock when VRAM owns line 2. Line 4 stacks temp then power.
+            // (The widget folds lines 3+4 back onto one row — see DonutGauge.)
             const freqTxt = gpu.freq > 0 ? Math.round(gpu.freq) + "MHz" : ""
             const wattTxt = gpu.watts > 0 ? gpu.watts.toFixed(1) + "W" : ""
             const vramTxt = gpu.vramTotal > 0
@@ -891,7 +891,8 @@ Item {
                 label: (gpu.isIgpu ? "iGPU " : "dGPU ") + vendor,
                 valStr: (gpu.pct || 0) + "%",
                 sub: vramTxt || freqTxt,
-                sub2: [(vramTxt && freqTxt) ? freqTxt : "", tempTxt, wattTxt]
+                sub2: (vramTxt && freqTxt) ? freqTxt : "",
+                sub3: [tempTxt, wattTxt]
                     .filter(function(s) { return s !== "" }).join(" "),
                 n: ser.length,
                 s1: ser[0].v, c1: ser[0].c,
@@ -1001,6 +1002,9 @@ Item {
         property string valStr:   "--"
         property string sub:      ""
         property string sub2:     ""
+        property string sub3:     ""   // 4th stacked line (popup GPU: clock above
+                                        // temp so a wide string never shrinks
+                                        // into the arc; widget folds it into sub2)
         property bool   subGlyph: false   // sub is a Nerd-Font icon (battery state)
         property bool   glyphIn:  false   // draw the metric glyph inside the ring (widget)
         property bool   smallText: false  // long strings ("2d 5h 12m") drop a size
@@ -1037,6 +1041,7 @@ Item {
             property string _vt: dg.valStr
             property string _sb: dg.sub
             property string _s2t: dg.sub2
+            property string _s3t: dg.sub3
             property string _gl: dg.glyphIn ? dg.glyph : ""
             property bool   _sg: dg.subGlyph
             property bool   _sm: dg.smallText
@@ -1053,6 +1058,7 @@ Item {
             on_VtChanged: requestPaint()
             on_SbChanged: requestPaint()
             on_S2tChanged: requestPaint()
+            on_S3tChanged: requestPaint()
             on_GlChanged: requestPaint()
             on_SgChanged: requestPaint()
             on_SmChanged: requestPaint()
@@ -1130,18 +1136,19 @@ Item {
                 }
                 ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.94).toString()
                 if (_gl) {
-                    // Widget stack: glyph / value / sub / sub2 — the fourth
-                    // line carries the tertiary digits (dGPU temp+watts) the
-                    // popup shows inside its ring; lines tighten ~4px when
-                    // sub2 is present so everything stays inside the arc.
+                    // Widget stack: glyph / value / sub / sub2. The widget ring
+                    // is small, so the popup's 4th line (sub3) is folded back
+                    // onto the sub2 row here instead of stacked — the fit()
+                    // shrink keeps "300MHz 43°" inside the arc without a 5th line.
+                    const w2 = _s2t && _s3t ? _s2t + " " + _s3t : (_s2t || _s3t)
                     ctx.font = "12px '" + Config.fontFamily + "'"
                     ctx.textBaseline = "bottom"
                     ctx.fillStyle = Theme.cInversePrimary.toString()
-                    ctx.fillText(_gl, cx, _s2t ? cy - 16 : cy - 12)
+                    ctx.fillText(_gl, cx, w2 ? cy - 16 : cy - 12)
                     ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.94).toString()
                     fit("bold ", _sm ? 13 : 17, Config.labelFont, _vt)
                     ctx.textBaseline = "middle"
-                    ctx.fillText(_vt, cx, _s2t ? cy - 5 : cy - 1)
+                    ctx.fillText(_vt, cx, w2 ? cy - 5 : cy - 1)
                     if (_sb) {
                         // Battery state glyph in icon font; shifted ~1px left
                         // to cancel its extra left side-bearing.
@@ -1149,34 +1156,35 @@ Item {
                         else fit("", 10, Config.labelFont, _sb)
                         ctx.textBaseline = "top"
                         ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.78).toString()
-                        ctx.fillText(_sb, _sg ? cx - 1 : cx, _s2t ? cy + 3 : cy + 8)
+                        ctx.fillText(_sb, _sg ? cx - 1 : cx, w2 ? cy + 3 : cy + 8)
                     }
-                    if (_s2t) {
-                        fit("", 10, Config.labelFont, _s2t)
+                    if (w2) {
+                        fit("", 10, Config.labelFont, w2)
                         ctx.textBaseline = "top"
                         ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.7).toString()
-                        ctx.fillText(_s2t, cx, cy + 15)
+                        ctx.fillText(w2, cx, cy + 15)
                     }
                 } else if (_sb) {
+                    // Popup stack: value + up to three supporting lines (sub /
+                    // sub2 / sub3). GPU tiles use the third to sit the clock
+                    // directly above the temp, so a wide "300MHz 43°" reads as
+                    // two short lines instead of shrinking into the ring stroke.
+                    const subs = [_sb, _s2t, _s3t].filter(function(s) { return s })
+                    const nn = subs.length
                     fit("bold ", _sm ? 13 : 17, Config.labelFont, _vt)
                     ctx.textBaseline = "bottom"
-                    ctx.fillText(_vt, cx, _s2t ? cy - 3 : cy - 1)
-                    if (_sg) {
-                        // Battery charge/discharge glyph: icon font, shifted
-                        // ~1px left to cancel its extra left side-bearing.
-                        ctx.font = "14px '" + Config.fontFamily + "'"
+                    ctx.fillText(_vt, cx, cy - (nn >= 3 ? 9 : nn === 2 ? 4 : 2))
+                    let yy = cy - (nn >= 3 ? 7 : nn === 2 ? 2 : 0)
+                    const step = nn >= 3 ? 11 : 12
+                    for (let li = 0; li < nn; li++) {
+                        const g1 = (_sg && li === 0)
+                        if (g1) ctx.font = "14px '" + Config.fontFamily + "'"
+                        else fit("", li === 0 ? 11 : 10, Config.labelFont, subs[li])
                         ctx.textBaseline = "top"
-                        ctx.fillText(_sb, cx - 1, cy + 1)
-                    } else {
-                        fit("", 11, Config.labelFont, _sb)
-                        ctx.textBaseline = "top"
-                        ctx.fillText(_sb, cx, _s2t ? cy - 1 : cy + 1)
-                    }
-                    if (_s2t) {
-                        fit("", 10, Config.labelFont, _s2t)
-                        ctx.textBaseline = "top"
-                        ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.7).toString()
-                        ctx.fillText(_s2t, cx, cy + 12)
+                        ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b,
+                                        li === 0 ? 0.94 : 0.7).toString()
+                        ctx.fillText(subs[li], g1 ? cx - 1 : cx, yy)
+                        yy += step
                     }
                 } else {
                     fit("bold ", _sm ? 13 : 17, Config.labelFont, _vt)
@@ -1217,6 +1225,7 @@ Item {
             valStr:   dc.t ? dc.t.valStr : "--"
             sub:      dc.t ? (dc.t.sub || "") : ""
             sub2:     dc.t ? (dc.t.sub2 || "") : ""
+            sub3:     dc.t ? (dc.t.sub3 || "") : ""
             subGlyph: dc.t ? dc.t.subGlyph === true : false
             smallText: dc.t ? dc.t.smallText === true : false
         }
@@ -1288,6 +1297,7 @@ Item {
             valStr:   wdc.dial ? wdc.dial.valStr : "--"
             sub:      wdc.dial ? (wdc.dial.sub || "") : ""
             sub2:     wdc.dial ? (wdc.dial.sub2 || "") : ""
+            sub3:     wdc.dial ? (wdc.dial.sub3 || "") : ""
             subGlyph: wdc.dial ? wdc.dial.subGlyph === true : false
             smallText: wdc.dial ? wdc.dial.smallText === true : false
         }
