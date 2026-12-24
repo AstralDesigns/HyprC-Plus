@@ -129,11 +129,14 @@ Item {
         if (!s) return ""
         return s.length > n ? s.slice(0, n) + "\u2026" : s
     }
-    // Material You fill rotation for donut segments: data 1 / 2 / 3, repeating
-    // for targets with more data types.
+    // Material You fill rotation for donut segments: data 1 cOnPrimaryFixedVariant,
+    // data 2 cInversePrimary, data 3 cWc9, data 4 cWc6, repeating for targets
+    // with more data types. Four distinct tones so a 4-series GPU (util + VRAM +
+    // clock + temp) never wraps a sector back onto the first colour.
     function _fill(i) {
-        const pal = [Theme.cOnPrimaryFixedVariant, Theme.cInversePrimary, Theme.cWc9]
-        return pal[i % 3]
+        const pal = [Theme.cOnPrimaryFixedVariant, Theme.cInversePrimary,
+                     Theme.cWc9, Theme.cWc6]
+        return pal[i % 4]
     }
     // Integer-step quantisation for arc fractions (keeps the 800ms ease idle
     // against fractional jitter) — but a nonzero value must never round DOWN
@@ -829,7 +832,7 @@ Item {
                 s1: nser[0].v, c1: nser[0].c,
                 s2: nser[1] ? nser[1].v : 0, c2: nser[1] ? nser[1].c : Theme.cInversePrimary,
                 s3: nser[2] ? nser[2].v : 0, c3: nser[2] ? nser[2].c : Theme.cWc9,
-                s4: nser[3] ? nser[3].v : 0, c4: nser[3] ? nser[3].c : Theme.cOnPrimaryFixedVariant,
+                s4: nser[3] ? nser[3].v : 0, c4: nser[3] ? nser[3].c : Theme.cWc6,
                 s5: nser[4] ? nser[4].v : 0, c5: nser[4] ? nser[4].c : Theme.cInversePrimary,
                 widget: true,
             })
@@ -845,32 +848,38 @@ Item {
         for (let i = 0; i < scope._gpus.length; i++) {
             const gpu = scope._gpus[i]
             const vramFrac = gpu.vramTotal > 0 ? gpu.vramUsed / gpu.vramTotal : 0
-            const clockFrac = (gpu.freq > 0 && gpu.freqMax > 0)
-                ? Math.min(1, gpu.freq / gpu.freqMax) : 0
+            // Clock arc is data-gated on freq EXISTENCE, not on a known ceiling.
+            // amdgpu only publishes freq1_input (no freq1_max / pp_dpm_sclk), so
+            // when the max is unknown normalise against a nominal boost ceiling
+            // instead of dropping the sector — a live 300MHz still reads as a low
+            // arc rather than vanishing the way a zero denominator would.
+            const clockFrac = gpu.freq > 0
+                ? Math.min(1, gpu.freq / (gpu.freqMax > 0 ? gpu.freqMax : 2000)) : 0
             const vendor = gpu.type === "nvidia" ? "NVIDIA"
                 : (gpu.type === "i915" || gpu.type === "xe") ? "Intel"
                 : (gpu.type === "amdgpu" || gpu.type === "radeon") ? "AMD"
                 : gpu.type === "asahi" ? "Apple"
                 : scope._trunc(gpu.name, 10)
-            // Build the value series first (util, VRAM, temp, clock, power),
-            // then colour each sector by its POSITION, not its semantic type.
-            // A board that reports only util + clock (e.g. an Intel iGPU with no
-            // VRAM/temp files) must still get two distinct tones — util _fill(0),
-            // clock _fill(1) — instead of both landing on _fill(0) because the
-            // clock happens to be the 4th data type. Temp past the critical mark
-            // keeps its error override regardless of position.
+            // Build the value series first (util, VRAM, clock, temp, power) then
+            // colour each sector by its POSITION, not its semantic type. A board
+            // reporting only util + clock (Intel iGPU, no VRAM/temp) still gets two
+            // distinct tones; a full discrete board gets four (util _fill0, VRAM
+            // _fill1, clock _fill2, temp _fill3=cWc6). Clock sits above temp so the
+            // frequency arc reads before the thermal arc. Temp past the critical
+            // mark keeps its error override regardless of position.
             const ser = [{ v: (gpu.pct || 0) / 100 }]
             if (gpu.vramTotal > 0) ser.push({ v: scope._step(vramFrac) })
+            if (clockFrac > 0) ser.push({ v: scope._step(clockFrac) })
             if (gpu.temp > 0)
                 ser.push({ v: Math.min(gpu.temp, 110) / 110, hot: gpu.temp >= 90 })
-            if (clockFrac > 0) ser.push({ v: scope._step(clockFrac) })
             for (let s = 0; s < ser.length; s++)
                 ser[s].c = ser[s].hot ? Theme.cErr : scope._fill(s)
             // Digits: util is the primary; the two support lines surface the
             // rest. Line 2 is the size metric — VRAM on a discrete board, else
             // the clock (so an integrated GPU reads its MHz as the secondary
-            // digit). Line 3 carries temp, then the clock when VRAM owns line
-            // 2, then power. All font-fitted inside the ring.
+            // digit). Line 3 carries the clock when VRAM owns line 2, then temp,
+            // then power — matching the arc order (freq above temp). All
+            // font-fitted inside the ring.
             const freqTxt = gpu.freq > 0 ? Math.round(gpu.freq) + "MHz" : ""
             const wattTxt = gpu.watts > 0 ? gpu.watts.toFixed(1) + "W" : ""
             const vramTxt = gpu.vramTotal > 0
@@ -882,13 +891,13 @@ Item {
                 label: (gpu.isIgpu ? "iGPU " : "dGPU ") + vendor,
                 valStr: (gpu.pct || 0) + "%",
                 sub: vramTxt || freqTxt,
-                sub2: [tempTxt, (vramTxt && freqTxt) ? freqTxt : "", wattTxt]
+                sub2: [(vramTxt && freqTxt) ? freqTxt : "", tempTxt, wattTxt]
                     .filter(function(s) { return s !== "" }).join(" "),
                 n: ser.length,
                 s1: ser[0].v, c1: ser[0].c,
                 s2: ser[1] ? ser[1].v : 0, c2: ser[1] ? ser[1].c : Theme.cInversePrimary,
                 s3: ser[2] ? ser[2].v : 0, c3: ser[2] ? ser[2].c : Theme.cWc9,
-                s4: ser[3] ? ser[3].v : 0, c4: ser[3] ? ser[3].c : Theme.cOnPrimaryFixedVariant,
+                s4: ser[3] ? ser[3].v : 0, c4: ser[3] ? ser[3].c : Theme.cWc6,
                 s5: ser[4] ? ser[4].v : 0, c5: ser[4] ? ser[4].c : Theme.cInversePrimary,
                 widget: true,
             })
@@ -986,7 +995,7 @@ Item {
         property color c1: Theme.cOnPrimaryFixedVariant
         property color c2: Theme.cInversePrimary
         property color c3: Theme.cWc9
-        property color c4: Theme.cOnPrimaryFixedVariant
+        property color c4: Theme.cWc6
         property color c5: Theme.cInversePrimary
         property string glyph:    ""
         property string valStr:   "--"
@@ -1203,7 +1212,7 @@ Item {
             c1: dc.t ? dc.t.c1 : Theme.cOnPrimaryFixedVariant
             c2: dc.t ? (dc.t.c2 || Theme.cInversePrimary) : Theme.cInversePrimary
             c3: dc.t ? (dc.t.c3 || Theme.cWc9) : Theme.cWc9
-            c4: dc.t ? (dc.t.c4 || Theme.cOnPrimaryFixedVariant) : Theme.cOnPrimaryFixedVariant
+            c4: dc.t ? (dc.t.c4 || Theme.cWc6) : Theme.cWc6
             c5: dc.t ? (dc.t.c5 || Theme.cInversePrimary) : Theme.cInversePrimary
             valStr:   dc.t ? dc.t.valStr : "--"
             sub:      dc.t ? (dc.t.sub || "") : ""
@@ -1273,7 +1282,7 @@ Item {
             c1: wdc.dial ? wdc.dial.c1 : Theme.cOnPrimaryFixedVariant
             c2: wdc.dial ? (wdc.dial.c2 || Theme.cInversePrimary) : Theme.cInversePrimary
             c3: wdc.dial ? (wdc.dial.c3 || Theme.cWc9) : Theme.cWc9
-            c4: wdc.dial ? (wdc.dial.c4 || Theme.cOnPrimaryFixedVariant) : Theme.cOnPrimaryFixedVariant
+            c4: wdc.dial ? (wdc.dial.c4 || Theme.cWc6) : Theme.cWc6
             c5: wdc.dial ? (wdc.dial.c5 || Theme.cInversePrimary) : Theme.cInversePrimary
             glyph:    wdc.dial ? (wdc.dial.glyph || "") : ""
             valStr:   wdc.dial ? wdc.dial.valStr : "--"
