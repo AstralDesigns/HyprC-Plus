@@ -37,8 +37,8 @@ import Quickshell.Io
 //    always-live scope, so a single gate already isolates them — no separate
 //    per-surface pollers exist to double up).
 //  Colors  : donut FILLS rotate through the Material You containers —
-//            data 1 cPrimaryContainer, data 2 cInversePrimary,
-//            data 3 cSecondaryContainer (repeating for more). Single-data
+//            data 1 cOnPrimaryFixedVariant, data 2 cInversePrimary,
+//            data 3 cWc9 (repeating for more). Single-data
 //            targets keep a full-circle radial; multi-data targets split the
 //            circumference into equal sectors, each with its own trough and
 //            proportional fill (Battery.qml's side-arc language). Temps
@@ -132,7 +132,7 @@ Item {
     // Material You fill rotation for donut segments: data 1 / 2 / 3, repeating
     // for targets with more data types.
     function _fill(i) {
-        const pal = [Theme.cPrimaryContainer, Theme.cInversePrimary, Theme.cSecondaryContainer]
+        const pal = [Theme.cOnPrimaryFixedVariant, Theme.cInversePrimary, Theme.cWc9]
         return pal[i % 3]
     }
     // Integer-step quantisation for arc fractions (keeps the 800ms ease idle
@@ -230,8 +230,8 @@ Item {
             " done;" +
             // ── NVIDIA ──
             "command -v nvidia-smi >/dev/null 2>&1 &&" +
-            " nvidia-smi --query-gpu=utilization.gpu,name,temperature.gpu --format=csv,noheader,nounits 2>/dev/null" +
-            " | while IFS=, read pct name temp; do printf 'NVIDIA:%s:%s:%s\\n' \"${pct// /}\" \"${name# }\" \"${temp// /}\"; done;" +
+            " nvidia-smi --query-gpu=utilization.gpu,temperature.gpu,clocks.current.graphics,clocks.max.graphics,name --format=csv,noheader,nounits 2>/dev/null" +
+            " | while IFS=, read pct temp ccur cmax name; do printf 'NVIDIA:%s:%s:%s:%s:%s\\n' \"${pct// /}\" \"${temp// /}\" \"${ccur// /}\" \"${cmax// /}\" \"${name# }\"; done;" +
             // ── AMD / Intel: uevent discovery (builtin reads, no forks) ──
             // Separator § (never appears in lspci GPU names or driver names).
             // DRIVER + PCI_SLOT_NAME come from one uevent read (replaces the
@@ -246,14 +246,14 @@ Item {
             " while IFS='=' read -r k v; do" +
             "   case \"$k\" in DRIVER) drv=$v;; PCI_SLOT_NAME) pci=$v;; esac;" +
             " done < \"$_d/uevent\";" +
-            " case \"$drv\" in amdgpu|radeon|i915|xe) ;; *) continue ;; esac;" +
+            " case \"$drv\" in amdgpu|radeon|i915|xe|asahi) ;; *) continue ;; esac;" +
             " pname=\"\"; [ -f \"$_d/product_name\" ] && pname=$(<\"$_d/product_name\");" +
             // Runtime-PM gate: reading busy/hwmon/VRAM on a suspended dGPU
             // runtime-resumes it (power + util spike every poll). runtime_status
             // is safe to read; when suspended emit zeros + susp=1 and let QML
             // reuse the cached VRAM/temp from the last awake cycle.
             " st=\"\"; [ -f \"$_d/power/runtime_status\" ] && st=$(<\"$_d/power/runtime_status\");" +
-            " busy=0; vu=\"\"; vt=\"\"; gtemp=0; gw=0; susp=0;" +
+            " busy=0; vu=\"\"; vt=\"\"; gtemp=0; gw=0; gfreq=0; gfmax=0; susp=0;" +
             " if [ \"$st\" = suspended ]; then susp=1; else" +
             // Utilization, vendor-generic: any driver exposing gpu_busy_percent
             // (amdgpu incl. APUs, radeon, nouveau) wins; EOPNOTSUPP -> 0 (btop).
@@ -283,6 +283,11 @@ Item {
             "     [ -d \"$hw\" ] || continue;" +
             "     [ \"$gw\" -eq 0 ] && [ -f \"${hw}power1_input\" ] && gw=$(<\"${hw}power1_input\");" +
             "     [ \"$gw\" -eq 0 ] && [ -f \"${hw}power1_average\" ] && gw=$(<\"${hw}power1_average\");" +
+            // GPU clock (MHz): hwmon freq1_input/freq1_max cover amdgpu/nouveau
+            // (Hz → MHz); i915/xe use the card-level gt_*_freq_mhz files below.
+            // A board exposing neither keeps 0 → its clock sector is dropped.
+            "     [ \"$gfreq\" -eq 0 ] 2>/dev/null && [ -f \"${hw}freq1_input\" ] && gfreq=$(( $(<\"${hw}freq1_input\") / 1000000 ));" +
+            "     [ \"$gfmax\" -eq 0 ] 2>/dev/null && [ -f \"${hw}freq1_max\" ] && gfmax=$(( $(<\"${hw}freq1_max\") / 1000000 ));" +
             "     for t in \"$hw\"temp*_input; do" +
             "       [ -f \"$t\" ] || continue;" +
             "       raw=$(<\"$t\"); [ -n \"$raw\" ] || continue;" +
@@ -293,11 +298,29 @@ Item {
             "   done;" +
             "   [ \"$gjunc\" -ne 0 ] && gtemp=$gjunc;" +
             "   [ \"$gedge\" -ne 0 ] && gtemp=$gedge;" +
+            // i915/xe expose the live clock at the card level (gt_*), not hwmon.
+            "   [ -f \"/sys/class/drm/$card/gt_act_freq_mhz\" ] && gfreq=$(<\"/sys/class/drm/$card/gt_act_freq_mhz\");" +
+            "   [ \"$gfreq\" -eq 0 ] 2>/dev/null && [ -f \"/sys/class/drm/$card/gt_cur_freq_mhz\" ] && gfreq=$(<\"/sys/class/drm/$card/gt_cur_freq_mhz\");" +
+            "   [ -f \"/sys/class/drm/$card/gt_max_freq_mhz\" ] && gfmax=$(<\"/sys/class/drm/$card/gt_max_freq_mhz\");" +
+            // devfreq fallback: Apple (asahi/Metal) and most ARM GPUs expose the
+            // live clock under the device's devfreq node (Hz) rather than gt_*
+            // or hwmon freq1, so a third generic source keeps the clock sector
+            // universal across x86 and Arm SoC graphics.
+            "   if [ \"$gfreq\" -eq 0 ] 2>/dev/null; then" +
+            "     for df in $_d/devfreq/*/; do" +
+            "       [ -f \"${df}cur_freq\" ] || continue;" +
+            "       gfreq=$(( $(<\"${df}cur_freq\") / 1000000 ));" +
+            "       [ -f \"${df}max_freq\" ] && gfmax=$(( $(<\"${df}max_freq\") / 1000000 ));" +
+            "       break;" +
+            "     done;" +
+            "   fi;" +
             "   fi;" +
             " fi;" +
-            // Emit: drv§pname§busy§gtemp§vu§vt§gw§pci§susp (no instantaneous
-            // MHz — btop-style power/VRAM/temp are the dial telemetry).
-            " printf 'GPUBUSY:%s§%s§%s§%s§%s§%s§%s§%s§%s\\n' \"$drv\" \"$pname\" \"$busy\" \"$gtemp\" \"$vu\" \"$vt\" \"$gw\" \"$pci\" \"$susp\";" +
+            // Emit: drv§pname§busy§gtemp§vu§vt§gw§pci§susp§gfreq§gfmax. Clock is
+            // read cadence-gated with temp/power (a freq read can wake a
+            // suspended board); vendors without an exposed clock emit 0 and the
+            // dial simply drops that sector (data-gated, universal).
+            " printf 'GPUBUSY:%s§%s§%s§%s§%s§%s§%s§%s§%s§%s§%s\\n' \"$drv\" \"$pname\" \"$busy\" \"$gtemp\" \"$vu\" \"$vt\" \"$gw\" \"$pci\" \"$susp\" \"$gfreq\" \"$gfmax\";" +
             " done",
             "sh", sysProc._hw
         ]
@@ -373,24 +396,26 @@ Item {
                 continue
             }
 
-            // ── NVIDIA (format: NVIDIA:pct:name:temp) ──
+            // ── NVIDIA (format: NVIDIA:pct:temp:curClock:maxClock:name) ──
             if (l.startsWith("NVIDIA:")) {
-                const rest = l.slice(7)
-                const parts = rest.split(":")
+                const parts = l.slice(7).split(":")
                 const pct  = parseInt(parts[0]) || 0
-                // name may contain colons — rejoin everything between index 1 and last
-                const temp = parseInt(parts[parts.length - 1]) || 0
-                const name = parts.slice(1, parts.length - 1).join(":")
+                const temp = parseInt(parts[1]) || 0
+                const ccur = parseInt(parts[2]) || 0
+                const cmax = parseInt(parts[3]) || 0
+                // name may contain colons — rejoin the tail after the numerics
+                const name = parts.slice(4).join(":")
                               .replace(/NVIDIA\s*GeForce\s*/i, "").replace(/\s+\(.*\)$/, "").trim().slice(0, 14)
-                gpus.push({ name: name || "NVIDIA", pct: Math.max(0, pct), temp, type: "nvidia", isIgpu: false })
+                gpus.push({ name: name || "NVIDIA", pct: Math.max(0, pct), temp, type: "nvidia", isIgpu: false,
+                            vramUsed: 0, vramTotal: 0, watts: 0, freq: ccur, freqMax: cmax })
                 continue
             }
 
-            // ── AMD/Intel (GPUBUSY:drv§pname§busy§gtemp§vu§vt§gw§pci§susp) ──
+            // ── AMD/Intel (GPUBUSY:drv§pname§busy§gtemp§vu§vt§gw§pci§susp§gfreq§gfmax) ──
             if (l.startsWith("GPUBUSY:")) {
                 const inner = l.slice(8)  // strip "GPUBUSY:"
                 const p     = inner.split("§")
-                if (p.length < 9) continue
+                if (p.length < 11) continue
                 const drv  = p[0] || ""
                 const key  = p[7] || drv
                 const susp = p[8] === "1"
@@ -412,7 +437,8 @@ Item {
                     .replace(/\[([^\]]+)\]/g, "$1")
                     .replace(/Advanced Micro Devices,?\s*(Inc\.?)?\s*/i, "")
                     .replace(/ATI\s+Technologies,?\s*(Inc\.?)?\s*/i, "")
-                    .replace(/Intel\s+Corporation,?\s*/i, "")
+                    .replace(/\bIntel\s+Corporation,?\s*/i, "")
+                    .replace(/\bApple\s+Inc\.?,?\s*/i, "")
                     .replace(/\bNVIDIA\s+Corporation,?\s*/i, "")
                     .replace(/\bAMD\/ATI\s*/i, "")
                     .replace(/\bATI\b,?\s*/i, "")
@@ -429,20 +455,24 @@ Item {
                 let vu   = parseInt(p[4]) || 0
                 let vt   = parseInt(p[5]) || 0
                 let watts = (parseInt(p[6]) || 0) / 1e6
+                let freq = parseInt(p[9]) || 0
+                let freqMax = parseInt(p[10]) || 0
                 if (susp) {
                     // Suspended board: sensors are unreadable without waking
-                    // it; reuse last awake VRAM/temp/watts, zero the util.
+                    // it; reuse last awake VRAM/temp/watts/clock, zero the util.
                     pct = 0; temp = st.temp || 0; vu = st.vu || 0; vt = st.vt || 0
-                    watts = st.watts || 0
+                    watts = st.watts || 0; freq = st.freq || 0; freqMax = st.freqMax || 0
                 } else {
-                    // Idle-gated ticks emit 0 for temp/watts: keep the last
+                    // Idle-gated ticks emit 0 for temp/watts/clock: keep the last
                     // real reading so the dial never flickers to empty.
                     if (temp > 0) st.temp = temp; else temp = st.temp || 0
                     if (watts > 0) st.watts = watts; else watts = st.watts || 0
+                    if (freq > 0) { st.freq = freq; st.freqMax = freqMax }
+                    else { freq = st.freq || 0; freqMax = st.freqMax || 0 }
                     st.vu = vu; st.vt = vt
                 }
                 gpus.push({ name, pct, temp, type: drv, isIgpu: _isIgpu(drv, cleanedName),
-                            vramUsed: vu, vramTotal: vt, watts })
+                            vramUsed: vu, vramTotal: vt, watts, freq, freqMax })
                 continue
             }
         }
@@ -640,11 +670,13 @@ Item {
     // block (undefined), which made _gpuStatic[key] throw and abort every parse.
     property var _gpuStatic: ({})
     property var _nameWait: []
-    // iGPU heuristics (ported from the old bash grep forks): Intel i915/xe is
-    // integrated unless the name says Arc; AMD APU codenames / integrated
-    // Radeon branding mark APUs. Everything else is a dGPU.
+    // iGPU heuristics (ported from the old bash grep forks): Apple Silicon
+    // (asahi / Metal) is a unified-SoC GPU so it is always integrated; Intel
+    // i915/xe is integrated unless the name says Arc; AMD APU codenames /
+    // integrated Radeon branding mark APUs. Everything else is a dGPU.
     function _isIgpu(drv, name) {
         const n = name || ""
+        if (drv === "asahi") return true
         if (drv === "i915" || drv === "xe")
             return !/\bArc\b|\bAlchemist\b|\bBattlemage\b/i.test(n)
         if (drv === "amdgpu" || drv === "radeon")
@@ -713,7 +745,7 @@ Item {
     // their fractions as s1..s3: n=1 stays a full circle, n=2/3 split the
     // circumference into equal sectors (one trough + proportional fill each).
     // Fill colors follow the Material You rotation: data 1
-    // cPrimaryContainer, data 2 cInversePrimary, data 3 cSecondaryContainer,
+    // cOnPrimaryFixedVariant, data 2 cInversePrimary, data 3 cWc9,
     // repeating for more. Order: CPU, RAM, Temp, Swap?, NPUs, GPUs, Battery,
     // Load, Uptime, Storage (popup tail). widget:false marks the targets that
     // only earn a dial on the popup — the pinned widget keeps them in its
@@ -778,51 +810,86 @@ Item {
             })
         }
         // 5. NPUs (from SystemMonitorPopupState.npus — identity + busy scanned
-        // once per activation, the slowest "poll" of all)
+        // once per activation, the slowest "poll" of all). Same universal
+        // packing as the GPUs: util always, plus a sector for every extra
+        // telemetry the accel exposes (temp today; the 5-sector model keeps
+        // memory/power ready for NPUs on devices that report them).
         for (let i = 0; i < SystemMonitorPopupState.npus.length; i++) {
             const npu = SystemMonitorPopupState.npus[i]
+            const nser = [{ v: (npu.pct || 0) / 100, c: scope._fill(0) }]
+            if (npu.temp > 0)
+                nser.push({ v: Math.min(npu.temp, 110) / 110,
+                            c: npu.temp >= 90 ? Theme.cErr : scope._fill(1) })
             list.push({
                 key: "npu" + i, glyph: "󰧑",
                 label: "NPU" + (npu.name ? " " + scope._trunc(npu.name, 8) : ""),
-                valStr: (npu.pct || 0) + "%", sub: "", sub2: "",
-                s1: (npu.pct || 0) / 100, c1: scope._fill(0),
+                valStr: (npu.pct || 0) + "%",
+                sub: "", sub2: npu.temp > 0 ? npu.temp + "°" : "",
+                n: nser.length,
+                s1: nser[0].v, c1: nser[0].c,
+                s2: nser[1] ? nser[1].v : 0, c2: nser[1] ? nser[1].c : Theme.cInversePrimary,
+                s3: nser[2] ? nser[2].v : 0, c3: nser[2] ? nser[2].c : Theme.cWc9,
+                s4: nser[3] ? nser[3].v : 0, c4: nser[3] ? nser[3].c : Theme.cOnPrimaryFixedVariant,
+                s5: nser[4] ? nser[4].v : 0, c5: nser[4] ? nser[4].c : Theme.cInversePrimary,
                 widget: true,
             })
         }
-        // 6. GPUs — sectors only for data the board actually reports (an
-        // iGPU with no VRAM file and no temp keeps a single util arc; a dGPU
-        // with all three gets thirds). Caption is vendor-only like the
-        // original widget — "iGPU Intel" / "dGPU AMD" — while the full
-        // cleaned product name still feeds the iGPU heuristic behind it.
+        // 6. GPUs — one sector per data type the board actually reports, in a
+        // fixed priority order (util, VRAM, temp, clock, power). Sectors are
+        // gated on data EXISTENCE, not the vendor, so the packing is universal
+        // across NVIDIA/AMD/Intel and hybrid / non-hybrid rigs: an iGPU that
+        // reports util + a live clock gets two arcs, a discrete board exposing
+        // everything gets quarters/fifths. Caption stays vendor-only
+        // ("iGPU Intel" / "dGPU AMD") while the cleaned product name still
+        // feeds the iGPU heuristic behind it.
         for (let i = 0; i < scope._gpus.length; i++) {
             const gpu = scope._gpus[i]
             const vramFrac = gpu.vramTotal > 0 ? gpu.vramUsed / gpu.vramTotal : 0
+            const clockFrac = (gpu.freq > 0 && gpu.freqMax > 0)
+                ? Math.min(1, gpu.freq / gpu.freqMax) : 0
             const vendor = gpu.type === "nvidia" ? "NVIDIA"
                 : (gpu.type === "i915" || gpu.type === "xe") ? "Intel"
                 : (gpu.type === "amdgpu" || gpu.type === "radeon") ? "AMD"
+                : gpu.type === "asahi" ? "Apple"
                 : scope._trunc(gpu.name, 10)
-            const ser = [{ v: (gpu.pct || 0) / 100, c: scope._fill(0) }]
-            if (gpu.vramTotal > 0)
-                ser.push({ v: scope._step(vramFrac), c: scope._fill(1) })
+            // Build the value series first (util, VRAM, temp, clock, power),
+            // then colour each sector by its POSITION, not its semantic type.
+            // A board that reports only util + clock (e.g. an Intel iGPU with no
+            // VRAM/temp files) must still get two distinct tones — util _fill(0),
+            // clock _fill(1) — instead of both landing on _fill(0) because the
+            // clock happens to be the 4th data type. Temp past the critical mark
+            // keeps its error override regardless of position.
+            const ser = [{ v: (gpu.pct || 0) / 100 }]
+            if (gpu.vramTotal > 0) ser.push({ v: scope._step(vramFrac) })
             if (gpu.temp > 0)
-                ser.push({ v: Math.min(gpu.temp, 110) / 110,
-                           c: gpu.temp >= 90 ? Theme.cErr : scope._fill(2) })
+                ser.push({ v: Math.min(gpu.temp, 110) / 110, hot: gpu.temp >= 90 })
+            if (clockFrac > 0) ser.push({ v: scope._step(clockFrac) })
+            for (let s = 0; s < ser.length; s++)
+                ser[s].c = ser[s].hot ? Theme.cErr : scope._fill(s)
+            // Digits: util is the primary; the two support lines surface the
+            // rest. Line 2 is the size metric — VRAM on a discrete board, else
+            // the clock (so an integrated GPU reads its MHz as the secondary
+            // digit). Line 3 carries temp, then the clock when VRAM owns line
+            // 2, then power. All font-fitted inside the ring.
+            const freqTxt = gpu.freq > 0 ? Math.round(gpu.freq) + "MHz" : ""
+            const wattTxt = gpu.watts > 0 ? gpu.watts.toFixed(1) + "W" : ""
+            const vramTxt = gpu.vramTotal > 0
+                ? scope._fmtVram(gpu.vramUsed, gpu.vramTotal) : ""
+            const tempTxt = gpu.temp > 0 ? gpu.temp + "°" : ""
             list.push({
                 key: "gpu" + i,
                 glyph: gpu.isIgpu ? "󱤓" : "󰢮",
                 label: (gpu.isIgpu ? "iGPU " : "dGPU ") + vendor,
                 valStr: (gpu.pct || 0) + "%",
-                // btop-style telemetry: VRAM used/total on dGPUs, power draw
-                // where a hwmon power channel exists. No instantaneous MHz.
-                sub: gpu.vramTotal > 0
-                    ? scope._fmtVram(gpu.vramUsed, gpu.vramTotal)
-                    : (gpu.watts > 0 ? gpu.watts.toFixed(1) + "W" : ""),
-                sub2: (gpu.temp > 0 ? gpu.temp + "°" : "")
-                    + (gpu.vramTotal > 0 && gpu.watts > 0 ? " " + gpu.watts.toFixed(1) + "W" : ""),
+                sub: vramTxt || freqTxt,
+                sub2: [tempTxt, (vramTxt && freqTxt) ? freqTxt : "", wattTxt]
+                    .filter(function(s) { return s !== "" }).join(" "),
                 n: ser.length,
                 s1: ser[0].v, c1: ser[0].c,
                 s2: ser[1] ? ser[1].v : 0, c2: ser[1] ? ser[1].c : Theme.cInversePrimary,
-                s3: ser[2] ? ser[2].v : 0, c3: ser[2] ? ser[2].c : Theme.cSecondaryContainer,
+                s3: ser[2] ? ser[2].v : 0, c3: ser[2] ? ser[2].c : Theme.cWc9,
+                s4: ser[3] ? ser[3].v : 0, c4: ser[3] ? ser[3].c : Theme.cOnPrimaryFixedVariant,
+                s5: ser[4] ? ser[4].v : 0, c5: ser[4] ? ser[4].c : Theme.cInversePrimary,
                 widget: true,
             })
         }
@@ -914,9 +981,13 @@ Item {
         property real  s1: 0
         property real  s2: 0
         property real  s3: 0
-        property color c1: Theme.cPrimaryContainer
+        property real  s4: 0
+        property real  s5: 0
+        property color c1: Theme.cOnPrimaryFixedVariant
         property color c2: Theme.cInversePrimary
-        property color c3: Theme.cSecondaryContainer
+        property color c3: Theme.cWc9
+        property color c4: Theme.cOnPrimaryFixedVariant
+        property color c5: Theme.cInversePrimary
         property string glyph:    ""
         property string valStr:   "--"
         property string sub:      ""
@@ -925,7 +996,7 @@ Item {
         property bool   glyphIn:  false   // draw the metric glyph inside the ring (widget)
         property bool   smallText: false  // long strings ("2d 5h 12m") drop a size
         property int    splits: 1         // data-series count: 1 = full circle,
-                                          // 2/3 = equal circumference sectors
+                                          // 2..5 = equal circumference sectors
         property int    ringSize: 84
         property bool   animate:  true    // both surfaces ease between syncs
 
@@ -934,6 +1005,8 @@ Item {
         Behavior on s1 { enabled: dg.animate; NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
         Behavior on s2 { enabled: dg.animate; NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
         Behavior on s3 { enabled: dg.animate; NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
+        Behavior on s4 { enabled: dg.animate; NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
+        Behavior on s5 { enabled: dg.animate; NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
 
         implicitWidth:  ringSize
         implicitHeight: ringSize
@@ -945,9 +1018,13 @@ Item {
             property real   _s1: dg.s1
             property real   _s2: dg.s2
             property real   _s3: dg.s3
+            property real   _s4: dg.s4
+            property real   _s5: dg.s5
             property color  _c1: dg.c1
             property color  _c2: dg.c2
             property color  _c3: dg.c3
+            property color  _c4: dg.c4
+            property color  _c5: dg.c5
             property string _vt: dg.valStr
             property string _sb: dg.sub
             property string _s2t: dg.sub2
@@ -957,9 +1034,13 @@ Item {
             on_S1Changed: requestPaint()
             on_S2Changed: requestPaint()
             on_S3Changed: requestPaint()
+            on_S4Changed: requestPaint()
+            on_S5Changed: requestPaint()
             on_C1Changed: requestPaint()
             on_C2Changed: requestPaint()
             on_C3Changed: requestPaint()
+            on_C4Changed: requestPaint()
+            on_C5Changed: requestPaint()
             on_VtChanged: requestPaint()
             on_SbChanged: requestPaint()
             on_S2tChanged: requestPaint()
@@ -979,11 +1060,13 @@ Item {
                 const trough = Qt.rgba(onS.r, onS.g, onS.b, 0.20).toString()
                 const vs = [Math.max(0, Math.min(1, _s1)),
                            Math.max(0, Math.min(1, _s2)),
-                           Math.max(0, Math.min(1, _s3))]
-                const cs = [_c1, _c2, _c3]
+                           Math.max(0, Math.min(1, _s3)),
+                           Math.max(0, Math.min(1, _s4)),
+                           Math.max(0, Math.min(1, _s5))]
+                const cs = [_c1, _c2, _c3, _c4, _c5]
                 ctx.lineWidth = lw
                 ctx.lineCap = "round"
-                const n = Math.max(1, Math.min(3, dg.splits))
+                const n = Math.max(1, Math.min(5, dg.splits))
                 // Small-but-real data stays visible: a nonzero value always
                 // paints at least a ~8° tick in its sector (10M/2.0G VRAM is
                 // ~0.5% — without this it vanishes into the round cap).
@@ -1115,9 +1198,13 @@ Item {
             s1: dc.t ? dc.t.s1 : 0
             s2: dc.t ? (dc.t.s2 || 0) : 0
             s3: dc.t ? (dc.t.s3 || 0) : 0
-            c1: dc.t ? dc.t.c1 : Theme.cPrimaryContainer
+            s4: dc.t ? (dc.t.s4 || 0) : 0
+            s5: dc.t ? (dc.t.s5 || 0) : 0
+            c1: dc.t ? dc.t.c1 : Theme.cOnPrimaryFixedVariant
             c2: dc.t ? (dc.t.c2 || Theme.cInversePrimary) : Theme.cInversePrimary
-            c3: dc.t ? (dc.t.c3 || Theme.cSecondaryContainer) : Theme.cSecondaryContainer
+            c3: dc.t ? (dc.t.c3 || Theme.cWc9) : Theme.cWc9
+            c4: dc.t ? (dc.t.c4 || Theme.cOnPrimaryFixedVariant) : Theme.cOnPrimaryFixedVariant
+            c5: dc.t ? (dc.t.c5 || Theme.cInversePrimary) : Theme.cInversePrimary
             valStr:   dc.t ? dc.t.valStr : "--"
             sub:      dc.t ? (dc.t.sub || "") : ""
             sub2:     dc.t ? (dc.t.sub2 || "") : ""
@@ -1181,9 +1268,13 @@ Item {
             s1: wdc.dial ? wdc.dial.s1 : 0
             s2: wdc.dial ? (wdc.dial.s2 || 0) : 0
             s3: wdc.dial ? (wdc.dial.s3 || 0) : 0
-            c1: wdc.dial ? wdc.dial.c1 : Theme.cPrimaryContainer
+            s4: wdc.dial ? (wdc.dial.s4 || 0) : 0
+            s5: wdc.dial ? (wdc.dial.s5 || 0) : 0
+            c1: wdc.dial ? wdc.dial.c1 : Theme.cOnPrimaryFixedVariant
             c2: wdc.dial ? (wdc.dial.c2 || Theme.cInversePrimary) : Theme.cInversePrimary
-            c3: wdc.dial ? (wdc.dial.c3 || Theme.cSecondaryContainer) : Theme.cSecondaryContainer
+            c3: wdc.dial ? (wdc.dial.c3 || Theme.cWc9) : Theme.cWc9
+            c4: wdc.dial ? (wdc.dial.c4 || Theme.cOnPrimaryFixedVariant) : Theme.cOnPrimaryFixedVariant
+            c5: wdc.dial ? (wdc.dial.c5 || Theme.cInversePrimary) : Theme.cInversePrimary
             glyph:    wdc.dial ? (wdc.dial.glyph || "") : ""
             valStr:   wdc.dial ? wdc.dial.valStr : "--"
             sub:      wdc.dial ? (wdc.dial.sub || "") : ""
