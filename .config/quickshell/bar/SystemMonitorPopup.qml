@@ -11,7 +11,39 @@ import Quickshell.Io
 // ─────────────────────────────────────────────────────────────────────────────
 //  SystemMonitorPopup — Quickshell native system monitor
 //
-//  Layout  : 5 gauges per row  (88 × 5 + 8 × 4 gaps + 16 × 2 margins = 504 px)
+//  Layout  : popup = chart-donut dials, 4 main source targets per row, each
+//            target carrying ALL of its data types; rows fill 1→4 then wrap,
+//            and the trailing partial row is centered. Battery is the last
+//            data radial (Load/Uptime/Storage trail it). Widget = mini
+//            vertical twin (2-col circular cards).
+//
+//  Polling : tiered to keep the idle cost far below the old 2s sweep —
+//    • battery         2s  (user-approved rate; the radial's charge state
+//                           should track the charger click)
+//    • core sweep      5s  (CPU, RAM incl. cache split, temps, GPUs; GPU
+//                           hwmon/power rides every 3rd tick while idle so
+//                           gfxoff is not exited each poll)
+//    • load           10s
+//    • uptime         60s (display refresh is per-minute by construction)
+//    • storage       120s + a quiet inotifywait listener on /run/media that
+//                           kicks one rescan when drives appear/disappear
+//    All sweeps are fork-free builtin reads; fills ease through their
+//    troughs on BOTH surfaces with the legacy 800ms OutCubic Behavior —
+//    integer-stepped values mean an animation only runs when the readout
+//    actually changes, so the ambient widget costs nothing while idle.
+//    ONE shared poller set serves both surfaces: it runs while either the
+//    popup or the widget is visible and goes completely quiet when both are
+//    hidden (the popup panel and the pinned widget are children of this same
+//    always-live scope, so a single gate already isolates them — no separate
+//    per-surface pollers exist to double up).
+//  Colors  : donut FILLS rotate through the Material You containers —
+//            data 1 cPrimaryContainer, data 2 cInversePrimary,
+//            data 3 cSecondaryContainer (repeating for more). Single-data
+//            targets keep a full-circle radial; multi-data targets split the
+//            circumference into equal sectors, each with its own trough and
+//            proportional fill (Battery.qml's side-arc language). Temps
+//            switch to matugen cErr at high/critical; battery is cErr <= 20%
+//            and green while charging. Troughs stay tonal (onSecondary wash).
 //
 //  GPU     : Discovered by iterating card*/device/driver symlinks.
 //            NVIDIA via nvidia-smi. AMD/Intel via sysfs.
@@ -32,6 +64,7 @@ Item {
     property real   _ram:       0
     property real   _ramUsed:   0
     property real   _ramTotal:  0
+    property real   _ramCache:  0     // reclaimable (Buffers+Cached+SReclaimable), clamped
     property real   _temp:      0
     property bool   _tempOk:    false
     property string _tempSrc:   ""
@@ -44,7 +77,12 @@ Item {
     property real   _batPct:    0
     property string _batStatus: ""
     property string _uptime:    "--"
+    property real   _uptimeSec: 0
     property string _load:      "--"
+    property string _load5:     ""
+    property string _load15:    ""
+    property int    _ncores:    1
+    property var    _disks:     []     // [{target,label,size,used}] static-ish, 120s poll
     property var    _prevCpu:   null
     // Set true after the first successful _parse(); gates the popup enter-animation
     // so dials never appear empty. Resets when popup/widget both go inactive.
@@ -54,6 +92,15 @@ Item {
         // Fresh activation (neither widget nor popup was already running) — reset
         // so the popup waits for the first data batch before animating in.
         if (_active && !SystemMonitorPopupState.widgetVisible) _hasData = false
+        // Mount listener starts once per activation and is killed with it (it
+        // never binds to _active: an absent /run/media would exit-immediately
+        // and a binding would re-fork the watcher forever).
+        if (_active) {
+            if (!mntWatch.running) mntWatch.running = true
+        } else {
+            mntWatch.running = false
+            storageKick.stop()
+        }
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────
@@ -63,8 +110,8 @@ Item {
         const i = Math.min(Math.floor(Math.log(b) / Math.log(k)), 4)
         return parseFloat((b / Math.pow(k, i)).toFixed(1)) + " " + s[i]
     }
-    // Compact VRAM pair for the GPU dial sub-line ("10M/2.0G"): no space and
-    // single-letter units so it fits the 82px ring interior.
+    // Compact used/total pair for the dial sub-line ("10M/2.0G"): no space and
+    // single-letter units so it fits the ring interior.
     function _fmtVram(u, t) {
         const g = 1073741824, m = 1048576
         const f = function(v) { return v >= g ? (v / g).toFixed(1) + "G" : Math.round(v / m) + "M" }
@@ -82,18 +129,29 @@ Item {
         if (!s) return ""
         return s.length > n ? s.slice(0, n) + "\u2026" : s
     }
-    // Short vendor label for a GPU dial's arc-gap text (preferred over the raw
-    // driver name). Derived from the driver/type field so it stays stable even
-    // when the lspci product name is empty.
-    function _vendor(g) {
-        const t = (g && g.type ? g.type : "").toLowerCase()
-        if (t === "nvidia" || t === "nouveau") return "NVIDIA"
-        if (t === "amdgpu" || t === "radeon")  return "AMD"
-        if (t === "i915"   || t === "xe")       return "Intel"
-        if (t === "vc4"    || t === "v3d")      return "Broadcom"
-        if (t === "panfury" || t === "lima")    return "Arm"
-        // Unknown driver: fall back to a truncated product name, else the driver.
-        return g && g.name ? _trunc(g.name, 8) : _trunc(t, 8)
+    // Material You fill rotation for donut segments: data 1 / 2 / 3, repeating
+    // for targets with more data types.
+    function _fill(i) {
+        const pal = [Theme.cPrimaryContainer, Theme.cInversePrimary, Theme.cSecondaryContainer]
+        return pal[i % 3]
+    }
+    // Integer-step quantisation for arc fractions (keeps the 800ms ease idle
+    // against fractional jitter) — but a nonzero value must never round DOWN
+    // to zero, or tiny data (10M/2.0G VRAM ≈ 0.5%) vanishes before the canvas
+    // min-tick gate can even see it. Smallest visible step: 1%.
+    function _step(v) {
+        const q = Math.round(v * 100) / 100
+        return (q === 0 && v > 0) ? 0.01 : q
+    }
+    // Human label for a mount target on a storage dial.
+    function _diskLabel(t) {
+        if (t === "/") return "System"
+        if (t === "/home") return "Home"
+        const seg = t.split("/").filter(function(s) { return s !== "" })
+        // /run/media/NAME, /media/NAME, /mnt/NAME → NAME (the volume label)
+        if (seg.length >= 3 && (t.startsWith("/run/media/") || t.startsWith("/media/") || t.startsWith("/mnt/")))
+            return _trunc(seg[seg.length - 1], 10)
+        return _trunc(seg.length ? seg[seg.length - 1] : t, 10)
     }
 
     // Rank a temperature source for the single CPU "Temp" gauge, mirroring how
@@ -126,13 +184,13 @@ Item {
         return -1
     }
 
-    // ── Poller ────────────────────────────────────────────────────────────
+    // ── Core sweep (5s): CPU, memory, thermals, GPUs ──────────────────────
     // Notes on separator choice:
     //   ZONE lines use | between type and value — zone type strings never
     //   contain | but may contain spaces/colons (e.g. "acpi_tz0").
     //   GPUBUSY lines use § (U+00A7) as field separator — GPU names from
     //   lspci often contain colons, so : cannot be used safely here.
-    //   BAT/NET/UPTIME/LOAD use : with fields that never contain colons.
+    // Battery/load/uptime/storage live in their own tiered processes below.
     Process {
         id: sysProc
         property var _buf: []
@@ -141,7 +199,9 @@ Item {
             // ── CPU ──
             "IFS= read -r l < /proc/stat && printf '%s\\n' \"$l\";" +
             // ── Memory (builtin read loop — no grep fork per tick) ──
-            "while read -r k v _; do case \"$k\" in MemTotal:|MemAvailable:|SwapTotal:|SwapFree:) printf '%s %s kB\\n' \"$k\" \"$v\";; esac; done < /proc/meminfo;" +
+            "while read -r k v _; do case \"$k\" in MemTotal:|MemAvailable:|MemFree:|Buffers:|Cached:|SReclaimable:|SwapTotal:|SwapFree:) printf '%s %s kB\\n' \"$k\" \"$v\";; esac; done < /proc/meminfo;" +
+            // ── Logical core count (load dial normaliser; builtin, no nproc fork) ──
+            "nc=0; while read -r c _; do case \"$c\" in processor) nc=$((nc+1));; esac; done < /proc/cpuinfo; printf 'NCPU:%s\\n' \"$nc\";" +
             // ── Thermal zones (separator | avoids colon issues in zone names) ──
             "for z in /sys/class/thermal/thermal_zone*/; do" +
             " tf=\"${z}temp\"; [ -f \"$tf\" ] || continue;" +
@@ -214,8 +274,8 @@ Item {
             // Temperature: prefer labelled edge then junction across ALL
             // temp*_input of this card's hwmon; watts from power1_* (µW).
             // Cadence-gated ($1 = hw): hwmon/power reads exit gfxoff / runtime-
-            // suspend, so while the board is idle they ride every 5th tick
-            // (10s) instead of every poll; busy boards read live each tick.
+            // suspend, so while the board is idle they ride every 3rd tick of
+            // the 5s sweep (15s) instead of every poll; busy boards read live.
             // Skipped ticks emit 0 and QML reuses the cached temp/watts.
             "   if [ \"$1\" = hw ] || [ \"$busy\" -gt 0 ] 2>/dev/null; then" +
             "   gedge=0; gjunc=0;" +
@@ -238,20 +298,10 @@ Item {
             // Emit: drv§pname§busy§gtemp§vu§vt§gw§pci§susp (no instantaneous
             // MHz — btop-style power/VRAM/temp are the dial telemetry).
             " printf 'GPUBUSY:%s§%s§%s§%s§%s§%s§%s§%s§%s\\n' \"$drv\" \"$pname\" \"$busy\" \"$gtemp\" \"$vu\" \"$vt\" \"$gw\" \"$pci\" \"$susp\";" +
-            " done;" +
-            // ── Battery ──
-            "for b in /sys/class/power_supply/BAT* /sys/class/power_supply/bat*; do" +
-            " [ -d \"$b\" ] || continue;" +
-            " cf=\"$b/capacity\"; [ -f \"$cf\" ] || continue; cap=$(<\"$cf\");" +
-            " sf=\"$b/status\"; sta=\"\"; [ -f \"$sf\" ] && sta=$(<\"$sf\");" +
-            " [ -n \"$cap\" ] && printf 'BAT:%s:%s\\n' \"$cap\" \"$sta\" && break;" +
-            " done;" +
-            // ── Uptime / Load ──
-            "read ut _ < /proc/uptime && printf 'UPTIME:%s\\n' \"$ut\";" +
-            "read la _ < /proc/loadavg && printf 'LOAD:%s\\n' \"$la\"",
+            " done",
             "sh", sysProc._hw
         ]
-        // "hw" = this tick may read GPU hwmon/power (every 5th tick while
+        // "hw" = this tick may read GPU hwmon/power (every 3rd tick while
         // idle, every tick while busy); set by the poll Timer below.
         property string _hw: "hw"
         running: false
@@ -271,7 +321,6 @@ Item {
         let mi = {}
         let tempBest = 0, tempOk = false, tempScore = -1, tempSrc = ""
         let gpus  = []
-        let foundBat = false
 
         for (const l of lines) {
             // ── CPU ──
@@ -287,6 +336,9 @@ Item {
                 _prevCpu = { total, idle }
                 continue
             }
+
+            // ── Logical cores ──
+            if (l.startsWith("NCPU:")) { _ncores = Math.max(1, parseInt(l.slice(5)) || 1); continue }
 
             // ── Memory (/proc/meminfo lines: "Key: NNN kB") ──
             const mm = l.match(/^(\w+):\s*(\d+)\s*kB/)
@@ -347,17 +399,29 @@ Item {
                 // resolve cached per PCI address (never re-run per tick).
                 const rawName = p[1] || st.name || ""
                 if (!p[1] && !st.name && !st.pending) { st.pending = true; _queueGpuName(key) }
-                // Clean verbose vendor prefixes from lspci names.
+                // Clean verbose vendor prefixes from lspci/sysfs names.
                 // IMPORTANT: apply cleaning only to rawName; the fallback drv
-                // (e.g. 'amdgpu') must NOT be cleaned — regexes like /\bAMD/i
-                // would match 'amd' inside 'amdgpu' and corrupt it to 'gpu'.
+                // (e.g. 'amdgpu') must NOT be cleaned — regexes like /\bAMD\b/i
+                // would match 'amd' inside 'amdgpu' and corrupt it to 'gpu'
+                // (the \b guard already prevents that, but keep the rule).
+                // Brackets are unwrapped FIRST so "[AMD/ATI]" becomes reachable
+                // by the vendor regexes; bare "Corporation"/"Inc."/"Technologies"
+                // residue is stripped too, otherwise labels like
+                // "iGPU Corporation…"/"dGPU Inc. AMD…" leak onto the dial.
                 const cleanedName = rawName
-                    .replace(/Advanced Micro Devices[^,]*,?\s*/i, "")
-                    .replace(/\bAMD\s+/i, "")           // 'AMD Radeon' → 'Radeon'; won't match 'amdgpu'
-                    .replace(/ATI(\s+Technologies\s+Inc\.?)?\s*/i, "")
-                    .replace(/Intel\s+Corporation\s*/i, "")
-                    .replace(/\bIntel\s+/i, "")          // requires trailing space — won't match mid-word
                     .replace(/\[([^\]]+)\]/g, "$1")
+                    .replace(/Advanced Micro Devices,?\s*(Inc\.?)?\s*/i, "")
+                    .replace(/ATI\s+Technologies,?\s*(Inc\.?)?\s*/i, "")
+                    .replace(/Intel\s+Corporation,?\s*/i, "")
+                    .replace(/\bNVIDIA\s+Corporation,?\s*/i, "")
+                    .replace(/\bAMD\/ATI\s*/i, "")
+                    .replace(/\bATI\b,?\s*/i, "")
+                    .replace(/\bAMD\b,?\s*/i, "")           // \b: never hits 'amdgpu'
+                    .replace(/\bIntel\b,?\s*/i, "")
+                    .replace(/\bCorporation\b,?\s*/i, "")
+                    .replace(/\bInc\.?\s*/i, "")
+                    .replace(/\s*\(rev[^)]*\)/i, "")
+                    .replace(/^[^\w]+/, "")
                     .replace(/\s+/g, " ").trim()
                 const name = (cleanedName.slice(0, 14) || drv.slice(0, 14) || "GPU")
                 let pct  = parseInt(p[2]) || 0
@@ -381,29 +445,22 @@ Item {
                             vramUsed: vu, vramTotal: vt, watts })
                 continue
             }
-
-            // ── Battery ──
-            if (l.startsWith("BAT:")) {
-                const p = l.split(":")
-                foundBat = true
-                _hasBat  = true
-                _batPct  = parseInt(p[1]) || 0
-                _batStatus = p[2] || ""
-                continue
-            }
-
-            if (l.startsWith("UPTIME:")) { _uptime = _fmtUptime(parseFloat(l.slice(7))); continue }
-            if (l.startsWith("LOAD:"))   { _load   = parseFloat(l.slice(5)).toFixed(2);  continue }
         }
-
-        // No BAT line this cycle → no battery present
-        if (!foundBat) _hasBat = false
 
         // ── Memory ──
         if (mi.MemTotal) {
             _ramTotal = mi.MemTotal
             _ramUsed  = mi.MemTotal - (mi.MemAvailable || 0)
             _ram      = _ramTotal > 0 ? _ramUsed / _ramTotal : 0
+            // Reclaimable band for the RAM donut's size sector: file cache
+            // (Buffers+Cached+SReclaimable) clamped to the room left after
+            // the used segment — MemAvailable already treats that cache as
+            // available, so it lives exactly in the not-used part of the
+            // ring. (Subtracting MemFree from it zeroed the band whenever
+            // free RAM outnumbered cache, leaving the sector permanently
+            // empty on a healthy system.)
+            const cache = (mi.Buffers || 0) + (mi.Cached || 0) + (mi.SReclaimable || 0)
+            _ramCache = Math.min(cache, Math.max(0, _ramTotal - _ramUsed))
         }
         _swapTotal = mi.SwapTotal || 0
         _swapUsed  = _swapTotal - (mi.SwapFree || 0)
@@ -418,16 +475,166 @@ Item {
         // show both so the user can see integrated workload separately.
         // Policy: always show dGPUs; show iGPUs always too (both are useful).
         // Order the accelerator dials so any iGPU precedes the dGPU(s); the NPU
-        // dial(s) are inserted ahead of all GPUs in GaugesCard._dials.
+        // dial(s) are inserted ahead of all GPUs in the target list.
         gpus.sort((a, b) => (b.isIgpu ? 1 : 0) - (a.isIgpu ? 1 : 0))
         _gpus = gpus
         // Mark data as ready — unlocks the popup enter-animation
         _hasData = true
     }
 
+    // ── Battery sweep (2s — user-approved rate) ────────────────────────────
+    Process {
+        id: batProc
+        command: ["bash", "-c",
+            "for b in /sys/class/power_supply/BAT* /sys/class/power_supply/bat*; do" +
+            " [ -d \"$b\" ] || continue;" +
+            " cf=\"$b/capacity\"; [ -f \"$cf\" ] || continue; cap=$(<\"$cf\");" +
+            " sf=\"$b/status\"; sta=\"\"; [ -f \"$sf\" ] && sta=$(<\"$sf\");" +
+            " [ -n \"$cap\" ] && printf 'BAT:%s:%s\\n' \"$cap\" \"$sta\" && break;" +
+            " done"
+        ]
+        running: false
+        stdout: StdioCollector { id: batOut }
+        onExited: function() {
+            const t = batOut.text.trim()
+            if (t.startsWith("BAT:")) {
+                const p = t.split(":")
+                _hasBat  = true
+                _batPct  = parseInt(p[1]) || 0
+                _batStatus = p[2] || ""
+            } else {
+                _hasBat = false
+            }
+        }
+    }
+
+    // ── Slow sweep (10s load; uptime rides every 6th tick = 60s) ──────────
+    Process {
+        id: slowProc
+        property bool _withUp: false
+        command: ["bash", "-c",
+            "read la l5 l15 _ < /proc/loadavg && printf 'LOAD:%s %s %s\\n' \"$la\" \"$l5\" \"$l15\";" +
+            " if [ \"$1\" = up ]; then read ut _ < /proc/uptime && printf 'UPTIME:%s\\n' \"$ut\"; fi",
+            "sh", slowProc._withUp ? "up" : "no"
+        ]
+        running: false
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: function(l) {
+                l = l.trim()
+                if (l.startsWith("LOAD:")) {
+                    const p = l.slice(5).split(" ")
+                    scope._load   = (parseFloat(p[0]) || 0).toFixed(2)
+                    scope._load5  = (parseFloat(p[1]) || 0).toFixed(2)
+                    scope._load15 = (parseFloat(p[2]) || 0).toFixed(2)
+                } else if (l.startsWith("UPTIME:")) {
+                    const s = parseFloat(l.slice(7)) || 0
+                    scope._uptimeSec = s
+                    scope._uptime = scope._fmtUptime(s)
+                }
+            }
+        }
+    }
+
+    // ── Storage sweep (120s + attach/detach kick) ─────────────────────────
+    // Real block filesystems only, deduped by source device. findmnt is one
+    // short-lived process per rescan, so a 2-minute cadence plus mount-event
+    // kicks keeps this essentially free.
+    Process {
+        id: storageProc
+        command: ["bash", "-c",
+            "findmnt -rno TARGET,SOURCE,SIZE,USED,FSTYPE --bytes | while read -r tg src sz us fs; do" +
+            " case \"$fs\" in ext4|btrfs|xfs|f2fs|ntfs|exfat|vfat) ;; *) continue;; esac;" +
+            " case \"$tg\" in /|/home|/var|/srv|/mnt/*|/media/*|/run/media/*) ;; *) continue;; esac;" +
+            // Drive-kind probe: resolve the block device's sysfs parent — a
+            // path through /usb/ marks a USB attachment; removable=1 on top
+            // of that is a genuine flash drive; everything else (NVMe/SATA,
+            // including this host's SK668 in its device case) is internal.
+            // One readlink per disk, only on the 120s rescan — negligible.
+            // The btrfs subvolume tail ("sda2[/@home]") is cut before the
+            // partition-digit strip, and the strip breaks when it stops
+            // shortening — otherwise a non-digit tail loops forever.
+            " b=${src#/dev/}; b=${b%%[*}; bd=$b;" +
+            " while [ -n \"$bd\" ] && [ ! -d \"/sys/block/$bd\" ]; do" +
+            "   nd=${bd%[0-9]}; [ \"$nd\" = \"$bd\" ] && break; bd=$nd;" +
+            " done;" +
+            " kind=int;" +
+            " if [ -n \"$bd\" ] && [ -d \"/sys/block/$bd\" ]; then" +
+            "   devp=$(readlink -f \"/sys/block/$bd/device\" 2>/dev/null);" +
+            // USB core dirs are usbN (usb1, usb2, …) — a bare */usb/* never
+            // matches; SATA/NVMe parents carry ata/host or nvme path segments.
+            "   case \"$devp\" in */usb[0-9]/*) kind=usb;" +
+            "     [ \"$(<\"/sys/block/$bd/removable\" 2>/dev/null)\" = 1 ] && kind=flash;;" +
+            "   esac;" +
+            " fi;" +
+            " printf 'DISK:%s§%s§%s§%s§%s§%s\\n' \"$tg\" \"$src\" \"$sz\" \"$us\" \"$fs\" \"$kind\";" +
+            " done"
+        ]
+        running: false
+        property var _buf: []
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: function(l) { if (l.trim() !== "") storageProc._buf.push(l.trim()) }
+        }
+        onRunningChanged: if (running) _buf = []
+        onExited: function() {
+            const seen = {}
+            let disks = []
+            for (const l of storageProc._buf) {
+                if (!l.startsWith("DISK:")) continue
+                const p = l.slice(5).split("§")
+                const tg = p[0], src = p[1]
+                const sz = parseInt(p[2]) || 0, us = parseInt(p[3]) || 0
+                if (sz <= 0) continue
+                // Dedup by the underlying device: btrfs subvolume mounts
+                // report "/dev/sda2[/@]", "[/@home]", "[/@srv]" — distinct
+                // SOURCE strings for ONE filesystem. The bracket tail is
+                // stripped so /, /home and /srv collapse into a single dial
+                // (the ranked-first one, i.e. System).
+                const base = src.split("[")[0]
+                if (seen[base]) continue
+                seen[base] = true
+                disks.push({ target: tg, label: scope._diskLabel(tg),
+                             size: sz, used: us, kind: p[5] || "int" })
+            }
+            // Stable, useful order: system roots first, then mounts, then
+            // attached media (the hot-plug tail).
+            const rank = function(d) {
+                if (d.target === "/") return 0
+                if (d.target === "/home") return 1
+                if (d.target.startsWith("/run/media/") || d.target.startsWith("/media/")) return 4
+                return 3
+            }
+            disks.sort((a, b) => rank(a) - rank(b) || a.target.localeCompare(b.target))
+            scope._disks = disks.slice(0, 6)   // clutter guard; gnome-disks covers deep views
+            storageProc._buf = []
+        }
+    }
+    // Debounced rescan kick: a plug event fires several inotify lines; one
+    // sweep should follow.
+    Timer {
+        id: storageKick
+        interval: 900; repeat: false
+        onTriggered: { if (!storageProc.running) storageProc.running = true }
+    }
+    // Quiet hot-plug listener. Started once per activation (never bound to
+    // running: an absent /run/media would make the process exit-immediately
+    // and a binding would re-fork it forever). Kills with the activation.
+    Process {
+        id: mntWatch
+        command: ["bash", "-c",
+            "[ -d /run/media ] || exit 0; exec inotifywait -m -q -e create,move,delete /run/media 2>/dev/null"
+        ]
+        running: false
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: function() { storageKick.restart() }
+        }
+    }
+
     // ── Static GPU identity cache (keyed by PCI address) ────────────────────
     // Name / iGPU class never change at runtime; caching them (plus the last
-    // awake VRAM/temp for suspended boards) keeps the 2s sweep fork-free and
+    // awake VRAM/temp for suspended boards) keeps the sweep fork-free and
     // wake-free. lspci runs once per GPU, only when sysfs has no product_name.
     // ({}) not {}: a bare {} after a var binding parses as an empty statement
     // block (undefined), which made _gpuStatic[key] throw and abort every parse.
@@ -461,341 +668,491 @@ Item {
         }
     }
 
-    // btop cadence: ONE 2s tick for all dynamic telemetry (the old extra 3s
-    // NPU walk and 10s GpuState poll are gone). GPU hwmon/power reads ride
-    // every 5th tick while the board is idle so gfxoff / runtime-suspend is
-    // not exited every poll; busy boards read live.
+    // ── Tiered pollers (single shared set; quiet while both surfaces hidden) ─
+    // Core sweep: 5s — the fastest cadence any non-battery target may use.
+    // GPU hwmon/power rides every 3rd tick (15s) while the board is idle so
+    // gfxoff / runtime-suspend is not exited every poll; busy ticks read live.
     property int _tick: 0
     Timer {
-        interval: 2000; repeat: true; triggeredOnStart: true
+        interval: 5000; repeat: true; triggeredOnStart: true
         running: scope._active
         onTriggered: {
-            sysProc._hw = (scope._tick % 5 === 0) ? "hw" : "no"
+            sysProc._hw = (scope._tick % 3 === 0) ? "hw" : "no"
             scope._tick++
             if (!sysProc.running) sysProc.running = true
         }
     }
+    // Battery: keeps the old 2s rate (charger-response feel), tiny sysfs reads.
+    Timer {
+        interval: 2000; repeat: true; triggeredOnStart: true
+        running: scope._active
+        onTriggered: { if (!batProc.running) batProc.running = true }
+    }
+    // Load 10s; uptime folded in every 6th tick (60s — its display only
+    // changes by the minute anyway).
+    property int _slowTick: 0
+    Timer {
+        interval: 10000; repeat: true; triggeredOnStart: true
+        running: scope._active
+        onTriggered: {
+            slowProc._withUp = (scope._slowTick % 6 === 0)
+            scope._slowTick++
+            if (!slowProc.running) slowProc.running = true
+        }
+    }
+    // Storage: slow sizes + one mount-watch launch per activation.
+    Timer {
+        interval: 120000; repeat: true; triggeredOnStart: true
+        running: scope._active
+        onTriggered: { if (!storageProc.running) storageProc.running = true }
+    }
 
-    // ── Unified dial list ───────────────────────────────────────────────────
-    // Single source of truth shared by the popup GaugesCard and the widget's
-    // per-dial cards. Order: NPU first, then iGPU before dGPU(s); battery last.
-    readonly property var _dials: {
+    // ── Unified target list ───────────────────────────────────────────────
+    // Single source of truth shared by the popup rows and the widget tiles.
+    // Each target declares how many data series it carries (`n`) and feeds
+    // their fractions as s1..s3: n=1 stays a full circle, n=2/3 split the
+    // circumference into equal sectors (one trough + proportional fill each).
+    // Fill colors follow the Material You rotation: data 1
+    // cPrimaryContainer, data 2 cInversePrimary, data 3 cSecondaryContainer,
+    // repeating for more. Order: CPU, RAM, Temp, Swap?, NPUs, GPUs, Battery,
+    // Load, Uptime, Storage (popup tail). widget:false marks the targets that
+    // only earn a dial on the popup — the pinned widget keeps them in its
+    // Load/Uptime text footer instead.
+    // Integer-step values: the displayed numbers are whole %/degrees, so
+    // feeding the same rounded step to the arcs means the 800ms ease only
+    // runs when the readout actually changes — not on every poll's fractional
+    // jitter (which repainted every canvas at 60fps for nothing).
+    readonly property var _targets: {
         let list = []
-        // Integer-step values: the displayed numbers are whole %/degrees, so
-        // feeding the same rounded step to the arc means the 800ms ease only
-        // runs when the readout actually changes — not on every poll's
-        // fractional jitter (which repainted every canvas at 60fps for nothing).
         // 1. CPU
         list.push({
-            value: Math.round(scope._cpu * 100) / 100,
-            glyph: "󰻠",
-            label: "CPU",
-            valStr: Math.round(scope._cpu * 100) + "%",
-            sub: "",
-            arcColor: Theme.cWc5
+            key: "cpu", glyph: "󰻠", label: "CPU",
+            valStr: Math.round(scope._cpu * 100) + "%", sub: "", sub2: "",
+            s1: Math.round(scope._cpu * 100) / 100, c1: scope._fill(0),
+            widget: true,
         })
-        // 2. RAM
+        // 2. RAM — split donut: used + reclaimable cache bands of total
         list.push({
-            value: Math.round(scope._ram * 100) / 100,
-            glyph: "󰍛",
-            label: "RAM",
+            key: "ram", glyph: "󰍛", label: "RAM",
             valStr: Math.round(scope._ram * 100) + "%",
-            sub: scope._fmtBytes(scope._ramUsed),
-            arcColor: Theme.cWc5
+            sub: scope._fmtVram(scope._ramUsed, scope._ramTotal), sub2: "",
+            n: 2,   // used + reclaimable cache → two half sectors
+            s1: scope._step(scope._ram), c1: scope._fill(0),
+            s2: scope._ramTotal > 0
+                ? scope._step(scope._ramCache / scope._ramTotal) : 0,
+            c2: scope._fill(1),
+            widget: true,
         })
-        // 3. Temp
+        // 3. Temp — Error palette past the high/critical mark
+        const tempHot = scope._tempOk && scope._temp >= 80
         list.push({
-            value: scope._tempOk ? Math.min(Math.round(scope._temp), 100) / 100 : 0,
-            glyph: "󰔏",
-            label: "Temp",
+            key: "temp", glyph: "󰔏", label: "Temp",
             valStr: scope._tempOk ? Math.round(scope._temp) + "°" : "N/A",
-            sub: "",
-            arcColor: scope._tempOk && scope._temp > 80 ? Qt.rgba(1.0, 0.4, 0.2, 1) : Theme.cWc4
+            sub: "", sub2: "",
+            s1: scope._tempOk ? Math.min(Math.round(scope._temp), 100) / 100 : 0,
+            c1: tempHot ? Theme.cErr : scope._fill(0),
+            widget: true,
         })
-        // 4. Swap (if swapOk)
+        // 4. Swap (if present) — same two-sector contract as RAM: percentage
+        // arc + size arc. A configured swap device is permanent identity data,
+        // so both sectors exist from the start (the gating rule is data
+        // availability, not nonzero value) — at 0 use they simply sit empty
+        // in their troughs and ease up the moment swap fills. The size sector
+        // is used-bytes against the tighter of swap capacity / RAM size, so a
+        // huge-but-light swap still reads proportionally (same spirit as the
+        // RAM cache band clamp).
         if (scope._swapOk) {
+            // Denominator: swap capacity, tightened to RAM size when RAM is
+            // the smaller yardstick (mirrors the old spill-pressure feel).
+            const den = Math.min(scope._swapTotal,
+                scope._ramTotal > 0 ? scope._ramTotal : scope._swapTotal)
+            const sizeFrac = den > 0 ? Math.min(1, scope._swapUsed / den) : 0
             list.push({
-                value: Math.round(scope._swap * 100) / 100,
-                glyph: "\u{F04E1}",   // md-swap_horizontal
-                label: "Swap",
+                key: "swap", glyph: "\u{F04E1}", label: "Swap",
                 valStr: Math.round(scope._swap * 100) + "%",
-                sub: scope._fmtBytes(scope._swapUsed),
-                arcColor: Theme.cWc4
+                sub: scope._fmtBytes(scope._swapUsed), sub2: "",
+                n: 2,
+                s1: scope._step(scope._swap), c1: scope._fill(0),
+                s2: scope._step(sizeFrac), c2: scope._fill(1),
+                widget: true,
             })
         }
-        // 5. NPU (from SystemMonitorPopupState.npus)
+        // 5. NPUs (from SystemMonitorPopupState.npus — identity + busy scanned
+        // once per activation, the slowest "poll" of all)
         for (let i = 0; i < SystemMonitorPopupState.npus.length; i++) {
             const npu = SystemMonitorPopupState.npus[i]
             list.push({
-                value: (npu.pct || 0) / 100,
-                glyph: "󰧑",
+                key: "npu" + i, glyph: "󰧑",
                 label: "NPU" + (npu.name ? " " + scope._trunc(npu.name, 8) : ""),
-                valStr: (npu.pct || 0) + "%",
-                sub: "",
-                arcColor: Theme.cWc1
+                valStr: (npu.pct || 0) + "%", sub: "", sub2: "",
+                s1: (npu.pct || 0) / 100, c1: scope._fill(0),
+                widget: true,
             })
         }
-        // 6. GPUs — all detected GPUs shown (iGPU precedes dGPU via _parse sort)
+        // 6. GPUs — sectors only for data the board actually reports (an
+        // iGPU with no VRAM file and no temp keeps a single util arc; a dGPU
+        // with all three gets thirds). Caption is vendor-only like the
+        // original widget — "iGPU Intel" / "dGPU AMD" — while the full
+        // cleaned product name still feeds the iGPU heuristic behind it.
         for (let i = 0; i < scope._gpus.length; i++) {
             const gpu = scope._gpus[i]
+            const vramFrac = gpu.vramTotal > 0 ? gpu.vramUsed / gpu.vramTotal : 0
+            const vendor = gpu.type === "nvidia" ? "NVIDIA"
+                : (gpu.type === "i915" || gpu.type === "xe") ? "Intel"
+                : (gpu.type === "amdgpu" || gpu.type === "radeon") ? "AMD"
+                : scope._trunc(gpu.name, 10)
+            const ser = [{ v: (gpu.pct || 0) / 100, c: scope._fill(0) }]
+            if (gpu.vramTotal > 0)
+                ser.push({ v: scope._step(vramFrac), c: scope._fill(1) })
+            if (gpu.temp > 0)
+                ser.push({ v: Math.min(gpu.temp, 110) / 110,
+                           c: gpu.temp >= 90 ? Theme.cErr : scope._fill(2) })
             list.push({
-                value: (gpu.pct || 0) / 100,
+                key: "gpu" + i,
                 glyph: gpu.isIgpu ? "󱤓" : "󰢮",
-                gapText: scope._vendor(gpu),
-                label: (gpu.isIgpu ? "iGPU" : "dGPU") + (gpu.name ? " " + scope._trunc(gpu.name, 8) : ""),
+                label: (gpu.isIgpu ? "iGPU " : "dGPU ") + vendor,
                 valStr: (gpu.pct || 0) + "%",
                 // btop-style telemetry: VRAM used/total on dGPUs, power draw
-                // where a hwmon power channel exists (iGPUs usually have none
-                // -> value-only dial). Temp (+ watts alongside VRAM) goes on
-                // the second sub-line. No instantaneous MHz readout.
+                // where a hwmon power channel exists. No instantaneous MHz.
                 sub: gpu.vramTotal > 0
                     ? scope._fmtVram(gpu.vramUsed, gpu.vramTotal)
                     : (gpu.watts > 0 ? gpu.watts.toFixed(1) + "W" : ""),
                 sub2: (gpu.temp > 0 ? gpu.temp + "°" : "")
                     + (gpu.vramTotal > 0 && gpu.watts > 0 ? " " + gpu.watts.toFixed(1) + "W" : ""),
-                arcColor: Theme.cWc3
+                n: ser.length,
+                s1: ser[0].v, c1: ser[0].c,
+                s2: ser[1] ? ser[1].v : 0, c2: ser[1] ? ser[1].c : Theme.cInversePrimary,
+                s3: ser[2] ? ser[2].v : 0, c3: ser[2] ? ser[2].c : Theme.cSecondaryContainer,
+                widget: true,
             })
         }
-        // 7. Battery — laptops only; hidden on desktops
+        // 7. Battery — laptops only; hidden on desktops. 2s tier.
         if (scope._hasBat) {
             const bPct = scope._batPct
             const bSta = scope._batStatus
             list.push({
-                value: bPct / 100,
-                // The arc already encodes charge level, so the gap glyph only
-                // signals power state: bolt when plugged/charging, plain battery
-                // when discharging, alert battery when very low (<=20%).
+                key: "bat",
+                // The arc already encodes charge level, and the fill colour
+                // encodes state (green charging / cErr low), so no extra
+                // battery icon inside the ring — the caption glyph only
+                // signals power state: bolt when plugged/charging, alert
+                // battery when very low, plain otherwise.
                 glyph: bSta !== "Discharging" ? "\u{F140C}"
-                           : bPct <= 20 ? "\u{F12A1}" : "\u{F0EC3}",
+                       : bPct <= 20 ? "\u{F12A1}" : "\u{F0EC3}",
                 label: "Battery",
                 valStr: bPct + "%",
-                arcColor: bPct <= 20 ? Qt.rgba(1.0, 0.3, 0.3, 1) : bSta === "Charging" ? Qt.rgba(0.3, 0.9, 0.5, 1) : Theme.cWc6
+                sub: "", sub2: "",
+                s1: bPct / 100,
+                c1: bPct <= 20 ? Theme.cErr
+                   : bSta === "Charging" ? Qt.rgba(0.3, 0.9, 0.5, 1)
+                     : scope._fill(0),
+                widget: true,
+            })
+        }
+        // 8. Load — slow tier (10s); radial normalised by logical cores.
+        // Popup-only: the widget keeps the text footer.
+        list.push({
+            key: "load", glyph: "󰒋", label: "Load",
+            valStr: scope._load,
+            // Ring-width budget: short strings only — the 5/15 averages ride
+            // the dimmed third line, core count the second.
+            sub: scope._ncores > 1 ? scope._ncores + " cores" : "",
+            sub2: scope._load5 && scope._load5 !== "0.00"
+                ? scope._load5 + " / " + scope._load15 : "",
+            // Single arc (load1 vs core count): the 5/15 averages are text
+            // lines, not extra sectors — Load doesn't earn split arcs.
+            s1: Math.min(1, (parseFloat(scope._load) || 0) / scope._ncores),
+            c1: scope._fill(0),
+            widget: false,
+        })
+        // 9. Uptime — minute tier; the ring rides a 24 h day cycle.
+        list.push({
+            key: "up", glyph: "󰅐", label: "Uptime",
+            valStr: scope._uptime, sub: "", sub2: "",
+            smallText: true,
+            s1: (scope._uptimeSec % 86400) / 86400,
+            c1: scope._fill(0),
+            widget: false,
+        })
+        // 10. Storage — one used-fraction dial per real filesystem. Free space
+        // IS the trough; no second band is painted over the ring (that made
+        // the data arc indistinguishable from the track). 120s sizes +
+        // hot-plug kicks. Popup-only. Glyph encodes the drive kind: internal
+        // NVMe/SATA — including enclosed drives like this host's SK668 in its
+        // device case — share the System disk icon; USB-attached volumes get
+        // U+F0553; genuine flash drives (USB + removable=1) get U+F129E.
+        for (let i = 0; i < scope._disks.length; i++) {
+            const d = scope._disks[i]
+            const frac = d.size > 0 ? d.used / d.size : 0
+            list.push({
+                key: "disk" + i,
+                glyph: d.kind === "flash" ? "\u{F129E}"
+                       : d.kind === "usb" ? "\u{F0553}" : "󰋊",
+                label: d.label,
+                valStr: Math.round(frac * 100) + "%",
+                sub: scope._fmtVram(d.used, d.size), sub2: "",
+                s1: scope._step(frac), c1: scope._fill(0),
+                widget: false,
             })
         }
         return list
     }
+    // Targets that earn a widget tile (Load/Uptime/Storage stay popup-side).
+    readonly property var _widgetTargets: _targets.filter(function(t) { return t.widget !== false })
 
-    // ── Arc gauge (popup) — value+sub inside the ring, icon in the bottom gap ─
-    // The 270° ring leaves an open gap at the bottom centre; the metric's colored
-    // glyph now sits in that gap instead of a separate title row (the "CPU"/"RAM"
-    // … labels are gone). GPU dials put a short vendor name (Intel/AMD/NVIDIA) in
-    // the gap via `gapText` instead of the glyph. The ring interior carries the
-    // primary value large with an optional small secondary line beneath it.
-    component ArcGauge: Item {
-        id: ag
-        property real   value:    0
+    // ── Chart donut dial ──────────────────────────────────────────────────
+    // Chart donut in Battery.qml's arc language: a single-data target keeps a
+    // full-circle trough + proportional fill; a multi-data target (splits 2
+    // or 3) divides the circumference into EQUAL SECTORS — each data type
+    // owns one sector with its OWN tonal trough, its fill growing only along
+    // that sector, series colours rotating through the Material You
+    // containers. No stacking, no sum-scaling, no overdraw — a fill can
+    // never be mistaken for the track. Center carries value + sub(+sub2);
+    // the widget variant also stacks the metric glyph above the value.
+    component DonutGauge: Item {
+        id: dg
+        property real  s1: 0
+        property real  s2: 0
+        property real  s3: 0
+        property color c1: Theme.cPrimaryContainer
+        property color c2: Theme.cInversePrimary
+        property color c3: Theme.cSecondaryContainer
         property string glyph:    ""
-        property string gapText:  ""     // when non-empty, replaces the gap glyph
         property string valStr:   "--"
         property string sub:      ""
-        property string sub2:     ""     // second telemetry line (temp / watts)
-        property bool   subGlyph: false  // sub is a Nerd-Font icon (battery charge) → bigger + icon font
-        property color  arcColor: Theme.cPrimary
-
-        implicitWidth:  96
-        implicitHeight: 92
-
-        Behavior on value { NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
-
-        Canvas {
-            id: arcC
-            anchors.top: parent.top; anchors.horizontalCenter: parent.horizontalCenter
-            width: 90; height: 90
-
-            property real   _v:  ag.value
-            property color  _ac: ag.arcColor
-            property string _vt: ag.valStr
-            property string _sb: ag.sub
-            property string _s2: ag.sub2
-            property bool   _sg: ag.subGlyph
-
-            on_VChanged:  requestPaint()
-            on_AcChanged: requestPaint()
-            on_VtChanged: requestPaint()
-            on_SbChanged: requestPaint()
-            on_S2Changed: requestPaint()
-            on_SgChanged: requestPaint()
-            Component.onCompleted: requestPaint()
-
-            onPaint: {
-                const ctx = getContext("2d")
-                ctx.clearRect(0, 0, width, height)
-                const cx = width/2, cy = height/2, r = 37, lw = 6
-                const S = 0.75*Math.PI, E = 2.25*Math.PI
-                const onS = Theme.cOnSecondary
-                ctx.lineWidth = lw; ctx.lineCap = "round"
-                ctx.beginPath(); ctx.arc(cx, cy, r, S, E)
-                ctx.strokeStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.35).toString()
-                ctx.stroke()
-                if (_v > 0.005) {
-                    ctx.beginPath(); ctx.arc(cx, cy, r, S, S + _v*(E-S))
-                    ctx.strokeStyle = _ac.toString(); ctx.stroke()
-                }
-                // Data centered in the ring, nudged up to leave the bottom gap
-                // clear for the icon/vendor text. Sub line is 2px smaller than
-                // before to keep the ring interior tidy.
-                ctx.textAlign = "center"
-                ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.94).toString()
-                if (_sb) {
-                    ctx.font = "bold 16px '" + Config.labelFont + "'"
-                    ctx.textBaseline = "bottom"
-                    ctx.fillText(_vt, cx, _s2 ? cy - 3 : cy - 2)
-                    if (_sg) {
-                        // Battery charge/discharge glyph: drawn with the icon
-                        // font. Shifted ~1px left to cancel the glyph's extra
-                        // left side-bearing (advance-width centering sits right).
-                        ctx.font = "13px '" + Config.fontFamily + "'"
-                        ctx.textBaseline = "top"
-                        ctx.fillText(_sb, cx - 1, cy + 1)
-                    } else {
-                        ctx.font = "11px '" + Config.labelFont + "'"
-                        ctx.textBaseline = "top"
-                        ctx.fillText(_sb, cx, _s2 ? cy - 1 : cy)
-                    }
-                    if (_s2) {
-                        // Second telemetry line, tonal-dimmed (Material You
-                        // supporting-text role); stays clear of the gap glyph.
-                        ctx.font = "10px '" + Config.labelFont + "'"
-                        ctx.textBaseline = "top"
-                        ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.7).toString()
-                        ctx.fillText(_s2, cx, cy + 11)
-                    }
-                } else {
-                    ctx.font = "bold 16px '" + Config.labelFont + "'"
-                    ctx.textBaseline = "middle"
-                    ctx.fillText(_vt, cx, cy - 5)
-                }
-            }
-        }
-
-        // Bottom-gap content: the metric glyph (most dials) or a short vendor
-        // name (GPU dials). Positioned in the open 90° gap at the ring's base.
-        Text {
-            visible: ag.gapText === "" && ag.glyph !== ""
-            text: ag.glyph; color: Theme.cOnSecondary
-            font.pixelSize: 15; font.family: Config.fontFamily
-            anchors.horizontalCenter: arcC.horizontalCenter
-            anchors.bottom: arcC.bottom; anchors.bottomMargin: 8
-        }
-        Text {
-            visible: ag.gapText !== ""
-            text: ag.gapText; color: Theme.cOnSecondary
-            font.pixelSize: 9; font.family: Config.labelFont
-            anchors.horizontalCenter: arcC.horizontalCenter
-            anchors.bottom: arcC.bottom; anchors.bottomMargin: 8
-        }
-    }
-
-
-
-    // ── Compact gauge (widget) — value+sub+sub2 stacked inside the ring ─────
-    // Mirrors the popup ArcGauge paint layout (value bold, sub line, dimmed
-    // sub2 line stacked vertically) at a slightly smaller ring, so secondary
-    // and tertiary telemetry never overflow the arc. The metric's glyph sits
-    // in the open bottom gap; no labels / vendor names in the widget.
-    component CompactGauge: Item {
-        id: cg
-        property real   value:    0
-        property string glyph:    ""
-        property string gapText:  ""     // widget ignores this — always shows the glyph
-        property string valStr:   "--"
-        property string sub:      ""
-        property string sub2:     ""     // second telemetry line (temp / watts)
-        property bool   subGlyph: false  // sub is a Nerd-Font icon (battery charge) → bigger + icon font
-        property color  arcColor: Theme.cPrimary
+        property string sub2:     ""
+        property bool   subGlyph: false   // sub is a Nerd-Font icon (battery state)
+        property bool   glyphIn:  false   // draw the metric glyph inside the ring (widget)
+        property bool   smallText: false  // long strings ("2d 5h 12m") drop a size
+        property int    splits: 1         // data-series count: 1 = full circle,
+                                          // 2/3 = equal circumference sectors
         property int    ringSize: 84
+        property bool   animate:  true    // both surfaces ease between syncs
 
-        implicitWidth:  ringSize + 12
-        implicitHeight: ringSize + 8
+        // Smooth fills across the slow polls: every split rides an eased
+        // 800 ms animation, so a 5s sync still looks alive.
+        Behavior on s1 { enabled: dg.animate; NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
+        Behavior on s2 { enabled: dg.animate; NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
+        Behavior on s3 { enabled: dg.animate; NumberAnimation { duration: 800; easing.type: Easing.OutCubic } }
 
-        // No easing here: the pinned widget is ambient and always-on, so each
-        // btop-cadence update snaps instead of starting a 60fps canvas repaint
-        // burst every poll. The popup ArcGauge keeps the 800ms ease.
+        implicitWidth:  ringSize
+        implicitHeight: ringSize
 
-        // Small arc ring: value (+ optional sub) centered inside.
         Canvas {
-            id: cgRing
-            anchors.top: parent.top; anchors.horizontalCenter: parent.horizontalCenter
-            width: cg.ringSize; height: cg.ringSize
+            id: donutC
+            anchors.fill: parent
 
-            property real   _v: cg.value
-            property color  _ac: cg.arcColor
-            property string _vt: cg.valStr
-            property string _sb: cg.sub
-            property string _s2: cg.sub2
-            property bool   _sg: cg.subGlyph
-            on_VChanged:  requestPaint()
-            on_AcChanged: requestPaint()
+            property real   _s1: dg.s1
+            property real   _s2: dg.s2
+            property real   _s3: dg.s3
+            property color  _c1: dg.c1
+            property color  _c2: dg.c2
+            property color  _c3: dg.c3
+            property string _vt: dg.valStr
+            property string _sb: dg.sub
+            property string _s2t: dg.sub2
+            property string _gl: dg.glyphIn ? dg.glyph : ""
+            property bool   _sg: dg.subGlyph
+            property bool   _sm: dg.smallText
+            on_S1Changed: requestPaint()
+            on_S2Changed: requestPaint()
+            on_S3Changed: requestPaint()
+            on_C1Changed: requestPaint()
+            on_C2Changed: requestPaint()
+            on_C3Changed: requestPaint()
             on_VtChanged: requestPaint()
             on_SbChanged: requestPaint()
-            on_S2Changed: requestPaint()
+            on_S2tChanged: requestPaint()
+            on_GlChanged: requestPaint()
             on_SgChanged: requestPaint()
+            on_SmChanged: requestPaint()
             Component.onCompleted: requestPaint()
 
             onPaint: {
                 const ctx = getContext("2d")
                 ctx.clearRect(0, 0, width, height)
-                const cx = width/2, cy = height/2, r = cx - 8, lw = 6
-                const S = 0.75*Math.PI, E = 2.25*Math.PI
+                const cx = width/2, cy = height/2
+                const lw = dg.ringSize >= 98 ? 8 : (dg.ringSize >= 80 ? 7 : 6)
+                const r = cx - lw / 2 - 1
+                const TAU = Math.PI * 2
                 const onS = Theme.cOnSecondary
-                ctx.lineWidth = lw; ctx.lineCap = "round"
-                ctx.beginPath(); ctx.arc(cx, cy, r, S, E)
-                ctx.strokeStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.35).toString()
-                ctx.stroke()
-                if (_v > 0.005) {
-                    ctx.beginPath(); ctx.arc(cx, cy, r, S, S + _v*(E-S))
-                    ctx.strokeStyle = _ac.toString(); ctx.stroke()
+                const trough = Qt.rgba(onS.r, onS.g, onS.b, 0.20).toString()
+                const vs = [Math.max(0, Math.min(1, _s1)),
+                           Math.max(0, Math.min(1, _s2)),
+                           Math.max(0, Math.min(1, _s3))]
+                const cs = [_c1, _c2, _c3]
+                ctx.lineWidth = lw
+                ctx.lineCap = "round"
+                const n = Math.max(1, Math.min(3, dg.splits))
+                // Small-but-real data stays visible: a nonzero value always
+                // paints at least a ~8° tick in its sector (10M/2.0G VRAM is
+                // ~0.5% — without this it vanishes into the round cap).
+                const minA = 0.14
+                if (n === 1) {
+                    // Single data type: tonal full-circle trough + one
+                    // proportional fill arc from 12 o'clock.
+                    ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU)
+                    ctx.strokeStyle = trough; ctx.stroke()
+                    if (vs[0] > 0.001) {
+                        ctx.beginPath()
+                        ctx.arc(cx, cy, r, -Math.PI/2,
+                                -Math.PI/2 + Math.max(vs[0]*TAU, minA))
+                        ctx.strokeStyle = cs[0].toString(); ctx.stroke()
+                    }
+                } else {
+                    // Multi-data source: split the circumference into n equal
+                    // sectors (the Battery.qml side-arc language) — sector i
+                    // carries data type i: its own trough across the sector,
+                    // its own fill grown proportionally along it. Round gaps
+                    // at the sector borders keep the series distinct.
+                    const span = TAU / n
+                    const gap = span * 0.14
+                    for (let i = 0; i < n; i++) {
+                        const a0 = -Math.PI/2 + i*span + gap/2
+                        const a1 = -Math.PI/2 + (i+1)*span - gap/2
+                        ctx.beginPath(); ctx.arc(cx, cy, r, a0, a1)
+                        ctx.strokeStyle = trough; ctx.stroke()
+                        if (vs[i] > 0.001) {
+                            const sweep = Math.min(a1 - a0, Math.max((a1 - a0)*vs[i], minA))
+                            ctx.beginPath()
+                            ctx.arc(cx, cy, r, a0, a0 + sweep)
+                            ctx.strokeStyle = cs[i].toString(); ctx.stroke()
+                        }
+                    }
                 }
-                // Same stacked interior as the popup ArcGauge: value bold, sub
-                // beneath it, dimmed sub2 third — each line stays inside the
-                // ring interior so telemetry never crosses the arc stroke.
+
+                // Ring interior: [glyph] value / sub / sub2 stacked. Every
+                // line is font-fitted to the circle's inner width, so long
+                // telemetry strings ("28.6G/461.8G") shrink instead of
+                // extending over the arc stroke (Material supporting-text
+                // hierarchy: bold primary, then two dimmed lines).
                 ctx.textAlign = "center"
+                const innerW = 2 * (r - lw / 2) - 10
+                const fit = function(prefix, px, fam, txt) {
+                    let s = px
+                    ctx.font = prefix + s + "px '" + fam + "'"
+                    while (s > 6 && ctx.measureText(txt).width > innerW) {
+                        s--
+                        ctx.font = prefix + s + "px '" + fam + "'"
+                    }
+                }
                 ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.94).toString()
-                if (_sb) {
-                    ctx.font = "bold 16px '" + Config.labelFont + "'"
+                if (_gl) {
+                    // Widget stack: glyph / value / sub / sub2 — the fourth
+                    // line carries the tertiary digits (dGPU temp+watts) the
+                    // popup shows inside its ring; lines tighten ~4px when
+                    // sub2 is present so everything stays inside the arc.
+                    ctx.font = "12px '" + Config.fontFamily + "'"
                     ctx.textBaseline = "bottom"
-                    ctx.fillText(_vt, cx, _s2 ? cy - 3 : cy - 2)
+                    ctx.fillStyle = Theme.cInversePrimary.toString()
+                    ctx.fillText(_gl, cx, _s2t ? cy - 16 : cy - 12)
+                    ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.94).toString()
+                    fit("bold ", _sm ? 13 : 17, Config.labelFont, _vt)
+                    ctx.textBaseline = "middle"
+                    ctx.fillText(_vt, cx, _s2t ? cy - 5 : cy - 1)
+                    if (_sb) {
+                        // Battery state glyph in icon font; shifted ~1px left
+                        // to cancel its extra left side-bearing.
+                        if (_sg) ctx.font = "13px '" + Config.fontFamily + "'"
+                        else fit("", 10, Config.labelFont, _sb)
+                        ctx.textBaseline = "top"
+                        ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.78).toString()
+                        ctx.fillText(_sb, _sg ? cx - 1 : cx, _s2t ? cy + 3 : cy + 8)
+                    }
+                    if (_s2t) {
+                        fit("", 10, Config.labelFont, _s2t)
+                        ctx.textBaseline = "top"
+                        ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.7).toString()
+                        ctx.fillText(_s2t, cx, cy + 15)
+                    }
+                } else if (_sb) {
+                    fit("bold ", _sm ? 13 : 17, Config.labelFont, _vt)
+                    ctx.textBaseline = "bottom"
+                    ctx.fillText(_vt, cx, _s2t ? cy - 3 : cy - 1)
                     if (_sg) {
-                        // Battery charge/discharge glyph: icon font, shifted ~1px
-                        // left to cancel the glyph's extra left side-bearing.
-                        ctx.font = "13px '" + Config.fontFamily + "'"
+                        // Battery charge/discharge glyph: icon font, shifted
+                        // ~1px left to cancel its extra left side-bearing.
+                        ctx.font = "14px '" + Config.fontFamily + "'"
                         ctx.textBaseline = "top"
                         ctx.fillText(_sb, cx - 1, cy + 1)
                     } else {
-                        ctx.font = "11px '" + Config.labelFont + "'"
+                        fit("", 11, Config.labelFont, _sb)
                         ctx.textBaseline = "top"
-                        ctx.fillText(_sb, cx, _s2 ? cy - 1 : cy)
+                        ctx.fillText(_sb, cx, _s2t ? cy - 1 : cy + 1)
                     }
-                    if (_s2) {
-                        ctx.font = "10px '" + Config.labelFont + "'"
+                    if (_s2t) {
+                        fit("", 10, Config.labelFont, _s2t)
                         ctx.textBaseline = "top"
                         ctx.fillStyle = Qt.rgba(onS.r, onS.g, onS.b, 0.7).toString()
-                        ctx.fillText(_s2, cx, cy + 10)
+                        ctx.fillText(_s2t, cx, cy + 12)
                     }
                 } else {
-                    ctx.font = "bold 16px '" + Config.labelFont + "'"
+                    fit("bold ", _sm ? 13 : 17, Config.labelFont, _vt)
                     ctx.textBaseline = "middle"
-                    ctx.fillText(_vt, cx, cy - 5)
+                    ctx.fillText(_vt, cx, cy - 2)
                 }
             }
         }
-
-        // Metric glyph in the ring's bottom gap (no label / vendor text).
-        Text {
-            visible: cg.glyph !== ""
-            text: cg.glyph; color: Theme.cOnSecondary
-            font.pixelSize: 14; font.family: Config.fontFamily
-            anchors.horizontalCenter: cgRing.horizontalCenter
-            anchors.bottom: cgRing.bottom; anchors.bottomMargin: 6
-        }
     }
 
+    // ── Popup dial tile: donut + glyph/label caption row ──────────────────
+    component DialCard: Item {
+        id: dc
+        // t is bound at instantiation (and re-points as scope._targets
+        // rebuilds); the inner Repeater's injected `index` is declared on
+        // the delegate instantiation — required properties on the component
+        // DEFINITION are not satisfied by view injection.
+        required property var t
+        implicitWidth: 134
+        implicitHeight: 128
 
+        DonutGauge {
+            id: dial
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top
+            ringSize: 102
+            splits: dc.t ? (dc.t.n || 1) : 1
+            s1: dc.t ? dc.t.s1 : 0
+            s2: dc.t ? (dc.t.s2 || 0) : 0
+            s3: dc.t ? (dc.t.s3 || 0) : 0
+            c1: dc.t ? dc.t.c1 : Theme.cPrimaryContainer
+            c2: dc.t ? (dc.t.c2 || Theme.cInversePrimary) : Theme.cInversePrimary
+            c3: dc.t ? (dc.t.c3 || Theme.cSecondaryContainer) : Theme.cSecondaryContainer
+            valStr:   dc.t ? dc.t.valStr : "--"
+            sub:      dc.t ? (dc.t.sub || "") : ""
+            sub2:     dc.t ? (dc.t.sub2 || "") : ""
+            subGlyph: dc.t ? dc.t.subGlyph === true : false
+            smallText: dc.t ? dc.t.smallText === true : false
+        }
+
+        // Caption under the ring: metric glyph + short label. GPU tiles carry
+        // the vendor-prefixed name in the label itself, so no gap text needed.
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            spacing: 4
+            Text {
+                visible: dc.t ? (dc.t.label || "") !== "" : false
+                text: dc.t ? dc.t.glyph : ""
+                color: Theme.cInversePrimary
+                font.pixelSize: 13; font.family: Config.fontFamily
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                visible: dc.t ? (dc.t.label || "") !== "" : false
+                text: dc.t ? dc.t.label : ""
+                color: Theme.cOnSecondary
+                font.pixelSize: 11; font.family: Config.labelFont
+                anchors.verticalCenter: parent.verticalCenter
+            }
+        }
+    }
 
     // ── Widget per-dial mini card ──────────────────────────────────────────
-    // Each dial gets its own bordered tile so the widget reads as a cluster of
-    // small cards instead of one slab. All tiles live inside the single
-    // PinnedWidgetWindow body, so one drag anywhere still moves the whole grid.
+    // Each dial gets its own circular tile so the widget reads as a clean
+    // vertical cluster of Material You mini dials instead of one slab. All
+    // tiles live inside the single PinnedWidgetWindow body, so one drag
+    // anywhere still moves the whole grid.
     component WidgetDialCard: Rectangle {
         id: wdc
         required property var root
@@ -810,20 +1167,33 @@ Item {
         border.width: 1
         border.color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g, Theme.cScrim.b, 0.85)
 
-        CompactGauge {
+        // Mini twin of the popup donut: same sector splits (used/cache, GPU
+        // util/VRAM/temp), the same 800ms eased fills (legacy parity — the
+        // widget animates smoothly too now), and the metric glyph stacked
+        // inside the ring since there is no caption row. Integer-stepped
+        // inputs keep repaint bursts rare: the ease only runs when the
+        // displayed number actually changed.
+        DonutGauge {
             anchors.centerIn: parent
-            value:    wdc.dial ? wdc.dial.value : 0
-            glyph:    wdc.dial ? wdc.dial.glyph : ""
-            gapText:  (wdc.dial && wdc.dial.gapText) ? wdc.dial.gapText : ""
-            subGlyph: (wdc.dial && wdc.dial.subGlyph) === true
+            ringSize: 96
+            glyphIn: true
+            splits: wdc.dial ? (wdc.dial.n || 1) : 1
+            s1: wdc.dial ? wdc.dial.s1 : 0
+            s2: wdc.dial ? (wdc.dial.s2 || 0) : 0
+            s3: wdc.dial ? (wdc.dial.s3 || 0) : 0
+            c1: wdc.dial ? wdc.dial.c1 : Theme.cPrimaryContainer
+            c2: wdc.dial ? (wdc.dial.c2 || Theme.cInversePrimary) : Theme.cInversePrimary
+            c3: wdc.dial ? (wdc.dial.c3 || Theme.cSecondaryContainer) : Theme.cSecondaryContainer
+            glyph:    wdc.dial ? (wdc.dial.glyph || "") : ""
             valStr:   wdc.dial ? wdc.dial.valStr : "--"
-            sub:      wdc.dial ? wdc.dial.sub : ""
+            sub:      wdc.dial ? (wdc.dial.sub || "") : ""
             sub2:     wdc.dial ? (wdc.dial.sub2 || "") : ""
-            arcColor: wdc.dial ? wdc.dial.arcColor : Theme.cPrimary
+            subGlyph: wdc.dial ? wdc.dial.subGlyph === true : false
+            smallText: wdc.dial ? wdc.dial.smallText === true : false
         }
     }
 
-    // ── Widget Load / Uptime footer card (separate from the dials) ─────────
+    // ── Widget Load / Uptime footer card (bars, no radials — popup-only) ──
     component WidgetFooterCard: Rectangle {
         id: wfc
         required property var root
@@ -840,32 +1210,34 @@ Item {
             Text {
                 text: "󰒋"; color: Theme.cOnSecondary
                 font.pixelSize: 11; font.family: Config.fontFamily
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.alignment: Qt.AlignVCenter
             }
             Text {
                 text: "Load: " + wfc.root._load; color: Theme.cOnPrimary
                 font.pixelSize: 10; font.family: Config.labelFont
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.alignment: Qt.AlignVCenter
             }
             Item { Layout.fillWidth: true; Layout.preferredWidth: 1 }
             Text {
                 text: "󰅐"; color: Theme.cOnSecondary
                 font.pixelSize: 11; font.family: Config.fontFamily
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.alignment: Qt.AlignVCenter
             }
             Text {
                 text: "Up: " + wfc.root._uptime; color: Theme.cOnPrimary
                 font.pixelSize: 10; font.family: Config.labelFont
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.alignment: Qt.AlignVCenter
             }
         }
     }
 
-    // ── Dials Card (used in popup panel and widget) ───────────────────────
+    // ── Dials Card (popup panel) ──────────────────────────────────────────
+    // 4 main source targets per row, each row centered, so a trailing row of
+    // 1–3 sits in the middle before the layout wraps (battery is the last
+    // data radial; Load/Uptime/Storage trail it on the utility tail).
     component GaugesCard: Rectangle {
         id: cardRoot
         required property var root
-        property bool compact: false
 
         radius: 16
         color: Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g,
@@ -873,22 +1245,15 @@ Item {
         border.width: 1
         border.color: Qt.rgba(Theme.cScrim.r, Theme.cScrim.g, Theme.cScrim.b, 0.85)
 
-        // Unified dial list lives on `scope._dials` so the popup and the
-        // widget's per-dial cards read from a single source.
-        readonly property var _dials: cardRoot.root._dials
+        // Unified target list lives on `scope._targets` so the popup rows and
+        // the widget's per-dial cards read from a single source.
+        readonly property var _targets: cardRoot.root._targets
+        readonly property int _rowCount: Math.ceil(_targets.length / 4)
 
-        readonly property int _pairCount: Math.floor(_dials.length / 2)
-        readonly property bool _hasOddRemainder: _dials.length % 2 === 1
-        readonly property int _rowCount: Math.ceil(_dials.length / 2)
-
-        implicitWidth: 96 * 2 + 12 + 24
-        // Row stack + spacing + 24px internal padding (12 top + 12 bottom) + 28px footer
-        implicitHeight: compact
-            ? (_rowCount * 74 + Math.max(0, _rowCount - 1) * 10 + 24 + 28)
-            : (_rowCount * 92 + Math.max(0, _rowCount - 1) * 10 + 24 + 28)
+        implicitWidth:  4 * 134 + 3 * 14 + 28
+        implicitHeight: _rowCount * 128 + Math.max(0, _rowCount - 1) * 8 + 24
 
         ColumnLayout {
-            id: dialsCol
             anchors {
                 top: parent.top
                 bottom: parent.bottom
@@ -896,165 +1261,36 @@ Item {
                 topMargin: 12
                 bottomMargin: 12
             }
-            width: 96 * 2 + 12
-            spacing: compact ? 6 : 10
+            width: cardRoot.implicitWidth - 28
+            spacing: 8
 
-            // 2-column paired rows (popup only)
             Repeater {
-                model: cardRoot.compact ? 0 : cardRoot._pairCount
+                model: cardRoot._rowCount
                 delegate: RowLayout {
-                    Layout.alignment: Qt.AlignHCenter
-                    spacing: 12
-
+                    id: rowDel
                     required property int index
-
-                    ArcGauge {
-                        readonly property var d: cardRoot._dials[index * 2]
-                        value:    d ? d.value : 0
-                        glyph:    d ? d.glyph : ""
-                        gapText:  (d && d.gapText) ? d.gapText : ""
-                        subGlyph: (d && d.subGlyph) === true
-                        valStr:   d ? d.valStr : "--"
-                        sub:      d ? d.sub : ""
-                        sub2:     d ? (d.sub2 || "") : ""
-                        arcColor: d ? d.arcColor : Theme.cPrimary
-                    }
-
-                    ArcGauge {
-                        readonly property var d: cardRoot._dials[index * 2 + 1]
-                        value:    d ? d.value : 0
-                        glyph:    d ? d.glyph : ""
-                        gapText:  (d && d.gapText) ? d.gapText : ""
-                        subGlyph: (d && d.subGlyph) === true
-                        valStr:   d ? d.valStr : "--"
-                        sub:      d ? d.sub : ""
-                        sub2:     d ? (d.sub2 || "") : ""
-                        arcColor: d ? d.arcColor : Theme.cPrimary
-                    }
-                }
-            }
-
-            // Odd remainder: single dial at the bottom, centered (popup only)
-            Item {
-                visible: cardRoot._hasOddRemainder && !cardRoot.compact
-                Layout.alignment: Qt.AlignHCenter
-                implicitWidth: 96
-                implicitHeight: 92
-
-                ArcGauge {
-                    anchors.centerIn: parent
-                    readonly property var d: cardRoot._hasOddRemainder ? cardRoot._dials[cardRoot._dials.length - 1] : null
-                    value:    d ? d.value : 0
-                    glyph:    d ? d.glyph : ""
-                    gapText:  (d && d.gapText) ? d.gapText : ""
-                    subGlyph: (d && d.subGlyph) === true
-                    valStr:   d ? d.valStr : "--"
-                    sub:      d ? d.sub : ""
-                    sub2:     d ? (d.sub2 || "") : ""
-                    arcColor: d ? d.arcColor : Theme.cPrimary
-                }
-            }
-
-            // Compact 2-column paired rows (widget only) — same pairing as popup
-            Repeater {
-                model: cardRoot.compact ? cardRoot._pairCount : 0
-                delegate: RowLayout {
                     Layout.alignment: Qt.AlignHCenter
-                    spacing: 12
+                    spacing: 14
 
-                    required property int index
-
-                    CompactGauge {
-                        readonly property var d: cardRoot._dials[index * 2]
-                        value:    d ? d.value : 0
-                        glyph:    d ? d.glyph : ""
-                        gapText:  (d && d.gapText) ? d.gapText : ""
-                        subGlyph: (d && d.subGlyph) === true
-                        valStr:   d ? d.valStr : "--"
-                        sub:      d ? d.sub : ""
-                        sub2:     d ? (d.sub2 || "") : ""
-                        arcColor: d ? d.arcColor : Theme.cPrimary
-                    }
-
-                    CompactGauge {
-                        readonly property var d: cardRoot._dials[index * 2 + 1]
-                        value:    d ? d.value : 0
-                        glyph:    d ? d.glyph : ""
-                        gapText:  (d && d.gapText) ? d.gapText : ""
-                        subGlyph: (d && d.subGlyph) === true
-                        valStr:   d ? d.valStr : "--"
-                        sub:      d ? d.sub : ""
-                        sub2:     d ? (d.sub2 || "") : ""
-                        arcColor: d ? d.arcColor : Theme.cPrimary
-                    }
-                }
-            }
-
-            // Compact odd remainder: single cell centered at the bottom (widget only)
-            Item {
-                visible: cardRoot.compact && cardRoot._hasOddRemainder
-                Layout.alignment: Qt.AlignHCenter
-                implicitWidth: 96
-                implicitHeight: 74
-
-                CompactGauge {
-                    anchors.centerIn: parent
-                    readonly property var d: cardRoot._hasOddRemainder ? cardRoot._dials[cardRoot._dials.length - 1] : null
-                    value:    d ? d.value : 0
-                    glyph:    d ? d.glyph : ""
-                    gapText:  (d && d.gapText) ? d.gapText : ""
-                    subGlyph: (d && d.subGlyph) === true
-                    valStr:   d ? d.valStr : "--"
-                    sub:      d ? d.sub : ""
-                    sub2:     d ? (d.sub2 || "") : ""
-                    arcColor: d ? d.arcColor : Theme.cPrimary
-                }
-            }
-
-            // Bottom of inner card: Load (left-aligned) and Uptime (right-aligned)
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.leftMargin: 4
-                Layout.rightMargin: 4
-                Layout.topMargin: 4
-
-                Row {
-                    Layout.alignment: Qt.AlignLeft
-                    spacing: 5
-                    Text {
-                        text: "󰒋"
-                        color: Theme.cOnSecondary
-                        font.pixelSize: 11
-                        font.family: Config.fontFamily
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    Text {
-                        text: "Load: " + cardRoot.root._load
-                        color: Theme.cOnPrimary
-                        font.pixelSize: 10
-                        font.family: Config.labelFont
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                }
-
-                Item { Layout.fillWidth: true }
-
-                Row {
-                    Layout.alignment: Qt.AlignRight
-                    spacing: 5
-                    Text {
-                        text: "󰅐"
-                        color: Theme.cOnSecondary
-                        font.pixelSize: 11
-                        font.family: Config.fontFamily
-                        anchors.verticalCenter: parent.verticalCenter
-                    }
-                    Text {
-                        text: "Up: " + cardRoot.root._uptime
-                        color: Theme.cOnPrimary
-                        font.pixelSize: 10
-                        font.family: Config.labelFont
-                        anchors.verticalCenter: parent.verticalCenter
+                    Repeater {
+                        // INTEGER models on both levels. The previous
+                        // JS-slice model handed the Repeater a brand-new
+                        // array on every recompute — and _targets rebuilds
+                        // with each 2s battery tick — and a model-identity
+                        // change destroys + recreates every tile. That was
+                        // the flicker, and fresh tiles initialise at their
+                        // final value, so the 800ms Behaviors never ran
+                        // (the snapping). With count models the delegates
+                        // persist and only their bindings update, so fills
+                        // ease through their troughs again.
+                        model: Math.min(4, Math.max(0, cardRoot._targets.length - rowDel.index * 4))
+                        delegate: DialCard {
+                            required property int index
+                            // rowDel can already be null when the row is being
+                            // torn down (rowCount shrink / popup close) and the
+                            // binding re-evaluates once more — guard it.
+                            t: rowDel ? cardRoot._targets[rowDel.index * 4 + index] : null
+                        }
                     }
                 }
             }
@@ -1189,8 +1425,8 @@ Item {
             y: smPopup._barAtBottom ? (parent.height - height) : 0
 
             // The one panel whose shape size is data-derived: the dial count
-            // comes from _swapOk/_gpus/npus/_hasBat, so an unpublished card
-            // stands at its 3-dial placeholder height.
+            // comes from _swapOk/_gpus/npus/_hasBat/_disks, so an unpublished
+            // card stands at its 3-dial placeholder height.
             //
             // Publish off the *state*, not the window: the window stays mapped
             // for the 220 ms exit animation, so following its visibility left
@@ -1258,10 +1494,11 @@ Item {
             SystemMonitorPopupState.widgetY = Math.round(y)
         }
 
-        // Split-card widget: a 2-column grid of per-dial tiles plus a separate
-        // full-width Load/Uptime tile. No unifying slab — each tile draws its
-        // own border. The whole cluster sits in one PinnedWidgetWindow body, so
-        // a single drag anywhere moves everything together.
+        // Split-card widget: a 2-column vertical grid of per-dial mini donuts
+        // plus a separate full-width Load/Uptime text tile. No unifying slab —
+        // each tile draws its own border. The whole cluster sits in one
+        // PinnedWidgetWindow body, so a single drag anywhere moves everything
+        // together.
         Item {
             id: widgetBody
             width: widgetCol.implicitWidth
@@ -1279,18 +1516,18 @@ Item {
                     rowSpacing: 10
 
                     Repeater {
-                        // Stable int model — delegates persist across the 2s poll
+                        // Stable int model — delegates persist across the polls
                         // instead of being recreated each cycle (which re-ran the
                         // 0→value enter animation and made the tiles "pulse").
-                        model: scope._dials.length
+                        model: scope._widgetTargets.length
                         delegate: WidgetDialCard {
                             required property int index
                             root: scope
-                            dial: scope._dials[index]
+                            dial: scope._widgetTargets[index]
                             // Lone tile on an odd final row spans both columns and
-                            // centers, mirroring the popup's odd-remainder handling.
-                            readonly property bool _lastOdd: scope._dials.length % 2 === 1
-                                                             && index === scope._dials.length - 1
+                            // centers, mirroring the popup's partial-row centering.
+                            readonly property bool _lastOdd: scope._widgetTargets.length % 2 === 1
+                                                             && index === scope._widgetTargets.length - 1
                             Layout.columnSpan: _lastOdd ? 2 : 1
                             Layout.alignment: _lastOdd ? Qt.AlignHCenter : Qt.AlignLeft
                         }

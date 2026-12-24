@@ -18,6 +18,8 @@ PanelWindow {
 
     required property bool active
     property string widgetNamespace: "quickshell:widget"
+    // Surface layer, overridable per widget (default: below normal windows).
+    property int widgetLayer: WlrLayer.Bottom
     property real posX: 120
     property real posY: 160
 
@@ -35,7 +37,7 @@ PanelWindow {
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     aboveWindows: false
-    WlrLayershell.layer: WlrLayer.Bottom
+    WlrLayershell.layer: widgetLayer
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     WlrLayershell.namespace: widgetNamespace
 
