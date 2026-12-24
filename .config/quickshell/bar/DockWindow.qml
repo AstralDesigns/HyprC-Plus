@@ -1102,6 +1102,11 @@ PanelWindow {
             dock.visible = true
         }
         function onClosed() {
+            // Full-turn spin on launcher hide, mirroring the click spin on the
+            // start badge — fires however the window was dismissed. Both
+            // orientation badges advance; only the laid-out one is visible.
+            startBadgeH._spin += 360
+            startBadgeV._spin += 360
             if (!dock._revealByLauncher) return
             dock._revealByLauncher = false
             if (dock._preLauncherManual) {
