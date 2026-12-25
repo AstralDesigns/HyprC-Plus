@@ -111,7 +111,7 @@ PanelWindow {
     readonly property bool _hcBusy: _updateRunning || _postUpdateCheckProc.running || _hcProxySetupProc.running || _hcStateClearProc.running || _hcReColorProc.running || _hcSentinelCheckProc.running
     readonly property bool _updateBusy: _hcBusy
 
-    // Launch OS and/or HC+ updates inside a single detached kitty terminal so a
+    // Launch OS and/or HC updates inside a single detached kitty terminal so a
     // Quickshell hot-reload triggered by Candy_Update.sh's rsync can never kill
     // the active updater mid-run (which used to fire an older notify.sh before
     // Candy_Update.sh finished writing the new one and leave hc-update-state stuck).
@@ -134,18 +134,18 @@ PanelWindow {
         let script = ""
 
         if (runSys && runHc) {
-            title = "   System & HC+ Update"
+            title = "   System & HC Update"
             script =
                 "rm -f \"" + okHc + "\" \"" + sentSys + "\" && " +
                 "mkdir -p \"" + hcDir + "\" && " +
                 "touch \"" + sentHc + "\" \"" + sentAg + "\" && " +
-                "echo ':: Fetching latest HC+ updates…' && " +
+                "echo ':: Fetching latest HC updates…' && " +
                 "( [ -d \"" + storeDir + "/.git\" ] || git clone --quiet https://github.com/AstralDesigns/HyprC-Plus.git \"" + storeDir + "\" ) >/dev/null 2>&1 && " +
                 "git -C \"" + storeDir + "\" pull >/dev/null 2>&1 ; " +
                 "if rm -rf \"" + candyDir + "\" && " +
                 "git clone --quiet https://github.com/AstralDesigns/candyinstall.git \"" + candyDir + "\" >/dev/null 2>&1 && " +
                 "chmod +x \"" + candyScript + "\" && " +
-                "echo ':: Starting system & HC+ update…' && " +
+                "echo ':: Starting system & HC update…' && " +
                 "pkexec bash -c '\"$1\" run-noexit && bash \"$2\"' _ \"" + sysScript + "\" \"" + candyScript + "\"; then " +
                 "touch \"" + okHc + "\"; else " +
                 "rm -f \"" + sentHc + "\" \"" + sentAg + "\" \"" + okHc + "\"; fi"
@@ -158,12 +158,12 @@ PanelWindow {
                 "pkexec \"" + sysScript + "\" run ; " +
                 "rm -f \"" + sentSys + "\""
         } else {
-            title = "   HC+ Update"
+            title = "   HC Update"
             script =
                 "rm -f \"" + okHc + "\" \"" + sentSys + "\" && " +
                 "mkdir -p \"" + hcDir + "\" && " +
                 "touch \"" + sentHc + "\" \"" + sentAg + "\" && " +
-                "echo ':: Fetching latest HC+ updates…' && " +
+                "echo ':: Fetching latest HC updates…' && " +
                 "( [ -d \"" + storeDir + "/.git\" ] || git clone --quiet https://github.com/AstralDesigns/HyprC-Plus.git \"" + storeDir + "\" ) >/dev/null 2>&1 && " +
                 "git -C \"" + storeDir + "\" pull >/dev/null 2>&1 ; " +
                 "if rm -rf \"" + candyDir + "\" && " +
@@ -371,7 +371,7 @@ PanelWindow {
                     font.weight:    Font.Medium
                     anchors.verticalCenter: parent.verticalCenter
                 }
-                // Re-run button: shown when up to date, manually runs OS + HC+ sync
+                // Re-run button: shown when up to date, manually runs OS + HC sync
                 Text {
                     id: updRerunBtn
                     visible: !UpdatesPopupState.anyUpdates && !_updateBusy && !UpdatesPopupState.updateBlocked
@@ -664,7 +664,7 @@ PanelWindow {
     }
 
     // ── Sentinel probe — runs first on Component.onCompleted ─────────────────
-    // Checks if an OS, HC+, or combined update left sentinel/completion markers
+    // Checks if an OS, HC, or combined update left sentinel/completion markers
     // across a Quickshell hot-reload so monitoring and post-update cleanup resume.
     Process {
         id: _hcSentinelCheckProc
@@ -758,7 +758,7 @@ PanelWindow {
         }
     }
 
-    // ── hcproxy setup/refresh — runs after HC+ update, before state cleanup ──
+    // ── hcproxy setup/refresh — runs after HC update, before state cleanup ──
     Process {
         id: _hcProxySetupProc
         command: [
@@ -799,7 +799,7 @@ PanelWindow {
 
     // ── Post-update color regeneration ───────────────────────────────────────
     // Runs wallpaper_integration.sh as the real user immediately after the
-    // HC+ update completes, in parallel with hcproxy setup → cleanup.
+    // HC update completes, in parallel with hcproxy setup → cleanup.
     Process {
         id: _hcReColorProc
         command: [Quickshell.env("HOME") + "/.config/hyprcandy/hooks/wallpaper_integration.sh"]
