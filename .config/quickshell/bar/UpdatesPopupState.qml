@@ -50,8 +50,13 @@ QtObject {
     property string _hcBuffer:    ""
 
     readonly property bool _anyChecking: sysChecking || hcChecking
+    readonly property bool anyUpdates:   hasUpdates || hcHasUpdates
     readonly property bool _online:      NetworkState.netType !== "offline"
     property bool _wasOnline:            NetworkState.netType !== "offline"
+    // Set when a post-update rescan arrives while a previous scan is still in
+    // flight (e.g. startupDelay after a Quickshell reload reading a sentinel
+    // before cleanup removed it). Prevents requestRescan() from being dropped.
+    property bool _pendingRescan:        false
 
     // ── pacman database health ────────────────────────────────────────────────
     // Straight from ~/.config/hyprcandy/scripts/hc-pacman-db.sh: exactly one of
@@ -99,6 +104,28 @@ QtObject {
         root._gamingCheckProc.running = true
     }
 
+    // Ensures a scan runs even if another scan is currently in flight (the
+    // queued scan fires immediately once the current one finishes).
+    function forceRescan() {
+        if (!root._online) {
+            if (!root.hasUpdates) root.statusNote = "Offline — update check paused"
+            return
+        }
+        if (root._gamingCheckProc.running || root.sysChecking || root.hcChecking) {
+            root._pendingRescan = true
+            return
+        }
+        root.rescan()
+    }
+
+    // Clears the cached HC+ verdict immediately after the post-update cleanup
+    // removes hc-update-state and the sentinel files, so the popup never waits
+    // on a slow network scan (or stays stuck behind a dropped rescan).
+    function clearHCState() {
+        root.hcHasUpdates = false
+        root.hcTooltip    = ""
+    }
+
     // Actually kicks off the two check processes (called once we know the
     // user isn't gaming).
     function _rescanNow() {
@@ -118,7 +145,8 @@ QtObject {
     }
 
     // Kept as the public entry point for the popup's post-apply chain.
-    function requestRescan() { root.rescan() }
+    // Queues behind any in-flight scan instead of dropping the request.
+    function requestRescan() { root.forceRescan() }
 
     // ── Watchdog: a scan that never finishes must never hold the gate shut ──────
     // Quickshell's Process has no timeout, and both checks are network round trips:
@@ -146,7 +174,15 @@ QtObject {
                 root.statusNote = "Update scan timed out — it will retry on the next poll"
         }
     }
-    on_AnyCheckingChanged: if (!_anyChecking) scanWatchdog.stop()
+    on_AnyCheckingChanged: {
+        if (!_anyChecking) {
+            scanWatchdog.stop()
+            if (root._pendingRescan) {
+                root._pendingRescan = false
+                Qt.callLater(root.rescan)
+            }
+        }
+    }
 
     // Exit code 0 → a gaming pattern matched, so skip the scan entirely.
     // Non-zero → clear to proceed.
@@ -159,6 +195,7 @@ QtObject {
                 // Gaming detected — abort, drop the spinner we optimistically started.
                 root.sysChecking = false
                 root.hcChecking  = false
+                root._pendingRescan = false
                 return
             }
             root._rescanNow()
