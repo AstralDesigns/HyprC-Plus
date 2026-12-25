@@ -46,7 +46,9 @@
 // launcher managing it).
 // CPU-saver bundle (Chromium 140 base): turns off the always-on background
 // services that burn CPU/network in an idle web view; --num-raster-threads=1
-// caps CPU-side raster (GPU raster stays on).
+// caps CPU-side raster (GPU raster stays on). Ad/tracker blocking is handled
+// entirely by the injected adblock/sabrkill user scripts plus the opt-in hcproxy
+// (python-adblock) MITM layer -- no QtWebEngine extension system is used.
 //@ pragma Env QT_QUICK_BACKEND=opengl
 //@ pragma Env QTWEBENGINE_CHROMIUM_FLAGS=--renderer-process-limit=1 --enable-gpu-rasterization --ignore-gpu-blocklist --num-raster-threads=1 --disk-cache-size=1 --media-cache-size=1 --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --disable-breakpad --no-service-autorun --disable-client-side-phishing-detection --disable-default-apps --disable-features=Translate,MediaRouter,OptimizationHints,OptimizationGuideModelDownloading,NetworkTimeServiceQuerying,BackForwardCache,AutofillServerCommunication,InterestFeedContentSuggestions,DownloadPreview,IntensiveWakeUpThrottling --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --no-pings --autoplay-policy=no-user-gesture-required --remote-debugging-port=9222 --proxy-server=http://127.0.0.1:8888 --proxy-bypass-list=127.0.0.1,localhost
 //@ pragma Env QT_LOGGING_RULES=*.debug=false;qt.svg.enabled=false;qt.qpa.services.enabled=false;scene.enabled=false

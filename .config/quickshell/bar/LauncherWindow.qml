@@ -394,6 +394,7 @@ Item {
             property int  webActiveDownloads: 0
             property bool webShowDownloads: false
             property string webDownloadQuery: ""
+            property string webDlFilter: "all"      // all | active | done | interrupted
             property var  webHistory: []            // { url, title, at } newest-first
             property bool webShowHistory: false
             property string webHistoryQuery: ""
@@ -406,38 +407,155 @@ Item {
                 if (b < 1073741824) return (b / 1048576).toFixed(1) + " MB"
                 return (b / 1073741824).toFixed(2) + " GB"
             }
+            function _fmtSpeed(bps) {
+                if (!bps || bps <= 0) return ""
+                return win._fmtBytes(bps) + "/s"
+            }
+            function _fmtEta(sec) {
+                if (!sec || sec <= 0) return ""
+                if (sec < 60) return Math.round(sec) + "s"
+                if (sec < 3600) return Math.round(sec / 60) + " min"
+                return (sec / 3600).toFixed(1) + " h"
+            }
+            // Human-readable interrupt reason, mapped from
+            // QWebEngineDownloadRequest::DownloadInterruptReason so a dropped
+            // download explains itself instead of vanishing.
+            function _dlReasonText(code, str) {
+                switch (code) {
+                case 0: return ""
+                case 1: return "Failed"
+                case 2: return "Access denied"
+                case 3: return "No space left"
+                case 5: return "File name too long"
+                case 6: return "File too large"
+                case 7: return "Virus detected"
+                case 10: return "Transient error"
+                case 11: return "Blocked"
+                case 12: return "Security check failed"
+                case 13: return "File too short"
+                case 14: return "Hash mismatch"
+                case 20: return "Network failed"
+                case 21: return "Timed out"
+                case 22: return "Disconnected"
+                case 23: return "Server down"
+                case 24: return "Invalid request"
+                case 30: return "Server failed"
+                case 33: return "Bad content"
+                case 34: return "Unauthorized"
+                case 35: return "Certificate problem"
+                case 36: return "Forbidden"
+                case 37: return "Server unreachable"
+                case 40: return "Cancelled"
+                default: return (str && String(str).length) ? String(str) : "Interrupted"
+                }
+            }
+            // Source host for the row subtitle -- makes even implicit,
+            // site-triggered downloads show WHERE they came from.
+            function _dlHost(u) {
+                if (!u) return ""
+                const x = String(u)
+                const m = x.match(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^\/?#]+)/)
+                return m ? m[1] : x
+            }
+            // Prevent the FileNameCollision interrupt (a silent download drop):
+            // if the target already exists, append " (n)" before the extension.
+            // This Qt build has no Qt.file, so existence is probed with a
+            // synchronous HEAD on a file:// url (never reads the body) and every
+            // step is guarded -- a probe failure just keeps the default name
+            // rather than throwing (an uncaught throw here used to abort the
+            // whole download-request handler and drop the download).
+            function _pathExists(p) {
+                try {
+                    const x = new XMLHttpRequest()
+                    x.open("HEAD", "file://" + p, false)
+                    x.send()
+                    return x.status === 200
+                } catch (_) { return false }
+            }
+            function _dlUniquePath(dir, name) {
+                const base = (dir && String(dir).length) ? String(dir) : (Quickshell.env("HOME") + "/Downloads")
+                try {
+                    if (!win._pathExists(base + "/" + name)) return { dir: base, name: name }
+                    const dot = name.lastIndexOf(".")
+                    const stem = dot > 0 ? name.slice(0, dot) : name
+                    const ext  = dot > 0 ? name.slice(dot) : ""
+                    for (let n = 1; n < 1000; n++) {
+                        const trial = stem + " (" + n + ")" + ext
+                        if (!win._pathExists(base + "/" + trial))
+                            return { dir: base, name: trial }
+                    }
+                } catch (_) {}
+                return { dir: base, name: name }
+            }
             function _dlCounts() {
                 let a = 0
                 for (let i = 0; i < win.webDownloads.length; i++)
-                    if (win.webDownloads[i].state === "active") a++
+                    if (win.webDownloads[i].state === "active" || win.webDownloads[i].state === "paused") a++
                 win.webActiveDownloads = a
             }
+            // Sum of live per-download speeds, for the header aggregate chip.
+            function _dlAggSpeed() {
+                let s = 0
+                for (let i = 0; i < win.webDownloads.length; i++) {
+                    const r = win.webDownloads[i]
+                    if (r.state === "active") s += (r.speed || 0)
+                }
+                return s
+            }
             function _dlAdd(download) {
+                if (!download) return
                 const rec = {
                     id: download.id,
                     name: download.downloadFileName || download.suggestedFileName || "download",
                     dir: download.downloadDirectory || "",
                     url: download.url ? download.url.toString() : "",
+                    host: win._dlHost(download.url),
                     total: download.totalBytes, recv: download.receivedBytes,
-                    state: "active", at: Date.now()
+                    state: "active", at: Date.now(),
+                    // Live-progress fields, recomputed each poll tick.
+                    speed: 0, eta: 0, _pRecv: download.receivedBytes, _pAt: Date.now(),
+                    kind: download.isSavePageDownload ? "page" : "file",
+                    mime: download.mimeType || "",
+                    reason: 0, reasonText: "",
+                    path: ""   // filled by _dlSync from the resolved dir + name
                 }
                 win.webDownloads = [rec].concat(win.webDownloads)
                 win._dlActive = win._dlActive.concat([download])
                 win._dlCounts()
             }
             function _dlSync(download) {
+                if (!download) return
                 const arr = win.webDownloads.slice()
                 for (let i = 0; i < arr.length; i++) {
                     if (arr[i].id !== download.id) continue
-                    arr[i].recv = download.receivedBytes
-                    arr[i].total = download.totalBytes
-                    if (download.downloadFileName) arr[i].name = download.downloadFileName
-                    if (download.downloadDirectory) arr[i].dir = download.downloadDirectory
+                    const r = arr[i]
+                    const now = Date.now()
+                    r.recv = download.receivedBytes
+                    r.total = download.totalBytes
+                    if (download.downloadFileName) r.name = download.downloadFileName
+                    if (download.downloadDirectory) r.dir = download.downloadDirectory
+                    // No `path` property on the request -- derive the target from
+                    // the (collision-resolved) directory + filename we set.
+                    r.path = (r.dir && r.name) ? (r.dir + "/" + r.name) : ""
+                    // Smoothed speed over a >=0.3s window + remaining ETA.
+                    const dt = (now - (r._pAt || now)) / 1000
+                    const dd = r.recv - (r._pRecv || 0)
+                    if (dt > 0.3 && dd >= 0) {
+                        const inst = dd / dt
+                        r.speed = r.speed > 0 ? (r.speed * 0.6 + inst * 0.4) : inst
+                        r._pRecv = r.recv; r._pAt = now
+                    }
+                    r.eta = (r.speed > 0 && r.total > r.recv) ? Math.round((r.total - r.recv) / r.speed) : 0
                     // DownloadState: 0 Requested,1 InProgress,2 Completed,3 Cancelled,4 Interrupted
                     const st = download.state
-                    if (st === 2) arr[i].state = "done"
-                    else if (st === 3) arr[i].state = "cancelled"
-                    else if (st === 4) arr[i].state = "interrupted"
+                    if (st === 2) { r.state = "done"; r.speed = 0; r.eta = 0; r.recv = r.total || r.recv }
+                    else if (st === 3) { r.state = "cancelled"; r.speed = 0; r.reasonText = "Cancelled" }
+                    else if (st === 4) {
+                        r.state = "interrupted"; r.speed = 0
+                        r.reason = download.interruptReason
+                        r.reasonText = win._dlReasonText(download.interruptReason, download.interruptReasonString)
+                    }
+                    else r.state = download.isPaused ? "paused" : "active"
                 }
                 win.webDownloads = arr
                 win._dlCounts()
@@ -446,7 +564,7 @@ Item {
             // itself once none remain active (running bound to the count).
             Timer {
                 id: dlPollTimer
-                interval: 400
+                interval: 300
                 repeat: true
                 running: win.webActiveDownloads > 0
                 onTriggered: {
@@ -461,12 +579,32 @@ Item {
                 }
             }
             function clearFinishedDownloads() {
-                win.webDownloads = win.webDownloads.filter(function (r) { return r.state === "active" })
+                win.webDownloads = win.webDownloads.filter(function (r) {
+                    return r.state === "active" || r.state === "paused"
+                })
                 win._dlCounts()
             }
             function removeDownload(id) {
                 win.webDownloads = win.webDownloads.filter(function (r) { return r.id !== id })
+                win._dlActive = win._dlActive.filter(function (d) { return !d || d.id !== id })
                 win._dlCounts()
+            }
+            // Cancel an in-flight download through its live request object, then
+            // re-sync its row immediately so the state flips without a poll lag.
+            function cancelDownload(id) {
+                for (let i = 0; i < win._dlActive.length; i++) {
+                    const d = win._dlActive[i]
+                    if (d && d.id === id) {
+                        try { d.cancel() } catch (_) {}
+                        win._dlSync(d)
+                        return
+                    }
+                }
+            }
+            // No re-issue API on the download request, so "retry" reopens the
+            // source URL in a tab for an explicit re-trigger.
+            function retryDownload(rec) {
+                if (rec && rec.url) win.webNewTab(rec.url, true, win.activeView ? win.activeView.tabId : -1)
             }
             // Reveal a finished download's folder in the default file manager.
             Process {
@@ -478,6 +616,14 @@ Item {
                 if (!rec) return
                 const dir = rec.dir || (Quickshell.env("HOME") + "/Downloads")
                 revealProc._path = dir
+                if (!revealProc.running) revealProc.running = true
+            }
+            // Open the finished file itself with its default handler.
+            function openDownloadFile(rec) {
+                if (!rec) return
+                const p = rec.path || (rec.dir && rec.name ? rec.dir + "/" + rec.name : "")
+                if (!p) { win.revealDownload(rec); return }
+                revealProc._path = p
                 if (!revealProc.running) revealProc.running = true
             }
 
@@ -544,6 +690,18 @@ Item {
             Connections {
                 target: win.webProfile
                 function onDownloadRequested(download) {
+                    if (!download) return
+                    // Guarantee a writable, collision-free target so downloads
+                    // initiated by a SITE (auto/blob/save-link the user never
+                    // explicitly clicked) never interrupt-and-vanish the way a
+                    // missing path or an existing filename used to drop them.
+                    const dir = download.downloadDirectory || (Quickshell.env("HOME") + "/Downloads")
+                    const nm  = download.downloadFileName || download.suggestedFileName || "download"
+                    const up  = win._dlUniquePath(dir, nm)
+                    try {
+                        download.downloadDirectory = up.dir
+                        download.downloadFileName = up.name
+                    } catch (_) {}
                     download.accept()
                     win._dlAdd(download)
                 }
@@ -571,8 +729,15 @@ Item {
             // -- no browser/GPU/network threads, no renderer -- the single
             // largest thread + memory saving available on this design.
             function _ensureWebProfile() {
-                if (!win.webProfile)
+                if (!win.webProfile) {
                     win.webProfile = webProfileProto.instance()
+                    // Match the navigator-layer Chrome/140 spoof at the HTTP layer
+                    // too, so servers that gate on the request UA (WhatsApp, many
+                    // web apps) see a real desktop Chrome rather than the
+                    // QtWebEngine token. httpUserAgent is writable on the LIVE
+                    // instance (the prototype is creation-time config only).
+                    try { win.webProfile.httpUserAgent = win.webUserAgent } catch (_) {}
+                }
                 return win.webProfile
             }
 
@@ -6433,46 +6598,53 @@ Item {
                                         }
                                         Rectangle {
                                             anchors { top: parent.top; right: parent.right; margins: 8 }
-                                            width: Math.min(320, parent.width - 16)
-                                            height: Math.min(380, parent.height - 16)
-                                            radius: 10
+                                            width: Math.min(360, parent.width - 16)
+                                            height: Math.min(440, parent.height - 16)
+                                            radius: 20
                                             visible: win.webShowBookmarks && win.tab === "websearch"
                                             z: 200
                                             clip: true
-                                            color: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.98)
+                                            color: Theme.cSurfLow
                                             border.width: 1
-                                            border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.25)
+                                            border.color: Qt.rgba(Theme.cOutline.r, Theme.cOutline.g, Theme.cOutline.b, 0.22)
                                             ColumnLayout {
-                                                anchors { fill: parent; margins: 12 }
-                                                spacing: 8
+                                                anchors { fill: parent; margins: 14 }
+                                                spacing: 10
+                                                // Header: title + count chip + close.
                                                 RowLayout {
                                                     Layout.fillWidth: true
+                                                    spacing: 8
                                                     Text {
                                                         Layout.fillWidth: true
-                                                        text: "\u{F00C3}  Bookmarks" + (WebBookmarksState.bookmarks.length ? "  (" + WebBookmarksState.bookmarks.length + ")" : "")
+                                                        text: "\u{F00C3}  Bookmarks"
                                                         font.family: Theme.fontFamily
                                                         font.pixelSize: 15
                                                         font.bold: true
                                                         color: Theme.cOnSurf
                                                     }
                                                     Rectangle {
-                                                        Layout.preferredWidth: 28; Layout.preferredHeight: 28; radius: 8
-                                                        color: bmCloseMa.containsMouse ? Qt.alpha(Theme.cOnSurf, 0.14) : "transparent"
+                                                        visible: WebBookmarksState.bookmarks.length > 0
+                                                        Layout.preferredWidth: bmCount.implicitWidth + 18; Layout.preferredHeight: 22; radius: 11
+                                                        color: Theme.cSecondaryContainer
+                                                        Text { id: bmCount; anchors.centerIn: parent; text: WebBookmarksState.bookmarks.length + " saved"; font.pixelSize: 10; font.bold: true; color: Theme.cOnSecondaryContainer }
+                                                    }
+                                                    Rectangle {
+                                                        Layout.preferredWidth: 30; Layout.preferredHeight: 30; radius: 15
+                                                        color: bmCloseMa.containsMouse ? Qt.alpha(Theme.cOnSurf, 0.12) : "transparent"
                                                         Text { anchors.centerIn: parent; text: "\u{F0156}"; font.family: Theme.fontFamily; font.pixelSize: 15; color: Theme.cOnSurf }
                                                         MouseArea { id: bmCloseMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.webShowBookmarks = false }
                                                     }
                                                 }
-                                                // Search box (the list can outgrow the scroll).
+                                                // Search pill.
                                                 Rectangle {
                                                     Layout.fillWidth: true
-                                                    Layout.preferredHeight: 30; radius: 8
-                                                    color: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.55)
-                                                    border.width: 1
-                                                    border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.20)
+                                                    Layout.preferredHeight: 34; radius: 17
+                                                    color: Theme.cSurfVariant
+                                                    border.width: 0
                                                     RowLayout {
-                                                        anchors { fill: parent; leftMargin: 10; rightMargin: 8 }
-                                                        spacing: 6
-                                                        Text { text: "\u{F0349}"; font.family: Theme.fontFamily; font.pixelSize: 13; color: Qt.alpha(Theme.cOnSurf, 0.6) }
+                                                        anchors { fill: parent; leftMargin: 12; rightMargin: 10 }
+                                                        spacing: 8
+                                                        Text { text: "\u{F0349}"; font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.cOnSurfVar }
                                                         TextInput {
                                                             id: bmSearchInput
                                                             Layout.fillWidth: true
@@ -6494,10 +6666,12 @@ Item {
                                                     color: Qt.alpha(Theme.cOnSurf, 0.7)
                                                 }
                                                 ListView {
+                                                    id: bmList
                                                     Layout.fillWidth: true
                                                     Layout.fillHeight: true
                                                     clip: true
-                                                    spacing: 6
+                                                    spacing: 8
+                                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                                                     model: WebBookmarksState.bookmarks.filter(function (b) {
                                                         var q = win.webBookmarkQuery.toLowerCase()
                                                         return !q || String(b.title || "").toLowerCase().indexOf(q) >= 0
@@ -6506,15 +6680,21 @@ Item {
                                                     delegate: Rectangle {
                                                         required property var modelData
                                                         required property int index
-                                                        width: ListView.view.width
-                                                        height: 46
-                                                        radius: 10
-                                                        color: bmRowMa.containsMouse ? Qt.alpha(win.wColor3, 0.16) : Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.55)
+                                                        width: bmList.width
+                                                        height: 52
+                                                        radius: 16
+                                                        color: bmRowMa.containsMouse ? Qt.alpha(Theme.cOnSurf, 0.05) : Qt.alpha(Theme.cOnSurf, 0.02)
                                                         border.width: 1
-                                                        border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.18)
+                                                        border.color: Qt.alpha(Theme.cOutline, 0.16)
                                                         RowLayout {
-                                                            anchors { fill: parent; leftMargin: 12; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                                                            anchors { fill: parent; leftMargin: 10; rightMargin: 8; verticalCenter: parent.verticalCenter }
                                                             spacing: 10
+                                                            // Leading tonal icon (wallust-tinted).
+                                                            Rectangle {
+                                                                Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 11
+                                                                color: Qt.alpha(win.wColor2, 0.18)
+                                                                Text { anchors.centerIn: parent; text: "\u{F00C0}"; font.family: Theme.fontFamily; font.pixelSize: 16; color: win.wColor2 }
+                                                            }
                                                             ColumnLayout {
                                                                 Layout.fillWidth: true
                                                                 spacing: 2
@@ -6535,9 +6715,9 @@ Item {
                                                                 }
                                                             }
                                                             Rectangle {
-                                                                Layout.preferredWidth: 26; Layout.preferredHeight: 26; radius: 7
-                                                                color: bmDelMa.containsMouse ? Qt.alpha(Theme.cErr, 0.22) : "transparent"
-                                                                Text { anchors.centerIn: parent; text: "\u{F09CC}"; font.family: Theme.fontFamily; font.pixelSize: 13; color: Theme.cErr }
+                                                                Layout.preferredWidth: 30; Layout.preferredHeight: 30; radius: 15
+                                                                color: bmDelMa.containsMouse ? Qt.alpha(Theme.cErr, 0.20) : "transparent"
+                                                                Text { anchors.centerIn: parent; text: "\u{F09CC}"; font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.cErr }
                                                                 MouseArea {
                                                                     id: bmDelMa
                                                                     anchors.fill: parent
@@ -6577,46 +6757,53 @@ Item {
                                         }
                                         Rectangle {
                                             anchors { top: parent.top; right: parent.right; margins: 8 }
-                                            width: Math.min(320, parent.width - 16)
-                                            height: Math.min(380, parent.height - 16)
-                                            radius: 10
+                                            width: Math.min(360, parent.width - 16)
+                                            height: Math.min(440, parent.height - 16)
+                                            radius: 20
                                             visible: win.webShowCredentials && win.tab === "websearch"
                                             z: 200
                                             clip: true
-                                            color: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.98)
+                                            color: Theme.cSurfLow
                                             border.width: 1
-                                            border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.25)
+                                            border.color: Qt.rgba(Theme.cOutline.r, Theme.cOutline.g, Theme.cOutline.b, 0.22)
                                             ColumnLayout {
-                                                anchors { fill: parent; margins: 12 }
-                                                spacing: 8
+                                                anchors { fill: parent; margins: 14 }
+                                                spacing: 10
+                                                // Header: title + count chip + close.
                                                 RowLayout {
                                                     Layout.fillWidth: true
+                                                    spacing: 8
                                                     Text {
                                                         Layout.fillWidth: true
-                                                        text: "\u{EDE4}  Credentials" + (win.webCredOrigins.length ? "  (" + win.webCredOrigins.length + ")" : "")
+                                                        text: "\u{EDE4}  Credentials"
                                                         font.family: Theme.fontFamily
                                                         font.pixelSize: 15
                                                         font.bold: true
                                                         color: Theme.cOnSurf
                                                     }
                                                     Rectangle {
-                                                        Layout.preferredWidth: 28; Layout.preferredHeight: 28; radius: 8
-                                                        color: credCloseMa.containsMouse ? Qt.alpha(Theme.cOnSurf, 0.14) : "transparent"
+                                                        visible: win.webCredOrigins.length > 0
+                                                        Layout.preferredWidth: credCount.implicitWidth + 18; Layout.preferredHeight: 22; radius: 11
+                                                        color: Theme.cSecondaryContainer
+                                                        Text { id: credCount; anchors.centerIn: parent; text: win.webCredOrigins.length + " sites"; font.pixelSize: 10; font.bold: true; color: Theme.cOnSecondaryContainer }
+                                                    }
+                                                    Rectangle {
+                                                        Layout.preferredWidth: 30; Layout.preferredHeight: 30; radius: 15
+                                                        color: credCloseMa.containsMouse ? Qt.alpha(Theme.cOnSurf, 0.12) : "transparent"
                                                         Text { anchors.centerIn: parent; text: "\u{F0156}"; font.family: Theme.fontFamily; font.pixelSize: 15; color: Theme.cOnSurf }
                                                         MouseArea { id: credCloseMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.webShowCredentials = false }
                                                     }
                                                 }
-                                                // Search box (the list can outgrow the scroll).
+                                                // Search pill.
                                                 Rectangle {
                                                     Layout.fillWidth: true
-                                                    Layout.preferredHeight: 30; radius: 8
-                                                    color: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.55)
-                                                    border.width: 1
-                                                    border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.20)
+                                                    Layout.preferredHeight: 34; radius: 17
+                                                    color: Theme.cSurfVariant
+                                                    border.width: 0
                                                     RowLayout {
-                                                        anchors { fill: parent; leftMargin: 10; rightMargin: 8 }
-                                                        spacing: 6
-                                                        Text { text: "\u{F0349}"; font.family: Theme.fontFamily; font.pixelSize: 13; color: Qt.alpha(Theme.cOnSurf, 0.6) }
+                                                        anchors { fill: parent; leftMargin: 12; rightMargin: 10 }
+                                                        spacing: 8
+                                                        Text { text: "\u{F0349}"; font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.cOnSurfVar }
                                                         TextInput {
                                                             id: credSearchInput
                                                             Layout.fillWidth: true
@@ -6629,22 +6816,6 @@ Item {
                                                         }
                                                     }
                                                 }
-                                                // Clear-all affordance (only when something is stored).
-                                                Rectangle {
-                                                    Layout.fillWidth: true
-                                                    Layout.preferredHeight: 30; radius: 8
-                                                    visible: win.webCredOrigins.length > 0
-                                                    color: credClearAllMa.containsMouse ? Qt.alpha(Theme.cErr, 0.20) : Qt.rgba(Theme.cErr.r, Theme.cErr.g, Theme.cErr.b, 0.08)
-                                                    border.width: 1
-                                                    border.color: Qt.rgba(Theme.cErr.r, Theme.cErr.g, Theme.cErr.b, 0.35)
-                                                    RowLayout {
-                                                        anchors { fill: parent; leftMargin: 12; rightMargin: 8 }
-                                                        spacing: 8
-                                                        Text { text: "\u{EDE4}"; font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.cErr }
-                                                        Text { Layout.fillWidth: true; text: "Clear all credentials"; font.pixelSize: 12; font.bold: true; color: Theme.cErr }
-                                                    }
-                                                    MouseArea { id: credClearAllMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.webClearCredential("") }
-                                                }
                                                 Text {
                                                     Layout.fillWidth: true
                                                     visible: win.webCredOrigins.length === 0
@@ -6654,10 +6825,12 @@ Item {
                                                     color: Qt.alpha(Theme.cOnSurf, 0.7)
                                                 }
                                                 ListView {
+                                                    id: credList
                                                     Layout.fillWidth: true
                                                     Layout.fillHeight: true
                                                     clip: true
-                                                    spacing: 6
+                                                    spacing: 8
+                                                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                                                     model: win.webCredOrigins.filter(function (h) {
                                                         var q = win.webCredentialQuery.toLowerCase()
                                                         return !q || String(h).toLowerCase().indexOf(q) >= 0
@@ -6665,15 +6838,21 @@ Item {
                                                     delegate: Rectangle {
                                                         required property var modelData
                                                         required property int index
-                                                        width: ListView.view.width
-                                                        height: 40
-                                                        radius: 10
-                                                        color: credRowMa.containsMouse ? Qt.alpha(win.wColor3, 0.16) : Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.55)
+                                                        width: credList.width
+                                                        height: 48
+                                                        radius: 16
+                                                        color: credRowMa.containsMouse ? Qt.alpha(Theme.cOnSurf, 0.05) : Qt.alpha(Theme.cOnSurf, 0.02)
                                                         border.width: 1
-                                                        border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.18)
+                                                        border.color: Qt.alpha(Theme.cOutline, 0.16)
                                                         RowLayout {
-                                                            anchors { fill: parent; leftMargin: 12; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                                                            anchors { fill: parent; leftMargin: 10; rightMargin: 8; verticalCenter: parent.verticalCenter }
                                                             spacing: 10
+                                                            // Leading tonal icon (wallust-tinted).
+                                                            Rectangle {
+                                                                Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 11
+                                                                color: Qt.alpha(win.wColor2, 0.18)
+                                                                Text { anchors.centerIn: parent; text: "\u{EDE4}"; font.family: Theme.fontFamily; font.pixelSize: 16; color: win.wColor2 }
+                                                            }
                                                             Text {
                                                                 Layout.fillWidth: true
                                                                 text: modelData
@@ -6682,9 +6861,9 @@ Item {
                                                                 color: Theme.cOnSurf
                                                             }
                                                             Rectangle {
-                                                                Layout.preferredWidth: 26; Layout.preferredHeight: 26; radius: 7
-                                                                color: credDelMa.containsMouse ? Qt.alpha(Theme.cErr, 0.22) : "transparent"
-                                                                Text { anchors.centerIn: parent; text: "\u{EDE4}"; font.family: Theme.fontFamily; font.pixelSize: 13; color: Theme.cErr }
+                                                                Layout.preferredWidth: 30; Layout.preferredHeight: 30; radius: 15
+                                                                color: credDelMa.containsMouse ? Qt.alpha(Theme.cErr, 0.20) : "transparent"
+                                                                Text { anchors.centerIn: parent; text: "\u{F0156}"; font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.cErr }
                                                                 MouseArea {
                                                                     id: credDelMa
                                                                     anchors.fill: parent
@@ -6697,16 +6876,30 @@ Item {
                                                         MouseArea { id: credRowMa; anchors.fill: parent; hoverEnabled: true; z: -1 }
                                                     }
                                                 }
+                                                // Footer: clear-all (only when something is stored).
+                                                Rectangle {
+                                                    Layout.fillWidth: true
+                                                    Layout.preferredHeight: 32; radius: 16
+                                                    visible: win.webCredOrigins.length > 0
+                                                    color: credClearAllMa.containsMouse ? Qt.alpha(Theme.cErr, 0.22) : Qt.alpha(Theme.cErr, 0.08)
+                                                    border.width: 1; border.color: Qt.alpha(Theme.cErr, 0.35)
+                                                    Text { anchors.centerIn: parent; text: "\u{EDE4}  Clear all credentials"; font.family: Theme.fontFamily; font.pixelSize: 12; font.bold: true; color: Theme.cErr }
+                                                    MouseArea { id: credClearAllMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.webClearCredential("") }
+                                                }
                                             }
                                         }
 
                                         // ── Downloads dropdown (websearch header) ────────
-                                        // Same scrim+card pattern as bookmarks/credentials,
-                                        // matugen/wallust themed. Tracks the downloads the
-                                        // profile accepts: each row shows a live progress bar
-                                        // (active) or a size/state line (finished), reveals its
-                                        // folder on click and can be removed individually. The
-                                        // footer opens the Downloads folder and clears finished.
+                                        // Material-You scrim+card over the profile's live
+                                        // downloads. Each row shows a tonal state icon, the
+                                        // file name + source host, and a determinate (known
+                                        // size) or sweeping indeterminate (unknown size)
+                                        // progress line with live speed + ETA while active.
+                                        // Actions adapt to state: cancel in-flight, open /
+                                        // reveal finished, retry dropped/interrupted ones,
+                                        // and remove any row. Segmented filter chips + search
+                                        // narrow a long list. Implicit (site-triggered) saves
+                                        // land here too, so nothing downloads silently.
                                         MouseArea {
                                             anchors.fill: parent
                                             visible: win.webShowDownloads && win.tab === "websearch"
@@ -6715,31 +6908,46 @@ Item {
                                         }
                                         Rectangle {
                                             anchors { top: parent.top; right: parent.right; margins: 8 }
-                                            width: Math.min(340, parent.width - 16)
-                                            height: Math.min(400, parent.height - 16)
-                                            radius: 10
+                                            width: Math.min(360, parent.width - 16)
+                                            height: Math.min(440, parent.height - 16)
+                                            radius: 20
                                             visible: win.webShowDownloads && win.tab === "websearch"
                                             z: 200
                                             clip: true
-                                            color: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.98)
+                                            color: Theme.cSurfLow
                                             border.width: 1
-                                            border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.25)
+                                            border.color: Qt.rgba(Theme.cOutline.r, Theme.cOutline.g, Theme.cOutline.b, 0.22)
                                             ColumnLayout {
-                                                anchors { fill: parent; margins: 12 }
-                                                spacing: 8
+                                                anchors { fill: parent; margins: 14 }
+                                                spacing: 10
+                                                // Header: title + aggregate active/speed chip.
                                                 RowLayout {
                                                     Layout.fillWidth: true
+                                                    spacing: 8
                                                     Text {
                                                         Layout.fillWidth: true
-                                                        text: "\u{F1466}  Downloads" + (win.webDownloads.length ? "  (" + win.webDownloads.length + ")" : "")
+                                                        text: "\u{F01DA}  Downloads" + (win.webDownloads.length ? "  \u{2022}  " + win.webDownloads.length : "")
                                                         font.family: Theme.fontFamily
                                                         font.pixelSize: 15
                                                         font.bold: true
                                                         color: Theme.cOnSurf
                                                     }
                                                     Rectangle {
-                                                        Layout.preferredWidth: 28; Layout.preferredHeight: 28; radius: 8
-                                                        color: dlCloseMa.containsMouse ? Qt.alpha(Theme.cOnSurf, 0.14) : "transparent"
+                                                        visible: win.webActiveDownloads > 0
+                                                        Layout.preferredWidth: dlAgg.implicitWidth + 18; Layout.preferredHeight: 22; radius: 11
+                                                        color: Theme.cPrimaryContainer
+                                                        Text {
+                                                            id: dlAgg
+                                                            anchors.centerIn: parent
+                                                            text: win.webActiveDownloads + " active"
+                                                                  + (win._dlAggSpeed() > 0 ? "  \u{2022}  " + win._fmtSpeed(win._dlAggSpeed()) : "")
+                                                            font.pixelSize: 10; font.bold: true
+                                                            color: Theme.cOnPrimaryContainer
+                                                        }
+                                                    }
+                                                    Rectangle {
+                                                        Layout.preferredWidth: 30; Layout.preferredHeight: 30; radius: 15
+                                                        color: dlCloseMa.containsMouse ? Qt.alpha(Theme.cOnSurf, 0.12) : "transparent"
                                                         Text { anchors.centerIn: parent; text: "\u{F0156}"; font.family: Theme.fontFamily; font.pixelSize: 15; color: Theme.cOnSurf }
                                                         MouseArea { id: dlCloseMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.webShowDownloads = false }
                                                     }
@@ -6747,14 +6955,13 @@ Item {
                                                 // Search box (the list can outgrow the scroll).
                                                 Rectangle {
                                                     Layout.fillWidth: true
-                                                    Layout.preferredHeight: 30; radius: 8
-                                                    color: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.55)
-                                                    border.width: 1
-                                                    border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.20)
+                                                    Layout.preferredHeight: 34; radius: 17
+                                                    color: Theme.cSurfVariant
+                                                    border.width: 0
                                                     RowLayout {
-                                                        anchors { fill: parent; leftMargin: 10; rightMargin: 8 }
-                                                        spacing: 6
-                                                        Text { text: "\u{F0349}"; font.family: Theme.fontFamily; font.pixelSize: 13; color: Qt.alpha(Theme.cOnSurf, 0.6) }
+                                                        anchors { fill: parent; leftMargin: 12; rightMargin: 10 }
+                                                        spacing: 8
+                                                        Text { text: "\u{F0349}"; font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.cOnSurfVar }
                                                         TextInput {
                                                             id: dlSearchInput
                                                             Layout.fillWidth: true
@@ -6766,6 +6973,32 @@ Item {
                                                             Keys.onEscapePressed: { win.webDownloadQuery = ""; dlSearchInput.focus = false }
                                                         }
                                                     }
+                                                }
+                                                // Segmented filter chips.
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    spacing: 6
+                                                    Repeater {
+                                                        model: ["all", "active", "done", "failed"]
+                                                        delegate: Rectangle {
+                                                            required property var modelData
+                                                            readonly property string key: modelData
+                                                            Layout.preferredWidth: chipLbl.implicitWidth + 20; Layout.preferredHeight: 26; radius: 13
+                                                            color: win.webDlFilter === key ? Theme.cSecondaryContainer : Qt.alpha(Theme.cOutline, 0.14)
+                                                            border.width: win.webDlFilter === key ? 0 : 1
+                                                            border.color: Qt.alpha(Theme.cOutline, 0.30)
+                                                            Behavior on color { ColorAnimation { duration: 120 } }
+                                                            Text {
+                                                                id: chipLbl
+                                                                anchors.centerIn: parent
+                                                                text: key === "all" ? "All" : key === "active" ? "Active" : key === "done" ? "Done" : "Failed"
+                                                                font.pixelSize: 11; font.bold: win.webDlFilter === key
+                                                                color: win.webDlFilter === key ? Theme.cOnSecondaryContainer : Theme.cOnSurfVar
+                                                            }
+                                                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: win.webDlFilter = key }
+                                                        }
+                                                    }
+                                                    Item { Layout.fillWidth: true }
                                                 }
                                                 Text {
                                                     Layout.fillWidth: true
@@ -6780,92 +7013,143 @@ Item {
                                                     Layout.fillWidth: true
                                                     Layout.fillHeight: true
                                                     clip: true
-                                                    spacing: 6
+                                                    spacing: 8
                                                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                                                    model: win.webDownloads.filter(function (r) {
+                                                    model: {
                                                         var q = win.webDownloadQuery.toLowerCase()
-                                                        return !q || String(r.name || "").toLowerCase().indexOf(q) >= 0
-                                                                   || String(r.url || "").toLowerCase().indexOf(q) >= 0
-                                                    })
+                                                        var f = win.webDlFilter
+                                                        return win.webDownloads.filter(function (r) {
+                                                            var okq = !q || String(r.name || "").toLowerCase().indexOf(q) >= 0
+                                                                         || String(r.url || "").toLowerCase().indexOf(q) >= 0
+                                                            var okf = f === "all" ? true
+                                                                    : f === "active" ? (r.state === "active" || r.state === "paused")
+                                                                    : f === "done" ? (r.state === "done")
+                                                                    : (r.state === "interrupted" || r.state === "cancelled")
+                                                            return okq && okf
+                                                        })
+                                                    }
                                                     delegate: Rectangle {
                                                         id: dlRow
                                                         required property var modelData
                                                         required property int index
-                                                        readonly property bool active: modelData.state === "active"
-                                                        readonly property real frac: modelData.total > 0
-                                                                                   ? Math.min(1, modelData.recv / modelData.total)
-                                                                                   : (active ? 0 : 1)
+                                                        readonly property string st: modelData.state
+                                                        readonly property bool active: st === "active" || st === "paused"
+                                                        readonly property bool known: modelData.total > 0
+                                                        readonly property real frac: known ? Math.min(1, modelData.recv / modelData.total) : (active ? 0 : 1)
                                                         width: dlList.width
-                                                        height: 52
-                                                        radius: 10
-                                                        color: dlRowMa.containsMouse ? Qt.alpha(win.wColor3, 0.16) : Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.55)
+                                                        height: 64
+                                                        radius: 16
+                                                        color: dlRowMa.containsMouse ? Qt.alpha(Theme.cOnSurf, 0.05) : Qt.alpha(Theme.cOnSurf, 0.02)
                                                         border.width: 1
-                                                        border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.18)
-                                                        RowLayout {
-                                                            anchors { fill: parent; leftMargin: 12; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                                                            spacing: 10
+                                                        border.color: Qt.alpha(Theme.cOutline, 0.16)
+                                                        // Leading tonal state icon.
+                                                        Rectangle {
+                                                            id: dlIcon
+                                                            anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 10 }
+                                                            width: 38; height: 38; radius: 12
+                                                            color: (st === "interrupted" || st === "cancelled") ? Theme.cErrContainer
+                                                                   : st === "done" ? Theme.cTertiaryContainer : Theme.cPrimaryContainer
                                                             Text {
-                                                                text: dlRow.active ? "\u{F054D}"
-                                                                      : modelData.state === "done" ? "\u{F012C}"
-                                                                      : modelData.state === "cancelled" ? "\u{F0156}" : "\u{F07AF}"
-                                                                font.family: Theme.fontFamily
-                                                                font.pixelSize: 16
-                                                                color: (modelData.state === "done" || dlRow.active) ? Theme.cPrimary : Qt.alpha(Theme.cOnSurf, 0.6)
+                                                                anchors.centerIn: parent
+                                                                text: st === "active" ? "\u{F0997}" : st === "paused" ? "\u{F03E5}"
+                                                                      : st === "done" ? "\u{F012C}" : st === "cancelled" ? "\u{F0159}" : "\u{F0028}"
+                                                                font.family: Theme.fontFamily; font.pixelSize: 18
+                                                                color: (st === "interrupted" || st === "cancelled") ? Theme.cErr
+                                                                       : st === "done" ? Theme.cOnTertiaryContainer : Theme.cOnPrimaryContainer
                                                             }
-                                                            ColumnLayout {
-                                                                Layout.fillWidth: true
-                                                                spacing: 3
-                                                                Text {
-                                                                    Layout.fillWidth: true
-                                                                    text: modelData.name
-                                                                    elide: Text.ElideRight
-                                                                    font.pixelSize: 13
-                                                                    font.bold: true
-                                                                    color: Theme.cOnSurf
-                                                                }
-                                                                RowLayout {
-                                                                    Layout.fillWidth: true
-                                                                    spacing: 8
-                                                                    visible: dlRow.active
-                                                                    Rectangle {
-                                                                        id: dlBarBg
-                                                                        Layout.fillWidth: true
-                                                                        Layout.preferredHeight: 4; radius: 2
-                                                                        color: Qt.alpha(win.wColor3, 0.20)
-                                                                        Rectangle {
-                                                                            anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
-                                                                            width: dlBarBg.width * dlRow.frac
-                                                                            radius: 2
-                                                                            color: Theme.cPrimary
-                                                                            Behavior on width { NumberAnimation { duration: 220 } }
-                                                                        }
-                                                                    }
-                                                                    Text {
-                                                                        text: win._fmtBytes(modelData.recv) + (modelData.total > 0 ? " / " + win._fmtBytes(modelData.total) : "")
-                                                                        font.pixelSize: 10
-                                                                        color: Qt.alpha(Theme.cOnSurf, 0.6)
-                                                                    }
-                                                                }
-                                                                Text {
-                                                                    Layout.fillWidth: true
-                                                                    visible: !dlRow.active
-                                                                    text: (modelData.state === "done" ? "Completed" : modelData.state === "cancelled" ? "Cancelled" : "Interrupted")
-                                                                          + " \u{2022} " + win._fmtBytes(modelData.total || modelData.recv)
-                                                                    elide: Text.ElideRight
-                                                                    font.pixelSize: 11
-                                                                    color: Qt.alpha(Theme.cOnSurf, 0.6)
-                                                                }
+                                                        }
+                                                        // Text column.
+                                                        Column {
+                                                            anchors { left: dlIcon.right; leftMargin: 12; right: dlActions.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                                                            spacing: 3
+                                                            Text {
+                                                                width: parent.width
+                                                                text: (modelData.kind === "page" ? "\u{F0219} " : "\u{F0214} ") + modelData.name
+                                                                elide: Text.ElideRight
+                                                                font.pixelSize: 13
+                                                                font.bold: true
+                                                                color: Theme.cOnSurf
                                                             }
+                                                            Text {
+                                                                width: parent.width
+                                                                text: active
+                                                                      ? win._fmtBytes(modelData.recv) + (known ? " / " + win._fmtBytes(modelData.total) : "")
+                                                                        + (modelData.speed > 0 ? "  \u{2022}  " + win._fmtSpeed(modelData.speed) : "")
+                                                                        + (modelData.eta > 0 ? "  \u{B7}  " + win._fmtEta(modelData.eta) : "")
+                                                                      : st === "done" ? ("Completed  \u{2022}  " + win._fmtBytes(modelData.total || modelData.recv))
+                                                                      : st === "cancelled" ? "Cancelled"
+                                                                      : st === "interrupted" ? ("Interrupted" + (modelData.reasonText ? "  \u{2022}  " + modelData.reasonText : ""))
+                                                                      : (modelData.host || "Saved")
+                                                                elide: Text.ElideRight
+                                                                font.pixelSize: 10
+                                                                color: st === "interrupted" ? Theme.cErr : Qt.alpha(Theme.cOnSurf, 0.62)
+                                                            }
+                                                        }
+                                                        // Trailing contextual actions.
+                                                        Row {
+                                                            id: dlActions
+                                                            anchors { right: parent.right; verticalCenter: parent.verticalCenter; rightMargin: 8 }
+                                                            spacing: 2
+                                                            // Cancel while in flight.
                                                             Rectangle {
-                                                                Layout.preferredWidth: 26; Layout.preferredHeight: 26; radius: 7
-                                                                color: dlDelMa.containsMouse ? Qt.alpha(Theme.cErr, 0.22) : "transparent"
-                                                                Text { anchors.centerIn: parent; text: "\u{F09CC}"; font.family: Theme.fontFamily; font.pixelSize: 13; color: Theme.cErr }
-                                                                MouseArea {
-                                                                    id: dlDelMa
-                                                                    anchors.fill: parent
-                                                                    hoverEnabled: true
-                                                                    cursorShape: Qt.PointingHandCursor
-                                                                    onClicked: win.removeDownload(modelData.id)
+                                                                visible: active
+                                                                width: 30; height: 30; radius: 15
+                                                                color: dlCancelMa.containsMouse ? Qt.alpha(Theme.cErr, 0.20) : "transparent"
+                                                                Text { anchors.centerIn: parent; text: "\u{F0666}"; font.family: Theme.fontFamily; font.pixelSize: 15; color: Theme.cErr }
+                                                                MouseArea { id: dlCancelMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.cancelDownload(modelData.id) }
+                                                            }
+                                                            // Retry / reopen source when dropped.
+                                                            Rectangle {
+                                                                visible: st === "interrupted" || st === "cancelled"
+                                                                width: 30; height: 30; radius: 15
+                                                                color: dlRetryMa.containsMouse ? Qt.alpha(Theme.cPrimary, 0.20) : "transparent"
+                                                                Text { anchors.centerIn: parent; text: "\u{F0450}"; font.family: Theme.fontFamily; font.pixelSize: 15; color: Theme.cPrimary }
+                                                                MouseArea { id: dlRetryMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.retryDownload(modelData) }
+                                                            }
+                                                            // Open the finished file.
+                                                            Rectangle {
+                                                                visible: st === "done"
+                                                                width: 30; height: 30; radius: 15
+                                                                color: dlOpenFMa.containsMouse ? Qt.alpha(Theme.cPrimary, 0.20) : "transparent"
+                                                                Text { anchors.centerIn: parent; text: "\u{F03CC}"; font.family: Theme.fontFamily; font.pixelSize: 15; color: Theme.cPrimary }
+                                                                MouseArea { id: dlOpenFMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.openDownloadFile(modelData) }
+                                                            }
+                                                            // Remove from the list.
+                                                            Rectangle {
+                                                                width: 30; height: 30; radius: 15
+                                                                color: dlDelMa.containsMouse ? Qt.alpha(Theme.cErr, 0.20) : "transparent"
+                                                                Text { anchors.centerIn: parent; text: "\u{F0156}"; font.family: Theme.fontFamily; font.pixelSize: 13; color: Qt.alpha(Theme.cOnSurf, 0.7) }
+                                                                MouseArea { id: dlDelMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.removeDownload(modelData.id) }
+                                                            }
+                                                        }
+                                                        // Bottom-docked Material progress line for active rows.
+                                                        Rectangle {
+                                                            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 12; rightMargin: 12; bottomMargin: 6 }
+                                                            height: 4; radius: 2
+                                                            visible: active
+                                                            color: Qt.alpha(Theme.cOutline, 0.22)
+                                                            // Determinate fill when total is known.
+                                                            Rectangle {
+                                                                anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+                                                                visible: dlRow.known
+                                                                width: parent.width * dlRow.frac
+                                                                radius: 2
+                                                                color: Theme.cPrimary
+                                                                Behavior on width { NumberAnimation { duration: 240 } }
+                                                            }
+                                                            // Sweeping bar for unknown-size (chunked/blob) downloads.
+                                                            Rectangle {
+                                                                anchors { top: parent.top; bottom: parent.bottom }
+                                                                visible: !dlRow.known
+                                                                width: parent.width * 0.35; radius: 2
+                                                                color: Theme.cPrimary
+                                                                x: dlSweep.running ? dlSweep.from : 0
+                                                                SequentialAnimation on x {
+                                                                    id: dlSweep
+                                                                    loops: Animation.Infinite
+                                                                    running: active && !dlRow.known
+                                                                    NumberAnimation { from: 0; to: dlList.width - 40; duration: 1100; easing.type: Easing.InOutQuad }
+                                                                    NumberAnimation { to: 0; duration: 1100; easing.type: Easing.InOutQuad }
                                                                 }
                                                             }
                                                         }
@@ -6875,7 +7159,7 @@ Item {
                                                             z: -1
                                                             hoverEnabled: true
                                                             cursorShape: Qt.PointingHandCursor
-                                                            onClicked: win.revealDownload(modelData)
+                                                            onClicked: { if (st === "done") win.revealDownload(modelData) }
                                                         }
                                                     }
                                                 }
@@ -6885,14 +7169,14 @@ Item {
                                                     visible: win.webDownloads.length > 0
                                                     spacing: 8
                                                     Rectangle {
-                                                        Layout.fillWidth: true; Layout.preferredHeight: 30; radius: 8
+                                                        Layout.fillWidth: true; Layout.preferredHeight: 32; radius: 16
                                                         color: dlOpenMa.containsMouse ? Qt.alpha(Theme.cPrimary, 0.18) : Qt.alpha(Theme.cPrimary, 0.08)
                                                         border.width: 1; border.color: Qt.alpha(Theme.cPrimary, 0.30)
-                                                        Text { anchors.centerIn: parent; text: "Open Downloads folder"; font.pixelSize: 12; font.bold: true; color: Theme.cPrimary }
+                                                        Text { anchors.centerIn: parent; text: "\u{F024B}  Open Downloads folder"; font.family: Theme.fontFamily; font.pixelSize: 12; font.bold: true; color: Theme.cPrimary }
                                                         MouseArea { id: dlOpenMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.revealDownload({ dir: Quickshell.env("HOME") + "/Downloads" }) }
                                                     }
                                                     Rectangle {
-                                                        Layout.preferredWidth: 76; Layout.preferredHeight: 30; radius: 8
+                                                        Layout.preferredWidth: 80; Layout.preferredHeight: 32; radius: 16
                                                         color: dlClearMa.containsMouse ? Qt.alpha(Theme.cErr, 0.22) : Qt.alpha(Theme.cErr, 0.08)
                                                         border.width: 1; border.color: Qt.alpha(Theme.cErr, 0.35)
                                                         Text { anchors.centerIn: parent; text: "Clear"; font.pixelSize: 12; font.bold: true; color: Theme.cErr }
@@ -6914,45 +7198,53 @@ Item {
                                         }
                                         Rectangle {
                                             anchors { top: parent.top; right: parent.right; margins: 8 }
-                                            width: Math.min(340, parent.width - 16)
-                                            height: Math.min(400, parent.height - 16)
-                                            radius: 10
+                                            width: Math.min(360, parent.width - 16)
+                                            height: Math.min(440, parent.height - 16)
+                                            radius: 20
                                             visible: win.webShowHistory && win.tab === "websearch"
                                             z: 200
                                             clip: true
-                                            color: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.98)
+                                            color: Theme.cSurfLow
                                             border.width: 1
-                                            border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.25)
+                                            border.color: Qt.rgba(Theme.cOutline.r, Theme.cOutline.g, Theme.cOutline.b, 0.22)
                                             ColumnLayout {
-                                                anchors { fill: parent; margins: 12 }
-                                                spacing: 8
+                                                anchors { fill: parent; margins: 14 }
+                                                spacing: 10
+                                                // Header: title + count chip + close.
                                                 RowLayout {
                                                     Layout.fillWidth: true
+                                                    spacing: 8
                                                     Text {
                                                         Layout.fillWidth: true
-                                                        text: "\u{F02DA}  History" + (win.webHistory.length ? "  (" + win.webHistory.length + ")" : "")
+                                                        text: "\u{F02DA}  History"
                                                         font.family: Theme.fontFamily
                                                         font.pixelSize: 15
                                                         font.bold: true
                                                         color: Theme.cOnSurf
                                                     }
                                                     Rectangle {
-                                                        Layout.preferredWidth: 28; Layout.preferredHeight: 28; radius: 8
-                                                        color: histCloseMa.containsMouse ? Qt.alpha(Theme.cOnSurf, 0.14) : "transparent"
+                                                        visible: win.webHistory.length > 0
+                                                        Layout.preferredWidth: histCount.implicitWidth + 18; Layout.preferredHeight: 22; radius: 11
+                                                        color: Theme.cSecondaryContainer
+                                                        Text { id: histCount; anchors.centerIn: parent; text: win.webHistory.length + " pages"; font.pixelSize: 10; font.bold: true; color: Theme.cOnSecondaryContainer }
+                                                    }
+                                                    Rectangle {
+                                                        Layout.preferredWidth: 30; Layout.preferredHeight: 30; radius: 15
+                                                        color: histCloseMa.containsMouse ? Qt.alpha(Theme.cOnSurf, 0.12) : "transparent"
                                                         Text { anchors.centerIn: parent; text: "\u{F0156}"; font.family: Theme.fontFamily; font.pixelSize: 15; color: Theme.cOnSurf }
                                                         MouseArea { id: histCloseMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.webShowHistory = false }
                                                     }
                                                 }
+                                                // Search pill.
                                                 Rectangle {
                                                     Layout.fillWidth: true
-                                                    Layout.preferredHeight: 30; radius: 8
-                                                    color: Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.55)
-                                                    border.width: 1
-                                                    border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.20)
+                                                    Layout.preferredHeight: 34; radius: 17
+                                                    color: Theme.cSurfVariant
+                                                    border.width: 0
                                                     RowLayout {
-                                                        anchors { fill: parent; leftMargin: 10; rightMargin: 8 }
-                                                        spacing: 6
-                                                        Text { text: "\u{F0349}"; font.family: Theme.fontFamily; font.pixelSize: 13; color: Qt.alpha(Theme.cOnSurf, 0.6) }
+                                                        anchors { fill: parent; leftMargin: 12; rightMargin: 10 }
+                                                        spacing: 8
+                                                        Text { text: "\u{F0349}"; font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.cOnSurfVar }
                                                         TextInput {
                                                             id: histSearchInput
                                                             Layout.fillWidth: true
@@ -6978,7 +7270,7 @@ Item {
                                                     Layout.fillWidth: true
                                                     Layout.fillHeight: true
                                                     clip: true
-                                                    spacing: 6
+                                                    spacing: 8
                                                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                                                     model: win.webHistory.filter(function (r) {
                                                         var q = win.webHistoryQuery.toLowerCase()
@@ -6989,14 +7281,20 @@ Item {
                                                         required property var modelData
                                                         required property int index
                                                         width: histList.width
-                                                        height: 46
-                                                        radius: 10
-                                                        color: histRowMa.containsMouse ? Qt.alpha(win.wColor3, 0.16) : Qt.rgba(Theme.cSurface.r, Theme.cSurface.g, Theme.cSurface.b, 0.55)
+                                                        height: 54
+                                                        radius: 16
+                                                        color: histRowMa.containsMouse ? Qt.alpha(Theme.cOnSurf, 0.05) : Qt.alpha(Theme.cOnSurf, 0.02)
                                                         border.width: 1
-                                                        border.color: Qt.rgba(win.wColor3.r, win.wColor3.g, win.wColor3.b, 0.18)
+                                                        border.color: Qt.alpha(Theme.cOutline, 0.16)
                                                         RowLayout {
-                                                            anchors { fill: parent; leftMargin: 12; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                                                            anchors { fill: parent; leftMargin: 10; rightMargin: 8; verticalCenter: parent.verticalCenter }
                                                             spacing: 10
+                                                            // Leading tonal icon (wallust-tinted).
+                                                            Rectangle {
+                                                                Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 11
+                                                                color: Qt.alpha(win.wColor2, 0.18)
+                                                                Text { anchors.centerIn: parent; text: "\u{F02DA}"; font.family: Theme.fontFamily; font.pixelSize: 16; color: win.wColor2 }
+                                                            }
                                                             ColumnLayout {
                                                                 Layout.fillWidth: true
                                                                 spacing: 2
@@ -7016,21 +7314,28 @@ Item {
                                                                     color: Qt.alpha(Theme.cOnSurf, 0.6)
                                                                 }
                                                             }
-                                                            Text {
-                                                                text: {
-                                                                    var s = (Date.now() - modelData.at) / 1000
-                                                                    if (s < 60) return "now"
-                                                                    if (s < 3600) return Math.floor(s / 60) + "m"
-                                                                    if (s < 86400) return Math.floor(s / 3600) + "h"
-                                                                    return Math.floor(s / 86400) + "d"
+                                                            // Relative-age chip.
+                                                            Rectangle {
+                                                                Layout.preferredWidth: histAge.implicitWidth + 14; Layout.preferredHeight: 20; radius: 10
+                                                                color: Qt.alpha(Theme.cOutline, 0.14)
+                                                                Text {
+                                                                    id: histAge
+                                                                    anchors.centerIn: parent
+                                                                    text: {
+                                                                        var s = (Date.now() - modelData.at) / 1000
+                                                                        if (s < 60) return "now"
+                                                                        if (s < 3600) return Math.floor(s / 60) + "m"
+                                                                        if (s < 86400) return Math.floor(s / 3600) + "h"
+                                                                        return Math.floor(s / 86400) + "d"
+                                                                    }
+                                                                    font.pixelSize: 10
+                                                                    color: Theme.cOnSurfVar
                                                                 }
-                                                                font.pixelSize: 10
-                                                                color: Qt.alpha(Theme.cOnSurf, 0.5)
                                                             }
                                                             Rectangle {
-                                                                Layout.preferredWidth: 26; Layout.preferredHeight: 26; radius: 7
-                                                                color: histDelMa.containsMouse ? Qt.alpha(Theme.cErr, 0.22) : "transparent"
-                                                                Text { anchors.centerIn: parent; text: "\u{F09CC}"; font.family: Theme.fontFamily; font.pixelSize: 13; color: Theme.cErr }
+                                                                Layout.preferredWidth: 30; Layout.preferredHeight: 30; radius: 15
+                                                                color: histDelMa.containsMouse ? Qt.alpha(Theme.cErr, 0.20) : "transparent"
+                                                                Text { anchors.centerIn: parent; text: "\u{F09CC}"; font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.cErr }
                                                                 MouseArea {
                                                                     id: histDelMa
                                                                     anchors.fill: parent
@@ -7053,13 +7358,14 @@ Item {
                                                         }
                                                     }
                                                 }
+                                                // Footer: clear-all.
                                                 Rectangle {
                                                     Layout.fillWidth: true
-                                                    Layout.preferredHeight: 30; radius: 8
+                                                    Layout.preferredHeight: 32; radius: 16
                                                     visible: win.webHistory.length > 0
                                                     color: histClearMa.containsMouse ? Qt.alpha(Theme.cErr, 0.22) : Qt.alpha(Theme.cErr, 0.08)
                                                     border.width: 1; border.color: Qt.alpha(Theme.cErr, 0.35)
-                                                    Text { anchors.centerIn: parent; text: "Clear history"; font.pixelSize: 12; font.bold: true; color: Theme.cErr }
+                                                    Text { anchors.centerIn: parent; text: "\u{F0156}  Clear history"; font.family: Theme.fontFamily; font.pixelSize: 12; font.bold: true; color: Theme.cErr }
                                                     MouseArea { id: histClearMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.clearWebHistory() }
                                                 }
                                             }

@@ -1,9 +1,37 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import mermaid from 'mermaid';
-import { Network, Copy, Check, AlertCircle } from 'lucide-react';
+import {
+  Network, Copy, Check, AlertCircle, Workflow, GitBranch, PieChart, Columns3,
+  CalendarRange, Users, Boxes, Waypoints, Milestone, Table, Binary, Braces,
+} from 'lucide-react';
 import { bridge } from '../bridge';
 
 let mermaidInitialized = false;
+
+/** Map a mermaid source to a human label + icon by its leading diagram keyword. */
+function detectDiagram(code: string): { title: string; Icon: React.ComponentType<{ size?: number | string; color?: string }> } {
+  const src = code.trim();
+  const first = (src.match(/^\s*([A-Za-z][\w-]*)/)?.[1] || '').toLowerCase();
+  if (/^(f?graph|flowchart)$/.test(first)) return { title: 'Flowchart', Icon: Workflow };
+  if (first === 'sequencediagram') return { title: 'Sequence diagram', Icon: Users };
+  if (first === 'gantt') return { title: 'Gantt chart', Icon: CalendarRange };
+  if (first === 'pie') return { title: 'Pie chart', Icon: PieChart };
+  if (first === 'classdiagram') return { title: 'Class diagram', Icon: Boxes };
+  if (/^statediagram/.test(first)) return { title: 'State diagram', Icon: GitBranch };
+  if (first === 'erdiagram') return { title: 'Entity relationship', Icon: Table };
+  if (first === 'journey') return { title: 'User journey', Icon: Milestone };
+  if (first === 'quadrantchart') return { title: 'Quadrant chart', Icon: Columns3 };
+  if (first === 'mindmap') return { title: 'Mindmap', Icon: Waypoints };
+  if (first === 'timeline') return { title: 'Timeline', Icon: Milestone };
+  if (first === 'gitgraph') return { title: 'Git graph', Icon: GitBranch };
+  if (first === 'xychart-beta') return { title: 'XY chart', Icon: Columns3 };
+  if (first === 'packet') return { title: 'Packet diagram', Icon: Binary };
+  if (first === 'architecture-beta' || first === 'architecture') return { title: 'Architecture', Icon: Network };
+  if (first === 'block') return { title: 'Block diagram', Icon: Boxes };
+  if (first === 'sankey-beta' || first === 'sankey') return { title: 'Sankey diagram', Icon: Waypoints };
+  if (first === 'requirementdiagram') return { title: 'Requirement diagram', Icon: Braces };
+  return { title: 'Diagram', Icon: Network };
+}
 
 function ensureMermaidInit() {
   if (mermaidInitialized) return;
@@ -41,6 +69,7 @@ export const MermaidDiagram: React.FC<{ code: string }> = ({ code }) => {
   const [copied, setCopied] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const idRef = useRef(`mermaid-${Math.random().toString(36).slice(2, 9)}`);
+  const { title, Icon } = useMemo(() => detectDiagram(code), [code]);
 
   useEffect(() => {
     ensureMermaidInit();
@@ -87,8 +116,8 @@ export const MermaidDiagram: React.FC<{ code: string }> = ({ code }) => {
     <div className="mermaid-card animate-fade-in">
       <div className="mermaid-card-header">
         <div className="mermaid-card-title">
-          <Network size={12} color="var(--matugen-primary, #a0c9dc)" />
-          <span>Diagram</span>
+          <Icon size={12} color="var(--matugen-primary, #a0c9dc)" />
+          <span>{title}</span>
         </div>
         <button
           type="button"
@@ -118,7 +147,7 @@ export const MermaidDiagram: React.FC<{ code: string }> = ({ code }) => {
           </pre>
         </div>
       ) : (
-        <div className="mermaid-rendering-msg">Rendering flowchart…</div>
+        <div className="mermaid-rendering-msg">Rendering {title.toLowerCase()}…</div>
       )}
     </div>
   );

@@ -37,6 +37,8 @@ import { hasActiveAgentConfig, isAgentProviderActive } from '../utils/modelLabel
 import { fileStatusClass, fileStatusLetter } from '../utils/gitStatus';
 import { FileIcon } from '../utils/fileIcons';
 import { RenameDialog } from './RenameDialog';
+import { ConflictConfirmDialog } from './ConflictConfirmDialog';
+import { detectCopyMoveConflicts, runCopyMove, type CopyMoveConflict } from '../utils/fileOps';
 import { bridge } from '../bridge';
 
 function getTabIcon(pane: FilePane) {
@@ -65,6 +67,12 @@ export const Header: React.FC = () => {
   // Delete confirmation for the active tab's file (same rm -rf flow as the
   // Sidebar tree's right-click Delete, gated by the themed agent-dialog).
   const [pendingDeletePane, setPendingDeletePane] = useState<FilePane | null>(null);
+
+  // A tab Copy-to/Move-to that hit name collisions at the destination, awaiting the
+  // merge/replace confirmation before anything is written.
+  const [pendingConflict, setPendingConflict] = useState<
+    { action: 'copy' | 'move'; path: string; isDir: boolean; dest: string; conflicts: CopyMoveConflict[] } | null
+  >(null);
 
   // Dismiss the tab menu on any outside press, Escape, or tab-row scroll.
   useEffect(() => {
@@ -140,7 +148,10 @@ export const Header: React.FC = () => {
         if (!pane?.path) break;
         const dest = await bridge.openFileDialog({ directory: true, currentFolder: navFolder() });
         if (!dest) break;
-        await bridge.execCommand(`cp -R ${shellQuote(pane.path)} ${shellQuote(dest)}`, navFolder() || undefined);
+        const entry = { path: pane.path, isDir: false, name: pane.name };
+        const conflicts = await detectCopyMoveConflicts([entry], dest);
+        if (conflicts.length) { setPendingConflict({ action: 'copy', path: pane.path, isDir: false, dest, conflicts }); break; }
+        await runCopyMove('copy', [entry], dest);
         storeActions.refreshDirectory();
         storeActions.refreshGitStatus();
         break;
@@ -151,7 +162,11 @@ export const Header: React.FC = () => {
         if (!dest) break;
         const base = pane.path.split('/').pop() || pane.path;
         const newPath = `${dest.replace(/\/+$/, '')}/${base}`;
-        if (newPath !== pane.path) await storeActions.renamePath(pane.path, newPath);
+        if (newPath === pane.path) break;
+        const entry = { path: pane.path, isDir: false, name: base };
+        const conflicts = await detectCopyMoveConflicts([entry], dest);
+        if (conflicts.length) { setPendingConflict({ action: 'move', path: pane.path, isDir: false, dest, conflicts }); break; }
+        await storeActions.renamePath(pane.path, newPath);
         storeActions.refreshDirectory();
         break;
       }
@@ -170,6 +185,20 @@ export const Header: React.FC = () => {
     if (!p?.path) return;
     await bridge.execCommand(`rm -rf -- ${shellQuote(p.path)}`, navFolder() || undefined);
     storeActions.closePane(p.id);
+    storeActions.refreshDirectory();
+    storeActions.refreshGitStatus();
+  };
+
+  // Runs the queued tab copy/move once the user confirms replacing the existing
+  // destination item. A move is done in the shell (so a same-named folder merges),
+  // then the tab is re-pointed to its new path.
+  const commitTabConflict = async () => {
+    const p = pendingConflict;
+    setPendingConflict(null);
+    if (!p) return;
+    const name = p.path.split('/').pop() || p.path;
+    await runCopyMove(p.action, [{ path: p.path, isDir: false, name }], p.dest);
+    if (p.action === 'move') storeActions.repointPath(p.path, `${p.dest.replace(/\/+$/, '')}/${name}`);
     storeActions.refreshDirectory();
     storeActions.refreshGitStatus();
   };
@@ -319,7 +348,7 @@ export const Header: React.FC = () => {
 
   const handleNewFile = () => {
     setShowDropdown(false);
-    storeActions.createNewFile();
+    window.dispatchEvent(new CustomEvent('app:new-file-dialog'));
   };
 
   const handleOpenFile = async () => {
@@ -716,6 +745,13 @@ export const Header: React.FC = () => {
         </div>,
         document.body,
       )}
+      <ConflictConfirmDialog
+        open={pendingConflict !== null}
+        action={pendingConflict?.action ?? 'copy'}
+        conflicts={pendingConflict?.conflicts ?? []}
+        onCancel={() => { setPendingConflict(null); storeActions.focusEditor(); }}
+        onConfirm={() => { void commitTabConflict(); storeActions.focusEditor(); }}
+      />
     </header>
   );
 };

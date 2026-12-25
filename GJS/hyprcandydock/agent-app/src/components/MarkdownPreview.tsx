@@ -1,7 +1,8 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { MermaidDiagram } from './MermaidDiagram';
+import { CodeBlock } from './CodeBlock';
 import { diffLines, isDiffLang } from './DiffCode';
 import { storeActions } from '../store';
 import { getMediaUrl } from '../utils/media';
@@ -45,6 +46,19 @@ export const MarkdownPreview: React.FC<{ content: string; filePath?: string }> =
   hiRef.current = 0;  // heading render order == parse order, each render
   const scrollRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
+  // Hovering the left outline rail (or the panel itself) reveals a right-side
+  // headings container; a short close delay lets the pointer cross the gap.
+  const [tocOpen, setTocOpen] = useState(false);
+  const closeTimer = useRef<number | null>(null);
+  const openToc = () => {
+    if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; }
+    setTocOpen(true);
+  };
+  const scheduleClose = () => {
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    closeTimer.current = window.setTimeout(() => setTocOpen(false), 240);
+  };
+  useEffect(() => () => { if (closeTimer.current) clearTimeout(closeTimer.current); }, []);
 
   // Map a link/image target to an absolute local path, or null when it is
   // remote / an anchor / unresolvable (no base dir for relative targets).
@@ -76,15 +90,16 @@ export const MarkdownPreview: React.FC<{ content: string; filePath?: string }> =
   };
 
   return (
-    <div className="md-preview-scroll" ref={scrollRef} onScroll={onScroll}>
+    <div className="md-preview-wrap">
+      <div className="md-preview-scroll" ref={scrollRef} onScroll={onScroll}>
       {headings.length > 0 && (
-        <nav className="md-outline-rail" aria-label="Document outline">
+        <nav className="md-outline-rail" aria-label="Document outline" onMouseEnter={openToc} onMouseLeave={scheduleClose}>
           {headings.map((h, i) => (
             <button
               key={`${h.slug}_${i}`}
               type="button"
               className={`md-outline-dash md-outline-l${h.level} ${i === active ? 'md-outline-active' : ''}`}
-              title={h.text}
+              aria-label={h.text}
               onClick={() => document.getElementById(h.slug)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
             />
           ))}
@@ -129,8 +144,11 @@ export const MarkdownPreview: React.FC<{ content: string; filePath?: string }> =
               if (isDiffLang(match?.[1])) {
                 return <code className="md-diff">{diffLines(String(children))}</code>;
               }
-              // Block code keeps the default <pre> wrapper; inline code has no
-              // language class. No extra <pre> here (would nest pre-in-pre).
+              // Fenced block with a language → themed Monaco viewer; inline code
+              // (no language class) stays a plain <code> inside its parent.
+              if (match) {
+                return <CodeBlock code={String(children).replace(/\n$/, '')} lang={match[1]} />;
+              }
               return <code className={className} {...props}>{children}</code>;
             },
           }}
@@ -138,6 +156,24 @@ export const MarkdownPreview: React.FC<{ content: string; filePath?: string }> =
           {content}
         </ReactMarkdown>
       </div>
+      </div>
+      {tocOpen && headings.length > 0 && (
+        <aside className="md-toc-panel" onMouseEnter={openToc} onMouseLeave={scheduleClose} aria-label="Headings">
+          <div className="md-toc-title">Contents</div>
+          <ul className="md-toc-list">
+            {headings.map((h, i) => (
+              <li key={`${h.slug}_${i}`} className={`md-toc-item md-toc-l${h.level}${i === active ? ' is-active' : ''}`}>
+                <button
+                  type="button"
+                  onClick={() => document.getElementById(h.slug)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                >
+                  {h.text}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      )}
     </div>
   );
 };

@@ -1598,6 +1598,23 @@ textarea {
   color: var(--text-primary);
 }
 
+/* Multi-select checkbox (Files + Project tree rows). Only rendered while the
+   sidebar is in select mode; the checked row gets a subtle accent tint. */
+.tree-check {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-right: 1px;
+  cursor: pointer;
+  line-height: 0;
+}
+.tree-check-off { color: var(--text-muted, #8da8b5); }
+.tree-check-on { color: var(--matugen-primary, #a0c9dc); }
+.sidebar-tree-item.is-checked,
+.sidebar-file-row.is-checked {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 16%, transparent);
+}
+
 .sidebar-file-row.keyboard-selected,
 .sidebar-tree-item.keyboard-selected {
   background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 18%, rgba(255, 255, 255, 0.08));
@@ -2209,6 +2226,38 @@ textarea {
   color: var(--text-secondary);
 }
 
+/* Merge/replace conflict list inside the copy/move confirmation dialog. */
+.conflict-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 200px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.conflict-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.conflict-item.merge svg { color: var(--accent-cyan, #a0c9dc); }
+.conflict-item.replace svg { color: var(--accent-red, #f8afa6); }
+.conflict-item b { color: var(--text-primary); font-weight: 600; }
+
+/* Small header line inside the sidebar file context menu ("N selected"). */
+.menu-section-label {
+  padding: 2px 8px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted, #8da8b5);
+}
+
 .agent-dialog-input {
   width: 100%;
   padding: 7px 10px;
@@ -2493,15 +2542,98 @@ textarea {
 
 /* Rendered markdown preview surface (reuses .markdown-body typography).
    Flex row so the outline rail can sit sticky at the left of the scroll. */
-.md-preview-scroll {
+.md-preview-wrap {
   position: relative;
-  display: flex;
-  align-items: flex-start;
   width: 100%;
   height: 100%;
+}
+
+.md-preview-scroll {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
   overflow-y: auto;
   padding: 28px 36px 48px 14px;
 }
+
+/* Headings container revealed by hovering the left outline rail. It sits just
+   to the RIGHT of the rail (replacing the old per-dash native tooltip) and
+   reuses the exact preview-body palette (h1 / h2 / h3-h4) so the TOC reads as a
+   colour-matched mirror of the document structure. */
+.md-toc-panel {
+  position: absolute;
+  top: 40px;
+  left: 48px;
+  z-index: 6;
+  width: 232px;
+  max-height: calc(100% - 64px);
+  overflow-y: auto;
+  padding: 10px 6px 10px 4px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--matugen-primary, #a0c9dc) 26%, transparent);
+  background: color-mix(in srgb, var(--matugen-surface, #0c1014) 92%, #000);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.4);
+  animation: md-toc-in var(--transition-fast, 0.15s ease);
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 40%, transparent) transparent;
+}
+
+.md-toc-panel::-webkit-scrollbar { width: 7px; }
+.md-toc-panel::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 40%, transparent);
+  border-radius: var(--radius-full);
+}
+
+@keyframes md-toc-in {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.md-toc-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted, rgba(140, 168, 182, 0.7));
+  padding: 2px 12px 8px;
+}
+
+.md-toc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.md-toc-item button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  padding: 4px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background var(--transition-fast, 0.15s ease);
+}
+
+.md-toc-item button:hover { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 14%, transparent); }
+.md-toc-item.is-active button { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 22%, transparent); }
+
+.md-toc-l1 > button { color: var(--wallust-color5, #e5c07b); font-weight: 700; font-size: 12.5px; }
+.md-toc-l2 > button { color: var(--wallust-color2, #e5c07b); font-weight: 600; padding-left: 22px; }
+.md-toc-l3 > button { color: var(--wallust-color3, #e5c07b); padding-left: 32px; }
+.md-toc-l4 > button { color: var(--wallust-color3, #e5c07b); padding-left: 42px; }
+.md-toc-l5 > button { color: var(--text-secondary, #8da8b5); padding-left: 52px; }
+.md-toc-l6 > button { color: var(--text-secondary, #8da8b5); padding-left: 62px; }
 
 .md-preview-body {
   flex: 1;
@@ -3561,6 +3693,93 @@ textarea {
 
 .diff-card-editor {
   border-top: 1px solid color-mix(in srgb, var(--matugen-primary, #a0c9dc) 16%, transparent);
+}
+
+/* ── Read-only code card (markdown fenced blocks) ──────────────────────
+   Same silhouette as .diff-card but wraps a single read-only Monaco editor
+   showing just the code. Used by the canvas markdown preview and the chat
+   task-complete summary. */
+.code-card {
+  margin: 10px 0;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--matugen-primary, #a0c9dc) 26%, transparent);
+  background: color-mix(in srgb, var(--matugen-surface, #0c1014) 82%, transparent);
+  overflow: hidden;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.22);
+}
+
+.code-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  user-select: none;
+  background: color-mix(in srgb, var(--matugen-surface-variant, #40484c) 15%, transparent);
+}
+
+.code-card-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.code-card-lang {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.code-card-lines {
+  font-size: 10.5px;
+  color: var(--text-muted, rgba(140, 168, 182, 0.7));
+  font-family: var(--font-mono);
+}
+
+.code-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.code-card-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  color: var(--text-secondary, #8da8b5);
+  background: transparent;
+  transition: filter var(--transition-fast), background var(--transition-fast);
+}
+
+.code-card-icon-btn:hover {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 16%, transparent);
+  color: var(--matugen-primary, #a0c9dc);
+}
+
+.code-card-body {
+  border-top: 1px solid color-mix(in srgb, var(--matugen-primary, #a0c9dc) 16%, transparent);
+  overflow: hidden;
+}
+
+.code-card-fallback {
+  margin: 0;
+  padding: 8px 12px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-code, #b5d4e0);
+  white-space: pre;
 }
 
 /* ── Composer ────────────────────────────────────────────────────────── */
@@ -6815,12 +7034,17 @@ textarea {
   color: var(--wallust-color3, #e5c07b);
 }
 
-/* Section separators: ONE wallust rule ABOVE each section title; the next
-   title's top rule closes the previous section, so no bottom rule. */
-.markdown-body h1,
+/* Section separators: both H1 (document title) and H2 (section title) close
+   themselves with a rule BELOW the heading, so the line reads as an underline
+   rather than a top border. */
+.markdown-body h1 {
+  border-bottom: 1px solid color-mix(in srgb, var(--wallust-color4, #56b6c2) 45%, transparent);
+  padding: 0 0 0.3em;
+}
+
 .markdown-body h2 {
-  border-top: 1px solid color-mix(in srgb, var(--wallust-color4, #56b6c2) 45%, transparent);
-  padding: 0.3em 0 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--wallust-color4, #56b6c2) 45%, transparent);
+  padding: 0 0 0.3em;
 }
 
 /* Source documents often put a `---` rule immediately before a section
@@ -7438,6 +7662,141 @@ textarea {
   line-height: 1.45;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* ── Office / PDF mini preview (Sidebar + workspace file picker panes) ──────
+   A glanceable thumbnail, not the editing canvas. Chrome (the kind tag) uses the
+   live matugen palette; the rendered content sits on neutral paper so a document,
+   spreadsheet grid or PDF page reads exactly as it would in a real viewer, not
+   tinted by the wallpaper. */
+.office-mini {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.office-mini-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--matugen-primary, #a0c9dc);
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--matugen-primary, #a0c9dc) 28%, transparent);
+}
+
+.office-mini-status {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  text-align: center;
+  padding: 12px;
+}
+
+.office-mini-status.error {
+  color: var(--accent-red, #e06c75);
+}
+
+.office-mini-empty {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  padding: 12px;
+  text-align: center;
+}
+
+.office-mini-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-radius: 8px;
+  background: #f5f6f8;
+  color: #1a1a1a;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.28) transparent;
+}
+
+.office-mini-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.office-mini-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.28);
+  border-radius: 8px;
+}
+
+.office-mini-pdf {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #fff;
+}
+
+/* Rendered document excerpt (mammoth HTML). */
+.office-mini-doc {
+  padding: 12px 14px;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.office-mini-doc h1,
+.office-mini-doc h2,
+.office-mini-doc h3,
+.office-mini-doc h4 {
+  margin: 0.4em 0 0.25em;
+  line-height: 1.25;
+}
+
+.office-mini-doc p {
+  margin: 0 0 0.6em;
+}
+
+.office-mini-doc img {
+  max-width: 100%;
+  height: auto;
+}
+
+.office-mini-doc ul,
+.office-mini-doc ol {
+  margin: 0 0 0.6em 1.2em;
+  padding: 0;
+}
+
+.office-mini-doc a {
+  color: #1a5fb4;
+}
+
+/* Spreadsheet grid (SheetJS sheet_to_html). */
+.office-mini-table {
+  padding: 6px;
+  font: 11px/1.35 system-ui, sans-serif;
+}
+
+.office-mini-table table {
+  border-collapse: collapse;
+}
+
+.office-mini-table td,
+.office-mini-table th {
+  border: 1px solid #cfd4da;
+  padding: 2px 6px;
+  white-space: nowrap;
+  color: #1a1a1a;
 }
 
 .ws-fd-footer {

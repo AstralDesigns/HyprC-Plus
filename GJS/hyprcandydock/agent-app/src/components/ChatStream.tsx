@@ -19,6 +19,7 @@ import { agentEngine } from '../engine/agent-engine';
 import { ImageLightboxModal } from './ImageLightboxModal';
 import { PromptContextMenu } from './PromptContextMenu';
 import { MermaidDiagram } from './MermaidDiagram';
+import { CodeBlock } from './CodeBlock';
 import { diffLines, isDiffLang } from './DiffCode';
 import { DiffPreviewModal } from './DiffPreviewModal';
 
@@ -382,15 +383,25 @@ const renderMarkdown = (content: string, summaryMode?: boolean | string, selecti
         remarkPlugins={[remarkGfm]}
         components={{
           ...(isSummary ? {
-            // In summary mode render fenced code blocks with Monaco-like theming.
-            // Inject data-lang so the CSS ::before rule can show the language label.
+            // In summary mode, fenced blocks with a real language render through
+            // the themed read-only Monaco CodeBlock (mirrors the canvas markdown
+            // preview). mermaid + diff keep their dedicated code-child renderers,
+            // so we only intercept here when the language is neither.
             pre({ node, children, ...props }: any) {
-              // Extract language from child code element's className (language-xxx)
+              const codeEl = (node?.children || []).find((c: any) => c.tagName === 'code');
               let lang = '';
-              const childEl = (node?.children || []).find((c: any) => c.tagName === 'code');
-              if (childEl) {
-                const cls: string = childEl.properties?.className?.[0] || '';
-                lang = cls.replace('language-', '');
+              if (codeEl) {
+                const cls: string = (codeEl.properties?.className || []).join(' ');
+                lang = (cls.match(/language-([\w-]+)/) || [])[1] || '';
+              }
+              if (lang && lang !== 'mermaid' && !isDiffLang(lang)) {
+                let text = '';
+                const walk = (n: any) => {
+                  if (n.type === 'text') { text += n.value; return; }
+                  (n.children || []).forEach(walk);
+                };
+                walk(codeEl);
+                return <CodeBlock code={text.replace(/\n$/, '')} lang={lang} />;
               }
               return (
                 <pre data-lang={lang || undefined} {...props}>

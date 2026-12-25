@@ -29,6 +29,7 @@ import {
 import { bridge } from '../bridge';
 import { getStore, setStore, storeActions, useStoreSelector } from '../store';
 import { getMediaUrl } from '../utils/media';
+import { OfficeMiniPreview, officePreviewKind } from './office/OfficeMiniPreview';
 
 export interface WorkspaceFileDialogOptions {
   title?: string;
@@ -426,6 +427,14 @@ export const WorkspaceFileDialog: React.FC = () => {
     }
     const ext = extOf(selectedEntry.name);
     if (IMAGE_EXTS.has(ext) || VIDEO_EXTS.has(ext) || AUDIO_EXTS.has(ext)) {
+      setPreviewText('');
+      setPreviewError('');
+      setPreviewLoading(false);
+      return;
+    }
+    // Office/PDF are rendered by OfficeMiniPreview (real import), not the text
+    // sniff — reading a binary as UTF-8 here would only produce garbage.
+    if (officePreviewKind(ext)) {
       setPreviewText('');
       setPreviewError('');
       setPreviewLoading(false);
@@ -959,6 +968,7 @@ export const WorkspaceFileDialog: React.FC = () => {
   const isSelectedImg = Boolean(selectedEntry && !selectedEntry.isDir && IMAGE_EXTS.has(selectedExt));
   const isSelectedVid = Boolean(selectedEntry && !selectedEntry.isDir && VIDEO_EXTS.has(selectedExt));
   const isSelectedAud = Boolean(selectedEntry && !selectedEntry.isDir && AUDIO_EXTS.has(selectedExt));
+  const isSelectedOffice = Boolean(selectedEntry && !selectedEntry.isDir && officePreviewKind(selectedExt));
 
   return createPortal(
     <div className="agent-dialog-overlay" onPointerDown={() => close(null)}>
@@ -1322,6 +1332,14 @@ export const WorkspaceFileDialog: React.FC = () => {
                   controls
                   style={{ width: '100%', marginTop: '8px' }}
                 />
+              </div>
+            ) : isSelectedOffice ? (
+              <div className="ws-fd-preview-text-wrap">
+                <div className="ws-fd-preview-caption">
+                  <span>{selectedEntry.name}</span>
+                  <span>{formatSize(selectedEntry.size)}</span>
+                </div>
+                <OfficeMiniPreview path={selectedEntry.path} ext={selectedExt} size={selectedEntry.size} />
               </div>
             ) : (
               <div className="ws-fd-preview-text-wrap">

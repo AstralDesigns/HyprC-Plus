@@ -31,6 +31,9 @@ import {
   HardDrive,
   Usb,
   LogOut,
+  ListChecks,
+  CheckSquare,
+  Square,
 } from 'lucide-react';
 import { useStore, setStore, getStore, storeActions, FileSystemItem } from '../store';
 import { bridge } from '../bridge';
@@ -38,6 +41,9 @@ import { fileStatusClass, fileStatusLetter, buildFolderStatus } from '../utils/g
 import { FileIcon } from '../utils/fileIcons';
 import { RenameDialog } from './RenameDialog';
 import { getMediaUrl } from '../utils/media';
+import { OfficeMiniPreview, officePreviewKind } from './office/OfficeMiniPreview';
+import { ConflictConfirmDialog } from './ConflictConfirmDialog';
+import { detectCopyMoveConflicts, runCopyMove, type CopyMoveConflict, type OpEntry } from '../utils/fileOps';
 
 // ── Storage device types ──────────────────────────────────────────────────────
 interface StorageDevice {
@@ -265,7 +271,8 @@ export const Sidebar: React.FC = () => {
   const [loadingProject, setLoadingProject] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; entry: ProjectEntry } | null>(null);
   // In-app themed delete confirmation (QtWebEngine can't reliably show window.confirm).
-  const [pendingDelete, setPendingDelete] = useState<ProjectEntry | null>(null);
+  // Holds one entry for a single delete, or the whole checked set for a bulk delete.
+  const [pendingDelete, setPendingDelete] = useState<OpEntry[] | null>(null);
   // In-app rename prompt (shared RenameDialog) for a tree entry.
   const [pendingRename, setPendingRename] = useState<ProjectEntry | null>(null);
   // Nautilus-style recursive search matches, surfaced as a flat top section.
@@ -274,6 +281,16 @@ export const Sidebar: React.FC = () => {
   // Folder the project tree should scroll to + flash after a search "jump to".
   const [revealPath, setRevealPath] = useState<string | null>(null);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  // Multi-select: entered from the context menu's "Select" item. While on, rows
+  // show a checkbox and clicking toggles membership instead of opening; a further
+  // right-click runs Copy/Move/Delete across every checked entry.
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState<Map<string, OpEntry>>(new Map());
+  // A pending copy/move that hit name collisions at the destination, awaiting the
+  // merge/replace confirmation. Null when nothing is queued.
+  const [pendingConflict, setPendingConflict] = useState<
+    { action: 'copy' | 'move'; entries: OpEntry[]; dest: string; conflicts: CopyMoveConflict[] } | null
+  >(null);
 
   // Close context menu on outside press, blur, or Escape (matching StorageStrip & tab-context-menu)
   useEffect(() => {
@@ -455,27 +472,73 @@ export const Sidebar: React.FC = () => {
     }
   };
 
+  // Toggle one row's membership in the multi-selection.
+  const toggleSelected = (entry: ProjectEntry) => {
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (next.has(entry.path)) next.delete(entry.path);
+      else next.set(entry.path, { path: entry.path, isDir: entry.isDir, name: entry.name });
+      return next;
+    });
+  };
+  // "Select" from the menu: enter select mode with this row already checked.
+  const beginSelect = (entry: ProjectEntry) => {
+    setSelectMode(true);
+    setSelected(new Map([[entry.path, { path: entry.path, isDir: entry.isDir, name: entry.name }]]));
+  };
+  const clearSelection = () => { setSelectMode(false); setSelected(new Map()); };
+
+  // Entries an action applies to: the checked set while multi-selecting (the
+  // right-clicked row joins it if not already checked), else just that row.
+  const actionTargets = (entry: ProjectEntry): OpEntry[] => {
+    if (selectMode && selected.size) {
+      if (!selected.has(entry.path)) {
+        const next = new Map(selected);
+        next.set(entry.path, { path: entry.path, isDir: entry.isDir, name: entry.name });
+        setSelected(next);
+        return [...next.values()];
+      }
+      return [...selected.values()];
+    }
+    return [{ path: entry.path, isDir: entry.isDir, name: entry.name }];
+  };
+
   const runFileAction = async (action: 'copy' | 'move' | 'delete' | 'rename' | 'copy-path') => {
     const entry = contextMenu?.entry;
     setContextMenu(null);
     if (!entry) return;
     if (action === 'copy-path') { void bridge.copyToClipboard(entry.path); return; }
-    if (action === 'delete') { setPendingDelete(entry); return; }
     if (action === 'rename') { setPendingRename(entry); return; }
+    if (action === 'delete') { setPendingDelete(actionTargets(entry)); return; }
     if (action === 'copy' || action === 'move') {
+      const targets = actionTargets(entry);
       const destination = await bridge.openFileDialog({ directory: true, currentFolder: navFolder(), origin: 'sidebar' });
       if (!destination) return;
-      await bridge.execCommand(`${action === 'copy' ? 'cp -R' : 'mv'} ${shellQuote(entry.path)} ${shellQuote(destination)}`, navFolder() || undefined);
-      await refreshAfterMutation(entry.path, destination);
+      const conflicts = await detectCopyMoveConflicts(targets, destination);
+      if (conflicts.length) { setPendingConflict({ action, entries: targets, dest: destination, conflicts }); return; }
+      await runCopyMove(action, targets, destination);
+      await refreshAfterMutation(targets[0].path, destination);
+      clearSelection();
     }
   };
 
+  // Runs the queued copy/move once the user confirms merging/replacing collisions.
+  const commitConflict = async () => {
+    const p = pendingConflict;
+    setPendingConflict(null);
+    if (!p) return;
+    await runCopyMove(p.action, p.entries, p.dest);
+    await refreshAfterMutation(p.entries[0].path, p.dest);
+    clearSelection();
+  };
+
   const confirmDelete = async () => {
-    const entry = pendingDelete;
+    const list = pendingDelete;
     setPendingDelete(null);
-    if (!entry) return;
-    await bridge.execCommand(`rm -rf -- ${shellQuote(entry.path)}`, navFolder() || undefined);
-    await refreshAfterMutation(entry.path);
+    if (!list || !list.length) return;
+    for (const en of list) await bridge.execCommand(`rm -rf -- ${shellQuote(en.path)}`, navFolder() || undefined);
+    for (const en of list) await refreshAfterMutation(en.path);
+    clearSelection();
   };
 
   // Rename keeps the entry in place: swap only the leaf name under its current
@@ -795,6 +858,7 @@ export const Sidebar: React.FC = () => {
   const previewIsImg = Boolean(previewEntry && !previewEntry.isDir && PREVIEW_IMAGE_EXTS.has(previewExt));
   const previewIsVid = Boolean(previewEntry && !previewEntry.isDir && PREVIEW_VIDEO_EXTS.has(previewExt));
   const previewIsAud = Boolean(previewEntry && !previewEntry.isDir && PREVIEW_AUDIO_EXTS.has(previewExt));
+  const previewIsOffice = Boolean(previewEntry && !previewEntry.isDir && officePreviewKind(previewExt));
 
   const [previewText, setPreviewText] = useState('');
   const [previewError, setPreviewError] = useState('');
@@ -807,6 +871,14 @@ export const Sidebar: React.FC = () => {
   const previewSize = previewEntry?.size ?? 0;
   useEffect(() => {
     if (!previewPath || previewIsDir || previewIsImg || previewIsVid || previewIsAud) {
+      setPreviewText('');
+      setPreviewError('');
+      setPreviewLoading(false);
+      return;
+    }
+    // Office/PDF get a real import render via OfficeMiniPreview; the text sniff
+    // would only read binary garbage, so skip it here.
+    if (previewIsOffice) {
       setPreviewText('');
       setPreviewError('');
       setPreviewLoading(false);
@@ -836,7 +908,7 @@ export const Sidebar: React.FC = () => {
         if (!cancelled) setPreviewLoading(false);
       });
     return () => { cancelled = true; };
-  }, [previewPath, previewIsDir, previewSize, previewIsImg, previewIsVid, previewIsAud]);
+  }, [previewPath, previewIsDir, previewSize, previewIsImg, previewIsVid, previewIsAud, previewIsOffice]);
 
   // Keep selection valid as items change; scroll newly selected items into view.
   useEffect(() => {
@@ -892,6 +964,14 @@ export const Sidebar: React.FC = () => {
   const handleKeyDown = (e: React.KeyboardEvent) => {
     const isModifier = e.ctrlKey || e.metaKey || e.altKey;
     const isTargetInput = (e.target as HTMLElement)?.tagName === 'INPUT';
+
+    // Escape leaves multi-select (checked rows are discarded, normal clicking resumes).
+    if (e.key === 'Escape' && selectMode) {
+      e.preventDefault();
+      e.stopPropagation();
+      clearSelection();
+      return;
+    }
 
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'h') {
       e.preventDefault();
@@ -957,12 +1037,11 @@ export const Sidebar: React.FC = () => {
         if (item) {
           e.preventDefault();
           e.stopPropagation();
-          setPendingDelete({
+          setPendingDelete([{
             name: item.path.split('/').pop() || item.path,
             isDir: item.isDir,
-            size: 0,
             path: item.path,
-          });
+          }]);
           return;
         }
       }
@@ -1052,6 +1131,19 @@ export const Sidebar: React.FC = () => {
     }
   }, [store.sidebarVisible, store.sidebarMode]);
 
+  // Leading checkbox shown on every row while multi-selecting. Clicking it (or the
+  // row) toggles membership; the row's normal open/navigate action is suppressed.
+  const selectBox = (entry: ProjectEntry): React.ReactNode =>
+    selectMode ? (
+      <span
+        className="tree-check"
+        onClick={(e) => { e.stopPropagation(); toggleSelected(entry); }}
+        title="Toggle selection"
+      >
+        {selected.has(entry.path) ? <CheckSquare size={14} className="tree-check-on" /> : <Square size={14} className="tree-check-off" />}
+      </span>
+    ) : null;
+
   const renderProjectEntry = (entry: ProjectEntry, depth: number): React.ReactNode => {
     if (!store.showProjectDotfiles && entry.name.startsWith('.')) {
       return null;
@@ -1068,12 +1160,13 @@ export const Sidebar: React.FC = () => {
     return (
       <React.Fragment key={entry.path}>
         <div
-          className={`sidebar-tree-item ${selectedPath === entry.path ? 'keyboard-selected' : ''}`}
+          className={`sidebar-tree-item ${selectedPath === entry.path ? 'keyboard-selected' : ''}${selectMode && selected.has(entry.path) ? ' is-checked' : ''}`}
           data-tree-path={entry.path}
           data-nav-path={entry.path}
           style={{ paddingLeft: `${8 + depth * 12}px` }}
           onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setContextMenu({ x: event.clientX, y: event.clientY, entry }); }}
           onClick={() => {
+            if (selectMode) { toggleSelected(entry); sidebarPanelRef.current?.focus({ preventScroll: true }); return; }
             setSelectedPath(entry.path);
             sidebarPanelRef.current?.focus({ preventScroll: true });
             if (entry.isDir) toggleProjectFolder(entry.path);
@@ -1085,6 +1178,8 @@ export const Sidebar: React.FC = () => {
           ) : (
             <span className="tree-arrow-spacer" />
           )}
+
+          {selectBox(entry)}
 
           {entry.isDir ? (
             isExpanded ? <FolderOpen size={13} color="var(--accent-yellow)" /> : <Folder size={13} color="var(--accent-yellow)" />
@@ -1262,8 +1357,9 @@ export const Sidebar: React.FC = () => {
                     <div
                       key={entry.path}
                       data-nav-path={entry.path}
-                      className={`sidebar-file-row sidebar-search-row ${selectedPath === entry.path ? 'keyboard-selected' : ''}`}
+                      className={`sidebar-file-row sidebar-search-row ${selectedPath === entry.path ? 'keyboard-selected' : ''}${selectMode && selected.has(entry.path) ? ' is-checked' : ''}`}
                       onClick={() => {
+                        if (selectMode) { toggleSelected(entry); sidebarPanelRef.current?.focus({ preventScroll: true }); return; }
                         setSelectedPath(entry.path);
                         sidebarPanelRef.current?.focus({ preventScroll: true });
                         handleSearchEntryClick(entry);
@@ -1271,6 +1367,7 @@ export const Sidebar: React.FC = () => {
                       onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setContextMenu({ x: event.clientX, y: event.clientY, entry }); }}
                       title={entry.path}
                     >
+                      {selectBox(entry)}
                       {getFileIcon(entry.name, entry.isDir)}
                       <span className="file-row-name">{entry.name}</span>
                       <span className="file-row-relpath">{entry.relPath}</span>
@@ -1283,12 +1380,14 @@ export const Sidebar: React.FC = () => {
             ) : (
               filteredFiles.map(item => {
                 const inContext = isFileInContext(item.path);
+                const opEntry: ProjectEntry = { name: item.name, isDir: item.type === 'folder', size: item.size || 0, path: item.path };
                 return (
                   <div
                     key={item.path}
                     data-nav-path={item.path}
-                    className={`sidebar-file-row ${selectedPath === item.path ? 'keyboard-selected' : ''}`}
+                    className={`sidebar-file-row ${selectedPath === item.path ? 'keyboard-selected' : ''}${selectMode && selected.has(item.path) ? ' is-checked' : ''}`}
                     onClick={() => {
+                      if (selectMode) { toggleSelected(opEntry); sidebarPanelRef.current?.focus({ preventScroll: true }); return; }
                       setSelectedPath(item.path);
                       sidebarPanelRef.current?.focus({ preventScroll: true });
                       if (item.type === 'folder') {
@@ -1297,8 +1396,9 @@ export const Sidebar: React.FC = () => {
                         storeActions.openFileByPath(item.path);
                       }
                     }}
-                    onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setContextMenu({ x: event.clientX, y: event.clientY, entry: { name: item.name, isDir: item.type === 'folder', size: item.size || 0, path: item.path } }); }}
+                    onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setContextMenu({ x: event.clientX, y: event.clientY, entry: opEntry }); }}
                   >
+                    {selectBox(opEntry)}
                     {getFileIcon(item.name, item.type === 'folder')}
                     <span className="file-row-name" title={item.path}>{item.name}</span>
                     {item.type === 'file' && <span className="file-row-size">{formatSize(item.size)}</span>}
@@ -1377,8 +1477,9 @@ export const Sidebar: React.FC = () => {
                     <div
                       key={entry.path}
                       data-nav-path={entry.path}
-                      className={`sidebar-file-row sidebar-search-row ${selectedPath === entry.path ? 'keyboard-selected' : ''}`}
+                      className={`sidebar-file-row sidebar-search-row ${selectedPath === entry.path ? 'keyboard-selected' : ''}${selectMode && selected.has(entry.path) ? ' is-checked' : ''}`}
                       onClick={() => {
+                        if (selectMode) { toggleSelected(entry); sidebarPanelRef.current?.focus({ preventScroll: true }); return; }
                         setSelectedPath(entry.path);
                         sidebarPanelRef.current?.focus({ preventScroll: true });
                         handleSearchEntryClick(entry);
@@ -1386,6 +1487,7 @@ export const Sidebar: React.FC = () => {
                       onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setContextMenu({ x: event.clientX, y: event.clientY, entry }); }}
                       title={entry.path}
                     >
+                      {selectBox(entry)}
                       {getFileIcon(entry.name, entry.isDir)}
                       <span className="file-row-name">{entry.name}</span>
                       <span className="file-row-relpath">{entry.relPath}</span>
@@ -1437,6 +1539,14 @@ export const Sidebar: React.FC = () => {
               <div className="ws-fd-preview-name">{previewEntry.name}</div>
               <audio src={getMediaUrl(previewEntry.path)} controls style={{ width: '100%', marginTop: '8px' }} />
             </div>
+          ) : previewIsOffice ? (
+            <div className="ws-fd-preview-text-wrap">
+              <div className="ws-fd-preview-caption">
+                <span>{previewEntry.name}</span>
+                <span>{formatSize(previewEntry.size)}</span>
+              </div>
+              <OfficeMiniPreview path={previewEntry.path} ext={previewExt} size={previewEntry.size} />
+            </div>
           ) : (
             <div className="ws-fd-preview-text-wrap">
               <div className="ws-fd-preview-caption">
@@ -1456,21 +1566,41 @@ export const Sidebar: React.FC = () => {
       </div>
       {contextMenu && createPortal(
         (() => {
-          const flipUp = contextMenu.y + 190 > window.innerHeight;
+          const flipUp = contextMenu.y + 240 > window.innerHeight;
           const posStyle: React.CSSProperties = {
-            left: Math.min(contextMenu.x, Math.max(8, window.innerWidth - 180)),
+            left: Math.min(contextMenu.x, Math.max(8, window.innerWidth - 190)),
             ...(flipUp
               ? { bottom: Math.max(8, window.innerHeight - contextMenu.y) }
               : { top: Math.max(8, contextMenu.y) }),
           };
+          const cm = contextMenu.entry;
+          const cmChecked = selected.has(cm.path);
           return (
             <div className="agent-context-menu tab-context-menu" style={posStyle} onPointerDown={(event) => event.stopPropagation()} onContextMenu={(event) => event.preventDefault()}>
-              <button onClick={() => void runFileAction('copy')}><Copy size={12} /> Copy to...</button>
-              <button onClick={() => void runFileAction('move')}><Move size={12} /> Move to...</button>
-              <button onClick={() => void runFileAction('copy-path')}><Clipboard size={12} /> Copy path</button>
-              <div className="menu-separator" />
-              <button onClick={() => void runFileAction('rename')}><PenLine size={12} /> Rename</button>
-              <button className="danger" onClick={() => void runFileAction('delete')}><Trash2 size={12} /> Delete</button>
+              {selectMode ? (
+                <>
+                  <div className="menu-section-label">{selected.size} selected</div>
+                  <button onClick={() => void runFileAction('copy')}><Copy size={12} /> Copy to...</button>
+                  <button onClick={() => void runFileAction('move')}><Move size={12} /> Move to...</button>
+                  <button className="danger" onClick={() => void runFileAction('delete')}><Trash2 size={12} /> Delete</button>
+                  <div className="menu-separator" />
+                  <button onClick={() => { setContextMenu(null); toggleSelected(cm); }}>
+                    {cmChecked ? <CheckSquare size={12} /> : <Square size={12} /> } {cmChecked ? 'Uncheck this row' : 'Check this row'}
+                  </button>
+                  <button onClick={() => { setContextMenu(null); clearSelection(); }}><X size={12} /> Done selecting</button>
+                </>
+              ) : (
+                <>
+                  <button onClick={() => void runFileAction('copy')}><Copy size={12} /> Copy to...</button>
+                  <button onClick={() => void runFileAction('move')}><Move size={12} /> Move to...</button>
+                  <button onClick={() => void runFileAction('copy-path')}><Clipboard size={12} /> Copy path</button>
+                  <div className="menu-separator" />
+                  <button onClick={() => void runFileAction('rename')}><PenLine size={12} /> Rename</button>
+                  <button className="danger" onClick={() => void runFileAction('delete')}><Trash2 size={12} /> Delete</button>
+                  <div className="menu-separator" />
+                  <button onClick={() => { setContextMenu(null); beginSelect(cm); }}><ListChecks size={12} /> Select</button>
+                </>
+              )}
             </div>
           );
         })(),
@@ -1479,11 +1609,18 @@ export const Sidebar: React.FC = () => {
       {pendingDelete && createPortal(
         <div className="agent-dialog-overlay" onPointerDown={() => { setPendingDelete(null); storeActions.focusSidebar(); }}>
           <div className="agent-dialog" onPointerDown={(event) => event.stopPropagation()}>
-            <div className="agent-dialog-title">Delete {pendingDelete.isDir ? 'folder' : 'file'}?</div>
+            <div className="agent-dialog-title">
+              {pendingDelete.length > 1 ? `Delete ${pendingDelete.length} items?` : `Delete ${pendingDelete[0].isDir ? 'folder' : 'file'}?`}
+            </div>
             <div className="agent-dialog-body">
-              <span className="agent-dialog-name">{pendingDelete.name}</span>
-              {!pendingDelete.isDir && <span className="agent-dialog-hint">This removes it from disk. This can't be undone.</span>}
-              {pendingDelete.isDir && <span className="agent-dialog-hint">This recursively removes the folder and everything in it.</span>}
+              <span className="agent-dialog-name">{pendingDelete.map((e) => e.name).join(', ')}</span>
+              <span className="agent-dialog-hint">
+                {pendingDelete.length > 1
+                  ? 'This removes all of them from disk, folders included. This can’t be undone.'
+                  : pendingDelete[0].isDir
+                    ? 'This recursively removes the folder and everything in it.'
+                    : 'This removes it from disk. This can’t be undone.'}
+              </span>
             </div>
             <div className="agent-dialog-actions">
               <button type="button" className="agent-dialog-btn" onClick={() => { setPendingDelete(null); storeActions.focusSidebar(); }}>Cancel</button>
@@ -1499,6 +1636,13 @@ export const Sidebar: React.FC = () => {
         title={pendingRename?.isDir ? 'Rename folder' : 'Rename file'}
         onCancel={() => setPendingRename(null)}
         onSubmit={(newName) => void confirmRename(newName)}
+      />
+      <ConflictConfirmDialog
+        open={pendingConflict !== null}
+        action={pendingConflict?.action ?? 'copy'}
+        conflicts={pendingConflict?.conflicts ?? []}
+        onCancel={() => { setPendingConflict(null); storeActions.focusSidebar(); }}
+        onConfirm={() => { void commitConflict(); storeActions.focusSidebar(); }}
       />
     </div>
   );

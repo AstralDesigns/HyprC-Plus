@@ -6,6 +6,16 @@ import { bridge } from './bridge';
 import { EXTENSION_LANGUAGE_MAP } from './utils/monacoLanguages';
 import { fetchGitStatus, GitFileStatus } from './utils/gitStatus';
 import type { SelectionRef } from './utils/editorClipboard';
+import { importOfficeBytes, importSpreadsheetMeta, importDocumentRich, encodeOfficeBytes, encodeOfficeText, decodeOfficeText, isBinaryOfficePath, arrayBufferToBase64, type SheetRenderMap, type DocDeckTheme } from './components/office/officeInterop';
+
+/** A print job request handed from a canvas to the global OfficePrintDialog. */
+export interface PrintRequest {
+  /** 'pdf' prints the on-disk file directly; the others materialize a print file from `master`. */
+  kind: 'document' | 'spreadsheet' | 'pdf';
+  path?: string;
+  master?: string;
+  title: string;
+}
 
 export interface DiffData {
   filePath: string;
@@ -153,7 +163,10 @@ export interface ModelInfo {
   toolSupport?: boolean;
 }
 
-export type FilePaneType = 'code' | 'markdown' | 'image' | 'video' | 'audio' | 'image-gallery' | 'video-gallery' | 'preview';
+export type FilePaneType = 'code' | 'markdown' | 'image' | 'video' | 'audio' | 'image-gallery' | 'video-gallery' | 'preview' | 'document' | 'spreadsheet' | 'pdf';
+
+/** Which "new file" surface the format popup can produce. */
+export type NewFileFormat = 'code' | 'document' | 'spreadsheet' | 'pdf';
 
 export interface FilePane {
   id: string;
@@ -175,6 +188,30 @@ export interface FilePane {
   externalChanged?: boolean;
   /** Markdown tabs: render a read-only preview instead of the Monaco editor. */
   mdPreview?: boolean;
+  /** Office canvases: 'office' = WYSIWYG user view, 'source' = editable text master (Monaco) the agent diffs. */
+  officeMode?: 'source' | 'office';
+  /** Office canvases backed by a binary file on disk: true so Save re-encodes via officeInterop instead of writing text. */
+  officeBinary?: boolean;
+  /** Office canvases (doc + sheet): view zoom factor, persisted per-pane so it survives tab switches and reloads. */
+  officeZoom?: number;
+  /** Document canvas: ruler unit, persisted per-pane. */
+  officeRulerUnit?: 'cm' | 'in';
+  /** Spreadsheet canvas: index of the active sheet tab, persisted per-pane. */
+  officeSheetActive?: number;
+  /**
+   * Spreadsheet canvas (binary .xlsx import only): display-only geometry captured
+   * once at import — merged regions, custom column widths / row heights, and
+   * cell-anchored images — keyed by sheet name. It never round-trips to the CSV
+   * master or disk; it only drives how the grid is painted. See officeInterop.
+   */
+  officeSheetRender?: SheetRenderMap;
+  /**
+   * Document canvas (binary .docx import only): the file's own theme (representative
+   * body/heading typefaces + default text colour) read once at import so an opened
+   * report renders in its real fonts instead of a generic sans. Display-only; never
+   * round-trips to disk. See officeInterop.
+   */
+  officeDocTheme?: DocDeckTheme;
 }
 
 export interface FileSystemItem {
@@ -687,7 +724,7 @@ function sanitizePersisted(defaultState: AppState, defSession: Session, parsed: 
     selectedFile: null,
     selectedFileContent: null,
     workspaceStartupEnabled: typeof parsed.workspaceStartupEnabled === 'boolean' ? parsed.workspaceStartupEnabled : true,
-    panes: Array.isArray(parsed.panes) ? parsed.panes : [],
+    panes: dedupePanesById(Array.isArray(parsed.panes) ? parsed.panes : []),
     activePaneId: parsed.activePaneId || null,
     // Absent key = first-ever launch (defaults decide); a persisted boolean is the
     // user's own choice and always wins. Both panels ship hidden.
@@ -866,6 +903,10 @@ if (typeof window !== 'undefined') {
 export function setStore(updater: Partial<AppState> | ((prev: AppState) => Partial<AppState>)) {
   const partial = typeof updater === 'function' ? updater(currentState) : updater;
   const next: AppState = { ...currentState, ...partial };
+  // Global invariant: panes always hold unique ids (see dedupePanesById). This
+  // neutralises any append that would otherwise create a duplicate-id pane, which
+  // is what stacks identical office canvases and drives the reported flicker.
+  if (partial.panes && Array.isArray(next.panes)) next.panes = dedupePanesById(next.panes);
   currentState = next;
 
   localMutated = true;
@@ -940,13 +981,52 @@ export function useStoreSelector<T>(selector: (s: AppState) => T, isEqual: (a: T
 
 let untitledCount = 1;
 
+// Collapse a pane list to unique ids (keep first occurrence). Duplicate-id panes
+// are the root cause of the office-canvas stacking bug: every entry whose id
+// equals activePaneId passes the active-only render filter, so N same-id panes
+// mount N full DocumentCanvas DOM trees (rulers / pages "duplicating", elements
+// "carrying over", and constant flicker). Applied centrally in setStore and on
+// load so the store can never hold two panes with the same id.
+function dedupePanesById(panes: FilePane[]): FilePane[] {
+  const seen = new Set<string>();
+  const out: FilePane[] = [];
+  for (const p of panes) {
+    if (seen.has(p.id)) continue;
+    seen.add(p.id);
+    out.push(p);
+  }
+  return out.length === panes.length ? panes : out;
+}
+
+// Allocate an "untitled-<n>.<ext>" id guaranteed not to exist, advancing the
+// shared counter. Used by every new-file path so ids stay unique even across a
+// reload with restored untitled panes.
+function allocUntitledId(panes: FilePane[], ext: string): string {
+  let n = untitledCount;
+  let id = `untitled-${n}.${ext}`;
+  while (panes.some(p => p.id === id)) { n++; id = `untitled-${n}.${ext}`; }
+  untitledCount = n + 1;
+  return id;
+}
+
+// Map an office pane type to its interop kind (null for non-office panes).
+function officeKindOf(type: FilePaneType): 'document' | 'spreadsheet' | null {
+  return type === 'document' ? 'document' : type === 'spreadsheet' ? 'spreadsheet' : null;
+}
+
 // Resolve a file path's display name + Monaco pane type/language purely from its
 // extension (no disk reads). Shared by openFileByPath and saveFileAs so a saved
 // or opened file lands on the right editor mode / tab label.
 function metaFromPath(path: string): { name: string; ext: string; type: FilePaneType; language: string } {
   const name = path.split('/').pop() || path;
   const ext = name.split('.').pop()?.toLowerCase() || '';
+  // Document files persist as universal Word-HTML `.doc`; `.docx`/`.dotx` are
+  // imported (read-only binary). Spreadsheet OOXML is binary too.
+  if (['doc', 'docx', 'dotx', 'docm'].includes(ext)) return { name, ext, type: 'document', language: 'html' };
+  if (['xlsx', 'xls', 'xlsm', 'ods'].includes(ext)) return { name, ext, type: 'spreadsheet', language: 'plaintext' };
   if (ext === 'md') return { name, ext, type: 'markdown', language: 'markdown' };
+  if (ext === 'csv' || ext === 'tsv') return { name, ext, type: 'spreadsheet', language: 'plaintext' };
+  if (ext === 'pdf') return { name, ext, type: 'pdf', language: 'plaintext' };
   if (['png', 'jpg', 'jpeg', 'webp', 'svg', 'gif'].includes(ext)) return { name, ext, type: 'image-gallery', language: 'plaintext' };
   if (['mp4', 'webm', 'mov', 'mkv'].includes(ext)) return { name, ext, type: 'video-gallery', language: 'plaintext' };
   if (['mp3', 'wav', 'ogg', 'flac'].includes(ext)) return { name, ext, type: 'audio', language: 'plaintext' };
@@ -1838,7 +1918,16 @@ export const storeActions = {
       panes: prev.panes.map(p => p.id === paneId ? { ...p, isUnsaved: false, savedContent: pane.content, externalChanged: false } : p),
     }));
     try {
-      const res = await bridge.writeFile(pane.path, pane.content, pane.sudoPassword);
+      const kind = officeKindOf(pane.type);
+      let res: any;
+      if (kind) {
+        const bytes = await encodeOfficeBytes(kind, pane.content, pane.path);
+        res = bytes
+          ? await bridge.writeBinaryFile(pane.path, arrayBufferToBase64(bytes.buffer as ArrayBuffer), pane.sudoPassword)
+          : await bridge.writeFile(pane.path, encodeOfficeText(kind, pane.content), pane.sudoPassword);
+      } else {
+        res = await bridge.writeFile(pane.path, pane.content, pane.sudoPassword);
+      }
       if (res && res.success !== false) {
         // Clear diskMtime so the next poll re-baselines against our own write
         // instead of mistaking it for an external edit and reloading.
@@ -1879,15 +1968,25 @@ export const storeActions = {
       newPath = await bridge.saveFileDialog({ currentFolder, suggestedName: pane.name, title: 'Save As' });
     } catch (e) { console.warn('saveFileAs dialog failed:', e); return; }
     if (!newPath) return;
+    const kind = officeKindOf(pane.type);
     try {
-      const res = await bridge.writeFile(newPath, pane.content);
+      let res: any;
+      if (kind) {
+        const bytes = await encodeOfficeBytes(kind, pane.content, newPath);
+        res = bytes
+          ? await bridge.writeBinaryFile(newPath, arrayBufferToBase64(bytes.buffer as ArrayBuffer))
+          : await bridge.writeFile(newPath, encodeOfficeText(kind, pane.content));
+      } else {
+        res = await bridge.writeFile(newPath, pane.content);
+      }
       if (!res || res.success === false) return;
     } catch (e) { console.error('Failed to save-as file:', e); return; }
     const meta = metaFromPath(newPath);
+    const newBinary = !!(kind && isBinaryOfficePath(newPath, kind));
     setStore(prev => ({
       panes: prev.panes.map(p => p.id === paneId ? {
         ...p, path: newPath, name: (meta.type === 'image-gallery' || meta.type === 'video-gallery') ? galleryFolderLabel(newPath) : meta.name, type: meta.type, language: meta.language,
-        isUnsaved: false, savedContent: pane.content, diskMtime: undefined, externalChanged: false,
+        isUnsaved: false, savedContent: pane.content, diskMtime: undefined, externalChanged: false, officeBinary: newBinary || undefined,
       } : p),
       activePaneId: paneId,
       openFiles: prev.openFiles.includes(newPath) ? prev.openFiles : [...prev.openFiles, newPath],
@@ -1949,6 +2048,27 @@ export const storeActions = {
     }));
     storeActions.refreshGitStatus();
     return true;
+  },
+
+  /**
+   * Re-point open panes from oldPath to newPath WITHOUT touching disk. Used after a
+   * copy/move that already moved the bytes via runCopyMove (folder merge), so the
+   * same tab remapping renamePath applies still happens. Mirrors renamePath's mapping.
+   */
+  repointPath: (oldPath: string, newPath: string): void => {
+    if (!oldPath || !newPath || oldPath === newPath) return;
+    const prefix = oldPath + '/';
+    setStore(prev => ({
+      panes: prev.panes.map(p => {
+        if (p.path === oldPath) return { ...p, path: newPath, name: paneLabelAfterMove(p, newPath), diskMtime: undefined };
+        if (p.path && p.path.startsWith(prefix)) {
+          const np = newPath + p.path.slice(oldPath.length);
+          return { ...p, path: np, name: paneLabelAfterMove(p, np), diskMtime: undefined };
+        }
+        return p;
+      }),
+    }));
+    storeActions.refreshGitStatus();
   },
 
   /** Reload a single open pane's content straight from disk, clearing the
@@ -2066,19 +2186,86 @@ export const storeActions = {
   },
 
   createNewFile: () => {
-    const id = `untitled-${untitledCount++}.ts`;
-    const newPane: FilePane = {
-      id,
-      name: id,
-      type: 'code',
-      content: '',
-      language: 'typescript',
-      isUnsaved: true,
-    };
+    setStore(prev => {
+      const id = allocUntitledId(prev.panes, 'ts');
+      const newPane: FilePane = {
+        id,
+        name: id,
+        type: 'code',
+        content: '',
+        language: 'typescript',
+        isUnsaved: true,
+      };
+      return { panes: [...prev.panes, newPane], activePaneId: id };
+    });
+  },
+
+  // Office-suite "New File" surfaces. Each adopts the canvas's universal native
+  // extension so a Save writes a format any office suite opens: documents are
+  // Word-HTML `.doc` (text), spreadsheets `.xlsx` (binary, encoded from the text
+  // master on save via officeInterop).
+  createOfficeFile: async (format: NewFileFormat) => {
+    if (format === 'code') { storeActions.createNewFile(); return; }
+    if (format === 'pdf') {
+      try {
+        const picked = await bridge.openFileDialog({ directory: false });
+        if (picked) storeActions.openFileByPath(picked);
+      } catch (e) { console.warn('open PDF failed:', e); }
+      return;
+    }
+    let ext = 'doc';
+    let type: FilePaneType = 'document', language = 'markdown', content = '';
+    let officeBinary: boolean | undefined;
+    if (format === 'spreadsheet') {
+      ext = 'xlsx';
+      type = 'spreadsheet'; language = 'plaintext';
+      content = 'A,B,C\n1,2,3\n,,\n';
+      officeBinary = true;
+    } else {
+      ext = 'doc';
+      language = 'html';
+      content = '<h1>Untitled Document</h1>\n<p>Start writing, or ask the agent to draft a section.</p>\n';
+    }
+    setStore(prev => {
+      const id = allocUntitledId(prev.panes, ext);
+      const newPane: FilePane = { id, name: id, type, content, language, isUnsaved: true, officeMode: 'office', ...(officeBinary ? { officeBinary: true } : {}) };
+      return { panes: [...prev.panes, newPane], activePaneId: id };
+    });
+  },
+
+  /** Toggle an office canvas between its WYSIWYG view and the agent-editable text master. */
+  setOfficeMode: (paneId: string, mode: 'source' | 'office') => {
     setStore(prev => ({
-      panes: [...prev.panes, newPane],
-      activePaneId: id,
+      panes: prev.panes.map(p => p.id === paneId ? { ...p, officeMode: mode } : p),
     }));
+  },
+
+  /** Persist view-only canvas settings (zoom, ruler unit, active sheet tab).
+   *  These are chrome preferences, not document content, so they never flip
+   *  isUnsaved — but they ride the whole-pane persisted snapshot, so a pane
+   *  reopens exactly as the user left it across tab switches and reloads. */
+  setOfficeViewSetting: (paneId: string, patch: { officeZoom?: number; officeRulerUnit?: 'cm' | 'in'; officeSheetActive?: number }) => {
+    setStore(prev => ({
+      panes: prev.panes.map(p => p.id === paneId ? { ...p, ...patch } : p),
+    }));
+  },
+
+  /**
+   * Open the custom CUPS print dialog (OfficePrintDialog) for an office pane.
+   * The pane's text master is handed over so the dialog can materialize a
+   * print-ready file (converted to PDF where a converter exists, else HTML).
+   */
+  printOffice: (paneId: string) => {
+    const pane = getStore().panes.find(p => p.id === paneId);
+    if (!pane) return;
+    const kind = officeKindOf(pane.type);
+    if (!kind) return;
+    storeActions.requestPrint({ kind, path: pane.path, master: pane.content, title: pane.name });
+  },
+
+  /** Broadcast a print request; OfficePrintDialog (mounted in App) listens for it. */
+  requestPrint: (req: PrintRequest) => {
+    window.dispatchEvent(new CustomEvent<PrintRequest>('office:print', { detail: req }));
   },
 
   openFileByPath: async (filePath: string) => {
@@ -2156,24 +2343,62 @@ export const storeActions = {
     let content = '';
     let data: any = null;
     let isReadOnly = false;
+    let isOfficeBinary = false;
+    let officeSheetRender: SheetRenderMap | undefined;
+    let officeDocTheme: DocDeckTheme | undefined;
     const isProtected = isPathProtected(filePath);
 
     // text-backed panes read their bytes; image/video galleries also gather
     // sibling media so the gallery surface can page across the folder.
-    if (type === 'markdown' || type === 'code') {
-      try {
-        content = await bridge.readFile(filePath);
-        // Files outside home open as read-only by default; user can unlock via password prompt to edit
-        if (isProtected) {
-          isReadOnly = true;
+    if (type === 'markdown' || type === 'code' || type === 'document' || type === 'spreadsheet') {
+      const officeKind = type === 'document' ? 'document' : type === 'spreadsheet' ? 'spreadsheet' : null;
+      // Binary OOXML/ODF office files are imported down to their text master
+      // (mammoth / SheetJS) rather than read as raw bytes.
+      if (officeKind && isBinaryOfficePath(filePath, officeKind)) {
+        try {
+          if (officeKind === 'document') {
+            // Read the .docx's own fonts/colour once so the page paints like the
+            // source; the editable master stays the plain HTML mammoth returns.
+            const rich = await importDocumentRich(filePath);
+            content = rich.html;
+            officeDocTheme = rich.theme;
+          } else {
+            content = await importOfficeBytes(officeKind, filePath);
+          }
+          // Spreadsheets carry merges / column widths / anchored images that the
+          // CSV master cannot hold; grab them once (best-effort) for rendering.
+          if (officeKind === 'spreadsheet') {
+            try { officeSheetRender = await importSpreadsheetMeta(filePath); } catch { /* view hints optional */ }
+          }
+          isOfficeBinary = true;
+          if (isProtected) isReadOnly = true;
+        } catch (e: any) {
+          const msg = String(e?.message || e || '');
+          if (msg.includes('PERMISSION_DENIED') || msg.includes('Permission denied') || msg.includes('EACCES')) {
+            storeActions.openPasswordPrompt(filePath, undefined, 'file', currentState.sidebarVisible ? 'sidebar' : 'canvas');
+            return;
+          }
+          console.warn('office import failed:', e);
+          content = '';
         }
-      } catch (e: any) {
-        const msg = String(e?.message || e || '');
-        if (msg.includes('PERMISSION_DENIED') || msg.includes('Permission denied') || msg.includes('EACCES')) {
-          storeActions.openPasswordPrompt(filePath, undefined, 'file', currentState.sidebarVisible ? 'sidebar' : 'canvas');
-          return;
+      } else {
+        try {
+          const raw = await bridge.readFile(filePath);
+          // A text document on disk is a universal Word-HTML `.doc`; reduce it to
+          // the editable body master (inverse of encodeOfficeText on save).
+          content = officeKind ? decodeOfficeText(officeKind, raw) : raw;
+          // Files outside home open as read-only by default; user can unlock via password prompt to edit
+          if (isProtected) {
+            isReadOnly = true;
+          }
+        } catch (e: any) {
+          const msg = String(e?.message || e || '');
+          if (msg.includes('PERMISSION_DENIED') || msg.includes('Permission denied') || msg.includes('EACCES')) {
+            storeActions.openPasswordPrompt(filePath, undefined, 'file', currentState.sidebarVisible ? 'sidebar' : 'canvas');
+            return;
+          }
+          console.warn(e);
         }
-        console.warn(e);
       }
     } else if (type === 'image-gallery' || type === 'video-gallery') {
       const dirPath = filePath.substring(0, filePath.lastIndexOf('/')) || '/';
@@ -2202,6 +2427,10 @@ export const storeActions = {
       isReadOnly,
       isUnsaved: false,
       savedContent: content,
+      ...(officeKindOf(type) ? { officeMode: 'office' as const } : {}),
+      ...(isOfficeBinary ? { officeBinary: true } : {}),
+      ...(officeSheetRender ? { officeSheetRender } : {}),
+      ...(officeDocTheme ? { officeDocTheme } : {}),
     };
 
     setStore(prev => ({

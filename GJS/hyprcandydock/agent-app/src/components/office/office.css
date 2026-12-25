@@ -1,0 +1,767 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   office.css — Material-You theming for the agent-app office-suite canvases
+   and the New-File format popup. Every color is drawn from the live Matugen /
+   Wallust tokens (--matugen-*, and the semantic --bg-panel/--text-primary/
+   --accent-cyan aliases derived from them), so the surfaces re-skin instantly
+   when the desktop wallpaper palette changes. No hardcoded chrome.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Shared canvas shell ─────────────────────────────────────────────────── */
+.office-canvas {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-app, #0c1014);
+  color: var(--text-primary, #dce8ee);
+  min-height: 0;
+}
+
+/* ── Shared scrollbars for every office scroll surface ─────────────────────
+   The global 5px translucent scrollbar is easy to miss on the light sheet /
+   paper surfaces, so office canvases get a slightly wider, matugen-tinted
+   thumb that stays visible (not hover-only) while matching the workspace
+   theme tokens. Firefox uses scrollbar-color; Chromium uses the pseudo-eles. */
+.office-doc-scroll,
+.office-sheet-scroll,
+.office-pdf-scroll,
+.office-pdf-thumbs,
+.office-pdf-outline {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 42%, transparent) transparent;
+}
+.office-doc-scroll::-webkit-scrollbar,
+.office-sheet-scroll::-webkit-scrollbar,
+.office-pdf-scroll::-webkit-scrollbar,
+.office-pdf-thumbs::-webkit-scrollbar,
+.office-pdf-outline::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+.office-doc-scroll::-webkit-scrollbar-track,
+.office-sheet-scroll::-webkit-scrollbar-track,
+.office-pdf-scroll::-webkit-scrollbar-track,
+.office-pdf-thumbs::-webkit-scrollbar-track,
+.office-pdf-outline::-webkit-scrollbar-track {
+  background: transparent;
+}
+.office-doc-scroll::-webkit-scrollbar-thumb,
+.office-sheet-scroll::-webkit-scrollbar-thumb,
+.office-pdf-scroll::-webkit-scrollbar-thumb,
+.office-pdf-thumbs::-webkit-scrollbar-thumb,
+.office-pdf-outline::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 42%, transparent);
+  border-radius: var(--radius-full, 999px);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.office-doc-scroll::-webkit-scrollbar-thumb:hover,
+.office-sheet-scroll::-webkit-scrollbar-thumb:hover,
+.office-pdf-scroll::-webkit-scrollbar-thumb:hover,
+.office-pdf-thumbs::-webkit-scrollbar-thumb:hover,
+.office-pdf-outline::-webkit-scrollbar-thumb:hover,
+.office-doc-scroll::-webkit-scrollbar-thumb:active,
+.office-sheet-scroll::-webkit-scrollbar-thumb:active,
+.office-pdf-scroll::-webkit-scrollbar-thumb:active,
+.office-pdf-thumbs::-webkit-scrollbar-thumb:active {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 68%, transparent);
+  background-clip: content-box;
+}
+.office-doc-scroll::-webkit-scrollbar-corner,
+.office-sheet-scroll::-webkit-scrollbar-corner,
+.office-pdf-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.office-toolbar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.08));
+  background: var(--bg-panel, rgba(20,26,32,0.6));
+  flex-wrap: wrap;
+}
+
+.office-format-bar { display: contents; }
+
+.office-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  font-size: 11px;
+  border: 1px solid var(--border-subtle, rgba(255,255,255,0.08));
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary, #8da8b5);
+  cursor: pointer;
+  transition: background .12s, color .12s, border-color .12s;
+}
+.office-icon-btn:hover {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 16%, transparent);
+  color: var(--accent-cyan, #a0c9dc);
+  border-color: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 40%, transparent);
+}
+
+.office-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  font-size: 11px;
+  border: 1px solid var(--border-dim, rgba(255,255,255,0.14));
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-primary, #dce8ee);
+  cursor: pointer;
+  transition: background .12s;
+}
+.office-btn:hover { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 14%, transparent); }
+.office-btn-accent {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 22%, transparent);
+  border-color: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 55%, transparent);
+  color: var(--matugen-on-primary-container, #bde9fa);
+}
+.office-btn-accent:hover { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 32%, transparent); }
+
+.office-zoom-label, .office-pdf-pages {
+  font-size: 11px;
+  color: var(--text-muted, rgba(140,168,182,0.5));
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 4px;
+}
+
+/* ── Agent proposed-edit banner ──────────────────────────────────────────── */
+.office-edit-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  background: color-mix(in srgb, var(--matugen-secondary-container, #334a54) 45%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--matugen-primary, #a0c9dc) 35%, transparent);
+  font-size: 12px;
+}
+.office-edit-banner-icon { color: var(--accent-cyan, #a0c9dc); }
+.office-edit-banner-text { flex: 1; }
+.office-diff-add { color: var(--accent-green, #327081); margin-left: 6px; }
+.office-diff-del { color: var(--accent-red, #f8afa6); margin-left: 4px; }
+.office-edit-banner-actions { display: flex; gap: 6px; }
+
+/* ── Command cluster + Office/Source view toggle (app chrome, themed) ─────── */
+.office-chrome-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+
+/* ── Source view: the raw agent-editable master (code-styled, still chrome) ─ */
+.office-source { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.office-source-tag {
+  padding: 5px 12px;
+  font-size: 10.5px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--text-muted, rgba(140,168,182,0.5));
+  background: var(--bg-panel, rgba(20,26,32,0.6));
+  border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.08));
+}
+.office-source-text {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  resize: none;
+  border: none;
+  outline: none;
+  padding: 16px 18px;
+  box-sizing: border-box;
+  background: var(--bg-code, #080b0e);
+  color: var(--text-code, #b5d4e0);
+  font-family: ui-monospace, 'JetBrainsMono Nerd Font Mono', monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  tab-size: 2;
+}
+
+/* ── Shared toolbar building blocks (grouped command bar) ─────────────────── */
+.office-format-bar-wrap { flex-wrap: wrap; gap: 8px 6px; }
+.office-tool-group {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding-right: 8px; margin-right: 2px;
+  border-right: 1px solid var(--border-subtle, rgba(255,255,255,0.08));
+}
+.office-tool-group:last-child { border-right: none; padding-right: 0; }
+.office-select {
+  height: 26px; padding: 0 6px; font-size: 11px;
+  border: 1px solid var(--border-dim, rgba(255,255,255,0.14));
+  border-radius: 6px; background: rgba(0,0,0,0.22); color: var(--text-primary, #dce8ee);
+  cursor: pointer; outline: none; max-width: 120px;
+}
+.office-select:focus { border-color: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 65%, transparent); }
+.office-select-sm { max-width: 86px; }
+
+/* In-app color swatch popover (never a native QtWebEngine color dialog) */
+.office-swatch-wrap { position: relative; display: inline-flex; }
+.office-swatch-pop {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 60;
+  display: grid; grid-template-columns: repeat(6, 18px); gap: 4px;
+  padding: 8px; border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--matugen-primary, #a0c9dc) 45%, transparent);
+  background: var(--matugen-on-secondary, #1d343c);
+  box-shadow: 0 10px 28px rgba(0,0,0,0.5);
+}
+.office-swatch {
+  width: 18px; height: 18px; border-radius: 4px; cursor: pointer;
+  border: 1px solid rgba(255,255,255,0.18); padding: 0;
+}
+.office-swatch:hover { outline: 2px solid var(--accent-cyan, #a0c9dc); outline-offset: 1px; }
+
+/* ── Status bar (word/char count, filename) ──────────────────────────────── */
+.office-statusbar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 4px 12px; font-size: 11px;
+  color: var(--text-secondary, #8da8b5);
+  background: var(--bg-panel, rgba(20,26,32,0.6));
+  border-top: 1px solid var(--border-subtle, rgba(255,255,255,0.08));
+}
+.office-statusbar-spacer { flex: 1; }
+.office-status-sep { opacity: 0.5; }
+.office-status-tag {
+  padding: 1px 8px; border-radius: 6px; font-size: 10.5px;
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 16%, transparent);
+  color: var(--accent-cyan, #a0c9dc);
+}
+
+/* ── Document canvas (rich text) ─────────────────────────────────────────── */
+.office-doc-scroll { flex: 1; min-height: 0; overflow: auto; padding: 22px; display: flex; justify-content: center; }
+/* When zoomed past the pane width the 8.5in page overflows the flex centre; let
+   the scroll container grow a horizontal scrollbar instead of clipping. */
+.office-doc-scroll { overflow-x: auto; }
+.office-doc-frame { flex: 0 0 auto; }
+/* Frame owns the width so the page renders near letter-width instead of
+   shrink-wrapping to min-content (the old "too slim" docs page). */
+.office-doc-frame { display: flex; align-items: flex-start; gap: 18px; width: 100%; max-width: 900px; }
+.office-doc-column { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+/* Horizontal ruler: indent / first-line / right-margin markers sit OUTSIDE the
+   page (above it), aligned to the page's text column, like Writer / Word. */
+.office-doc-ruler { position: relative; height: 22px; margin: 0 0 10px; }
+.office-doc-ruler-head { position: absolute; left: 2px; top: 50%; transform: translateY(-50%); z-index: 3; }
+.office-unit-btn {
+  width: 30px; height: 18px; font-size: 10px; text-transform: uppercase; letter-spacing: .03em;
+  border: 1px solid var(--border-dim, rgba(255,255,255,0.14)); border-radius: 5px;
+  background: rgba(0,0,0,0.25); color: var(--text-secondary, #8da8b5); cursor: pointer;
+}
+.office-unit-btn:hover { color: var(--accent-cyan, #a0c9dc); border-color: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 55%, transparent); }
+.office-doc-ruler-track {
+  position: absolute; left: 0; right: 0; top: 0; bottom: 0; margin: 0 48px;
+  border: 1px solid var(--border-subtle, rgba(255,255,255,0.1)); border-radius: 4px;
+  background: linear-gradient(var(--bg-panel, rgba(20,26,32,0.6)), var(--bg-panel, rgba(20,26,32,0.6)));
+  overflow: visible;
+}
+.office-ruler-tick {
+  position: absolute; top: 0; bottom: 0; width: 1px;
+  background: color-mix(in srgb, var(--text-muted, #8ca) 40%, transparent);
+}
+.office-ruler-tick.major { background: color-mix(in srgb, var(--text-secondary, #8da8b5) 70%, transparent); }
+.office-ruler-tick.major::after {
+  content: attr(data-x); position: absolute; top: 1px; left: 3px;
+  font-size: 9px; color: var(--text-muted, rgba(140,168,182,0.6));
+}
+.office-ruler-shade { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 12%, transparent); pointer-events: none; }
+.office-ruler-marker {
+  position: absolute; top: 0; width: 12px; height: 11px; margin-left: -6px; padding: 0;
+  border: none; cursor: ew-resize; background: var(--matugen-primary, #a0c9dc);
+}
+.office-ruler-marker.left {
+  top: 11px;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.office-ruler-marker.first {
+  top: 0;
+  clip-path: polygon(50% 100%, 0 0, 100% 0);
+  background: var(--accent-cyan, #a0c9dc);
+}
+.office-ruler-marker.right {
+  top: 11px;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.office-ruler-marker:hover { background: var(--matugen-on-primary-container, #bde9fa); }
+/* Faithful, neutral paper: an opened/imported document reads the same here as in
+   Word/WPS/LibreOffice. The Material-You palette styles the chrome, not the page. */
+.office-doc-page {
+  width: 100%;
+  min-height: 1040px;
+  padding: 40px 48px;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #1a1a1a;
+  box-shadow: 0 6px 26px rgba(0,0,0,0.4);
+  outline: none;
+  line-height: 1.6;
+  font-size: 15px;
+  /* Neutral paper uses a real document face, not the app's global/mono chrome. */
+  font-family: Calibri, Carlito, 'Segoe UI', 'Liberation Sans', sans-serif;
+}
+.office-doc-page:focus { box-shadow: 0 6px 26px rgba(0,0,0,0.4), 0 0 0 2px color-mix(in srgb, var(--matugen-primary, #a0c9dc) 55%, transparent); }
+/* Imported .docx heading face (from the file's theme) when captured; falls back to
+   the inherited body font for plain-text docs where --doc-heading-font is unset. */
+.office-doc-page h1, .office-doc-page h2, .office-doc-page h3,
+.office-doc-page h4, .office-doc-page h5, .office-doc-page h6 { font-family: var(--doc-heading-font, inherit); }
+.office-doc-page h1 { font-size: 1.9em; margin: 0.4em 0 0.3em; color: #111; }
+.office-doc-page h2 { font-size: 1.45em; margin: 0.5em 0 0.25em; color: #111; }
+.office-doc-page a { color: #1a5fb4; }
+.office-doc-page blockquote { border-left: 3px solid #d0d0d0; margin: 0.6em 0; padding: 0.2em 1em; color: #555; }
+.office-doc-page hr { border: none; border-top: 1px solid #d0d0d0; margin: 1.2em 0; }
+.office-doc-page ul, .office-doc-page ol { padding-left: 1.4em; }
+.office-doc-page table { border-collapse: collapse; }
+.office-doc-page td, .office-doc-page th { border: 1px solid #bbb; padding: 4px 8px; }
+/* Images from an imported .docx arrive at their intrinsic pixel size, which
+   overflows the fixed-width paper and reads as "missing" or shoved off-screen.
+   Constrain them to the text column, then reproduce the source document's
+   image alignment: a paragraph that holds only an image keeps its own
+   text-align (mammoth emits style="text-align:center" when the .docx centered
+   it), so a standalone image inside it is centred by that; an image with no
+   explicit alignment falls back to centred like a Word cover figure. */
+.office-doc-page img { max-width: 100%; height: auto; display: inline-block; }
+.office-doc-page p > img:only-child { display: block; margin-left: auto; margin-right: auto; }
+.office-doc-page p[style*="text-align:center"] > img:only-child,
+.office-doc-page p[style*="text-align: center"] > img:only-child { display: block; margin-left: auto; margin-right: auto; }
+.office-doc-page p[style*="text-align:right"] > img:only-child,
+.office-doc-page p[style*="text-align: right"] > img:only-child { display: block; margin-left: auto; margin-right: 0; }
+.office-doc-page figure { margin: 0.6em 0; }
+.office-doc-page figcaption { font-size: 0.85em; color: #555; margin-top: 0.25em; }
+
+/* ── Spreadsheet canvas ──────────────────────────────────────────────────── */
+.office-sheet-scroll { flex: 1; min-height: 0; overflow: auto; background: #f4f4f4; }
+/* Zoomed positioning context for the grid + its anchored-image overlay. Sized to
+   the table (shrink-to-fit) so image pixel coordinates line up with column/row
+   edges; the overlay is inset:0 so (0,0) == the table's top-left cell corner. */
+.office-sheet-viewport { position: relative; display: inline-block; vertical-align: top; }
+.office-sheet-images { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.office-sheet-image { position: absolute; object-fit: contain; pointer-events: none; user-select: none; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.18)); }
+.office-sheet { border-collapse: collapse; font-size: 12px; background: #fff; color: #1a1a1a; }
+.office-sheet th, .office-sheet td { border: 1px solid #d0d0d0; }
+.office-sheet-corner { width: 42px; position: sticky; left: 0; top: 0; z-index: 3; background: #e6e6e6; }
+.office-sheet-colhead, .office-sheet-rowhead {
+  position: sticky;
+  background: #e6e6e6;
+  color: #444;
+  font-weight: 600;
+  min-width: 42px;
+  height: 24px;
+  z-index: 2;
+  text-align: center;
+  vertical-align: middle;
+  padding: 0;
+}
+.office-sheet-colhead { top: 0; }
+.office-sheet-rowhead { left: 0; }
+/* Nested flex wrapper (the <th> itself must stay a table-cell, otherwise the
+   header row collapses into a vertical stack). */
+.office-sheet-headcell { display: flex; align-items: center; justify-content: center; gap: 2px; width: 100%; height: 100%; }
+.office-sheet-del {
+  border: none; background: transparent; cursor: pointer; opacity: 0; color: var(--accent-red, #f8afa6);
+  display: inline-flex; padding: 1px; border-radius: 4px;
+}
+.office-sheet-colhead:hover .office-sheet-del, .office-sheet-rowhead:hover .office-sheet-del { opacity: 0.85; }
+.office-sheet-cell { min-width: 110px; max-width: 320px; height: 26px; padding: 0; background: #fff; color: #1a1a1a; }
+.office-sheet-cell.is-formula { background: #eef4ff; }
+/* Merged blocks span via colSpan/rowSpan; let their text breathe and centre. */
+.office-sheet-cell.is-merged { background: #fff; }
+.office-sheet-cell.is-merged .office-sheet-display { white-space: normal; overflow: visible; text-overflow: clip; display: flex; align-items: center; }
+.office-sheet-display {
+  width: 100%; height: 100%; padding: 3px 7px; box-sizing: border-box;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: text; color: #1a1a1a;
+}
+.office-sheet-input {
+  width: 100%; height: 100%; border: 2px solid #2563eb; box-sizing: border-box;
+  background: #fff; color: #1a1a1a; padding: 2px 5px; font-size: 12px; outline: none;
+}
+/* Active header + selected cell highlight (Calc-style) */
+.office-sheet-colhead.is-active, .office-sheet-rowhead.is-active { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 55%, #e6e6e6); color: #08222b; }
+.office-sheet-cell.is-selected { outline: 2px solid var(--matugen-primary, #a0c9dc); outline-offset: -2px; }
+.office-sheet-scroll:focus-visible { outline: 1px solid color-mix(in srgb, var(--matugen-primary, #a0c9dc) 45%, transparent); outline-offset: -1px; }
+/* Name Box + Formula Bar row (sits between the toolbar and the grid) */
+.office-formulabar {
+  display: flex; align-items: center; gap: 6px; padding: 5px 10px;
+  background: var(--bg-panel, rgba(20,26,32,0.6));
+  border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.08));
+}
+.office-namebox {
+  width: 78px; padding: 4px 8px; font-size: 12px; text-align: center;
+  border: 1px solid var(--border-dim, rgba(255,255,255,0.14)); border-radius: 6px;
+  background: rgba(0,0,0,0.22); color: var(--text-primary, #dce8ee); outline: none;
+}
+.office-fx { font-size: 12px; font-style: italic; color: var(--text-muted, rgba(140,168,182,0.6)); padding: 0 4px; }
+.office-formulainput {
+  flex: 1; min-width: 0; padding: 4px 10px; font-size: 12.5px;
+  font-family: ui-monospace, monospace;
+  border: 1px solid var(--border-dim, rgba(255,255,255,0.14)); border-radius: 6px;
+  background: rgba(0,0,0,0.22); color: var(--text-primary, #dce8ee); outline: none;
+}
+.office-namebox:focus, .office-formulainput:focus { border-color: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 65%, transparent); }
+
+/* ── PDF canvas ──────────────────────────────────────────────────────────── */
+.office-icon-btn.is-active {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 22%, transparent);
+  color: var(--matugen-on-primary-container, #bde9fa);
+  border-color: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 55%, transparent);
+}
+.office-pdf-body { flex: 1; min-height: 0; display: flex; }
+.office-pdf-sidebar {
+  width: 150px; flex: 0 0 150px; overflow: auto; padding: 12px 8px;
+  background: var(--bg-panel, rgba(20,26,32,0.6));
+  border-right: 1px solid var(--border-subtle, rgba(255,255,255,0.08));
+}
+.office-pdf-thumbs { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.office-pdf-thumb {
+  position: relative; display: block; padding: 0; cursor: pointer; background: #fff;
+  border: 1px solid var(--border-subtle, rgba(255,255,255,0.12)); border-radius: 3px; overflow: hidden;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+}
+.office-pdf-thumb:hover { border-color: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 60%, transparent); }
+.office-pdf-thumb canvas { display: block; width: 118px; height: auto; }
+.office-pdf-thumb-num { position: absolute; bottom: 3px; right: 4px; font-size: 9px; color: #666; background: rgba(255,255,255,0.8); border-radius: 3px; padding: 0 3px; }
+.office-pdf-pagenav { display: inline-flex; align-items: center; gap: 4px; margin: 0 4px; }
+.office-pdf-pageinput {
+  width: 42px; padding: 3px 5px; font-size: 11px; text-align: center;
+  border: 1px solid var(--border-dim, rgba(255,255,255,0.14)); border-radius: 6px;
+  background: rgba(0,0,0,0.22); color: var(--text-primary, #dce8ee); outline: none;
+}
+.office-pdf-pagetotal { font-size: 11px; color: var(--text-muted, rgba(140,168,182,0.6)); }
+.office-pdf-scroll { flex: 1; min-height: 0; overflow: auto; padding: 18px; display: flex; flex-direction: column; align-items: center; gap: 16px; background: color-mix(in srgb, var(--matugen-surface, #0c1014) 70%, #000 30%); }
+.office-pdf-pages-host { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 100%; }
+.office-pdf-pagewrap { box-shadow: 0 4px 20px rgba(0,0,0,0.5); border-radius: 4px; overflow: hidden; background: #fff; }
+.office-pdf-page { display: block; width: 100%; height: auto; }
+.office-pdf-status { color: var(--text-secondary, #8da8b5); font-size: 13px; padding: 30px; display: flex; align-items: center; gap: 8px; }
+.office-pdf-error { color: var(--accent-red, #f8afa6); }
+
+/* ── New-file format popup ───────────────────────────────────────────────── */
+.newfile-overlay { position: fixed; inset: 0; z-index: 420; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .5); }
+.newfile-dialog {
+  width: 440px; max-width: calc(100vw - 40px);
+  padding: 18px;
+  border: 1px solid color-mix(in srgb, var(--matugen-primary, #a0c9dc) 45%, transparent);
+  border-radius: 14px;
+  background: var(--matugen-on-secondary, #1d343c);
+  box-shadow: 0 14px 44px rgba(0,0,0,0.5);
+  animation: office-fade-in .14s ease;
+}
+@keyframes office-fade-in { from { opacity: 0; transform: translateY(6px) scale(0.99); } to { opacity: 1; transform: none; } }
+.newfile-head { display: flex; align-items: center; justify-content: space-between; }
+.newfile-title { font-size: 15px; font-weight: 600; color: var(--matugen-on-primary-container, #bde9fa); }
+.newfile-sub { margin: 4px 0 14px; font-size: 11.5px; color: var(--text-secondary, #8da8b5); }
+.newfile-grid { display: flex; flex-direction: column; gap: 8px; }
+.newfile-card {
+  display: flex; align-items: center; gap: 12px; text-align: left;
+  padding: 11px 13px; border-radius: 11px; cursor: pointer;
+  border: 1px solid var(--border-subtle, rgba(255,255,255,0.08));
+  background: color-mix(in srgb, var(--matugen-surface, #0c1014) 55%, transparent);
+  color: var(--text-primary, #dce8ee);
+  transition: background .12s, border-color .12s, transform .06s;
+}
+.newfile-card:hover {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 16%, transparent);
+  border-color: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 55%, transparent);
+}
+.newfile-card:active { transform: scale(0.995); }
+.newfile-card-icon { color: var(--accent-cyan, #a0c9dc); display: inline-flex; }
+.newfile-card-body { display: flex; flex-direction: column; gap: 2px; }
+.newfile-card-title { font-size: 13px; font-weight: 600; }
+.newfile-card-hint { font-size: 11px; color: var(--text-secondary, #8da8b5); }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Request-F additions — every new token-driven surface:
+   themed dropdowns / toggles, the padded document rulers + vertical
+   line-spacing ruler, the CUPS print dialog, the PDF outline / full-text
+   search sidebar, and rectangular spreadsheet selection + column resize.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Themed OfficeSelect dropdown (replaces every native <select>) ────────── */
+.office-select-wrap { position: relative; display: inline-flex; }
+.office-select-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 26px; padding: 0 8px; width: 100%; box-sizing: border-box;
+  border: 1px solid var(--border-dim, rgba(255,255,255,0.14)); border-radius: 6px;
+  background: rgba(0,0,0,0.22); color: var(--text-primary, #dce8ee);
+  font-size: 11px; cursor: pointer; outline: none; white-space: nowrap;
+  transition: border-color .12s, background .12s;
+}
+.office-select-btn:hover { border-color: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 55%, transparent); }
+.office-select-btn.is-open { border-color: var(--matugen-primary, #a0c9dc); background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 14%, transparent); }
+.office-select-icon { display: inline-flex; color: var(--text-secondary, #8da8b5); flex: 0 0 auto; }
+.office-select-btn.is-open .office-select-icon { color: var(--accent-cyan, #a0c9dc); }
+.office-select-label { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.office-select-caret { opacity: .6; transition: transform .12s; flex: 0 0 auto; }
+.office-select-btn.is-open .office-select-caret { transform: rotate(180deg); }
+.office-select-menu {
+  position: absolute; top: calc(100% + 4px); left: 0; min-width: 100%; z-index: 120;
+  display: flex; flex-direction: column; gap: 2px; padding: 5px; box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--matugen-primary, #a0c9dc) 45%, transparent);
+  border-radius: 10px; background: var(--matugen-on-secondary, #1d343c);
+  box-shadow: 0 12px 30px rgba(0,0,0,0.55); max-height: 280px; overflow: auto;
+  animation: office-fade-in .1s ease;
+}
+.office-select-menu.drop-up { top: auto; bottom: calc(100% + 4px); }
+.office-select-item {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  padding: 6px 8px; border: none; border-radius: 7px; background: transparent;
+  color: var(--text-primary, #dce8ee); font-size: 11.5px; text-align: left; cursor: pointer;
+}
+.office-select-item:hover { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 16%, transparent); }
+.office-select-item.is-active { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 24%, transparent); color: var(--matugen-on-primary-container, #bde9fa); }
+.office-select-item-check { width: 12px; display: inline-flex; color: var(--accent-cyan, #a0c9dc); flex: 0 0 12px; }
+.office-select-item-text { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.office-select-item-hint { font-size: 10px; color: var(--text-muted, rgba(140,168,182,0.6)); }
+.office-select-search { position: sticky; top: -5px; display: flex; align-items: center; gap: 6px; padding: 4px 8px; margin: -1px -1px 3px; background: var(--matugen-on-secondary, #1d343c); border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.08)); border-radius: 8px 8px 0 0; }
+.office-select-search-ic { color: var(--text-secondary, #8da8b5); flex: 0 0 auto; }
+.office-select-search-input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text-primary, #dce8ee); font-size: 11.5px; outline: none; }
+.office-select-empty { padding: 8px; font-size: 11px; color: var(--text-muted, rgba(140,168,182,0.6)); text-align: center; }
+
+/* ── Themed OfficeToggle switch — iOS pill, matching ModelManager's IosToggle ─
+   Track: matugen inverse-primary (filled when on). Knob: wallust color5 (amber)
+   when off, matugen primary when on. ─────────────────────────────────────── */
+.office-toggle { display: inline-flex; align-items: center; gap: 8px; border: none; background: transparent; cursor: pointer; padding: 2px; color: var(--text-secondary, #8da8b5); font-size: 11.5px; }
+.office-toggle-track { position: relative; width: 38px; height: 22px; border-radius: 11px; background: color-mix(in srgb, var(--matugen-inverse-primary, #a0c9dc) 32%, transparent); border: 1px solid color-mix(in srgb, var(--matugen-inverse-primary, #a0c9dc) 45%, transparent); transition: background .22s cubic-bezier(.4,0,.2,1), border-color .22s; flex: 0 0 auto; }
+.office-toggle-knob { position: absolute; top: 1px; left: 1px; width: 18px; height: 18px; border-radius: 50%; background: var(--wallust-color5, #BA8C40); box-shadow: 0 1px 4px rgba(0,0,0,0.4); transition: transform .22s cubic-bezier(.4,0,.2,1), background .2s ease; }
+.office-toggle.is-on .office-toggle-track { background: var(--matugen-inverse-primary, #a0c9dc); border-color: var(--matugen-primary, #a0c9dc); }
+.office-toggle.is-on .office-toggle-knob { transform: translateX(16px); background: var(--matugen-primary, #a0c9dc); }
+.office-toggle-label { font-weight: 700; color: var(--wallust-color5, #BA8C40); letter-spacing: .02em; transition: color .2s; }
+.office-toggle.is-on .office-toggle-label { color: var(--matugen-primary, #a0c9dc); }
+
+/* ── Themed numeric stepper (print page-count / from / to) ───────────────── */
+.office-numfield { display: inline-flex; align-items: stretch; border: 1px solid var(--border-dim, rgba(255,255,255,0.14)); border-radius: 7px; background: rgba(0,0,0,0.22); overflow: hidden; height: 26px; }
+.office-numfield:focus-within { border-color: var(--matugen-primary, #a0c9dc); }
+.office-numfield-input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text-primary, #dce8ee); font-size: 11.5px; text-align: center; padding: 0 4px; outline: none; -moz-appearance: textfield; appearance: textfield; }
+.office-numfield-input::-webkit-outer-spin-button, .office-numfield-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.office-numfield-spin { display: flex; flex-direction: column; border-left: 1px solid var(--border-subtle, rgba(255,255,255,0.1)); }
+.office-numfield-btn { display: flex; align-items: center; justify-content: center; width: 18px; padding: 0; border: none; background: transparent; color: var(--text-secondary, #8da8b5); cursor: pointer; line-height: 0; }
+.office-numfield-btn:first-child { border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.1)); }
+.office-numfield-btn:hover { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 24%, transparent); color: var(--matugen-primary, #a0c9dc); }
+
+/* ── Document: padded ruler frame + vertical line-spacing ruler ─────────── */
+/* Frame now sized by .office-doc-frame above (no width/gap needed here). */
+.office-doc-ruler { margin: 0 0 16px 40px; }   /* horizontal ruler: nearer the canvas top, more gap (arrow room) above the page */
+.office-doc-ruler-v { display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 0; }
+.office-doc-ruler-v-cap {
+  width: 26px; height: 22px; display: flex; align-items: center; justify-content: center;
+  color: var(--text-secondary, #8da8b5); border: 1px solid var(--border-subtle, rgba(255,255,255,0.1));
+  border-radius: 4px; background: rgba(0,0,0,0.2);
+}
+.office-doc-ruler-v-track {
+  position: relative; width: 26px; min-height: 1040px; box-sizing: border-box; cursor: ns-resize; overflow: visible;
+  border: 1px solid var(--border-subtle, rgba(255,255,255,0.1)); border-radius: 4px;
+  background: linear-gradient(var(--bg-panel, rgba(20,26,32,0.6)), var(--bg-panel, rgba(20,26,32,0.6)));
+}
+.office-ruler-v-tick { position: absolute; left: 0; right: 0; height: 1px; background: color-mix(in srgb, var(--text-muted, #8ca) 35%, transparent); }
+.office-ruler-v-label { position: absolute; left: 3px; top: -1px; font-size: 8.5px; color: var(--text-muted, rgba(140,168,182,0.7)); }
+.office-ruler-v-fill { position: absolute; left: 0; width: 100%; top: 0; background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 12%, transparent); pointer-events: none; }
+.office-ruler-v-knob {
+  position: absolute; left: 50%; width: 22px; height: 12px; transform: translate(-50%, -50%);
+  border: none; border-radius: 3px; cursor: ns-resize; padding: 0;
+  background: var(--matugen-primary, #a0c9dc); box-shadow: 0 1px 4px rgba(0,0,0,0.5);
+}
+.office-ruler-v-knob:hover { background: var(--matugen-on-primary-container, #bde9fa); }
+
+/* ── CUPS print dialog ──────────────────────────────────────────────────── */
+.office-print-overlay { z-index: 460; }
+/* Scope with .agent-dialog so the base dialog's max-width:340px can't clamp it
+   (equal-specificity single-class rules let theme.css win otherwise). */
+.agent-dialog.office-print-dialog { width: 640px; max-width: calc(100vw - 40px); max-height: calc(100vh - 60px); padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.office-print-dialog .office-print-title { flex: 0 0 auto; }
+.office-print-dialog .office-print-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.office-print-dialog .office-print-actions { flex: 0 0 auto; }
+.office-print-title { display: flex; align-items: center; gap: 8px; margin: 0; padding: 14px 16px; font-size: 14px; border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.08)); background: var(--bg-panel, rgba(20,26,32,0.5)); }
+.office-print-title-ic { display: inline-flex; color: var(--accent-cyan, #a0c9dc); }
+.office-print-subtitle { flex: 1; min-width: 0; font-size: 11px; font-weight: 400; color: var(--text-secondary, #8da8b5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.office-print-body { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+.office-print-row { display: flex; align-items: center; gap: 12px; }
+.office-print-label { width: 96px; flex: 0 0 96px; font-size: 11.5px; color: var(--text-secondary, #8da8b5); white-space: nowrap; }
+.office-print-field { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.office-print-range { flex-wrap: wrap; }
+.office-print-num { width: 66px; text-align: center; }
+.office-print-dash { color: var(--text-muted, rgba(140,168,182,0.6)); padding: 0 2px; }
+.office-print-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+.office-print-cell { display: flex; align-items: center; gap: 10px; }
+.office-print-cell .office-print-label { width: 96px; flex: 0 0 96px; }
+.office-print-warn { display: flex; align-items: flex-start; gap: 6px; font-size: 11px; color: var(--accent-red, #f08080); background: color-mix(in srgb, var(--accent-red, #f08080) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent-red, #f08080) 35%, transparent); border-radius: 8px; padding: 8px 10px; }
+.office-print-result { display: flex; align-items: flex-start; gap: 8px; font-size: 11.5px; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border-subtle); }
+.office-print-result.is-ok { color: var(--accent-green, #7fd6a0); background: color-mix(in srgb, var(--accent-green, #7fd6a0) 12%, transparent); border-color: color-mix(in srgb, var(--accent-green, #7fd6a0) 40%, transparent); }
+.office-print-result.is-err { color: var(--accent-red, #f08080); background: color-mix(in srgb, var(--accent-red, #f08080) 12%, transparent); border-color: color-mix(in srgb, var(--accent-red, #f08080) 40%, transparent); }
+.office-print-result-msg { max-height: 64px; overflow: auto; font-family: ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; }
+.office-print-actions { padding: 12px 16px; border-top: 1px solid var(--border-subtle, rgba(255,255,255,0.08)); background: var(--bg-panel, rgba(20,26,32,0.5)); margin: 0; }
+.office-print-agent { color: var(--accent-cyan, #a0c9dc); }
+.agent-dialog-btn.agent-dialog-primary { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 26%, transparent); border-color: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 60%, transparent); color: var(--matugen-on-primary-container, #bde9fa); display: inline-flex; align-items: center; gap: 5px; }
+.agent-dialog-btn.agent-dialog-primary:hover { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 36%, transparent); }
+.agent-dialog-btn:disabled { opacity: .45; cursor: not-allowed; }
+.office-spin { animation: office-rotate 0.9s linear infinite; }
+@keyframes office-rotate { to { transform: rotate(360deg); } }
+
+/* ── PDF sidebar tabs + outline + full-text search ─────────────────────── */
+.office-pdf-sidebar { width: 210px; flex: 0 0 210px; padding: 0; display: flex; flex-direction: column; }
+.office-pdf-tabs { display: flex; gap: 2px; padding: 6px; border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.08)); }
+.office-pdf-tab { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: 1; padding: 5px 4px; font-size: 10.5px; border: none; border-radius: 6px; background: transparent; color: var(--text-secondary, #8da8b5); cursor: pointer; }
+.office-pdf-tab:hover { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 12%, transparent); }
+.office-pdf-tab.is-active { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 22%, transparent); color: var(--matugen-on-primary-container, #bde9fa); }
+.office-pdf-thumbs { padding: 12px 8px; flex: 1; min-height: 0; overflow: auto; }
+.office-pdf-outline, .office-pdf-search { flex: 1; min-height: 0; overflow: auto; }
+.office-pdf-outline { padding: 6px 4px; }
+.office-pdf-outline-empty { padding: 16px 10px; font-size: 11px; color: var(--text-muted, rgba(140,168,182,0.6)); }
+.office-pdf-outline-item { display: block; width: 100%; text-align: left; border: none; background: transparent; color: var(--text-primary, #dce8ee); font-size: 11.5px; padding: 5px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
+.office-pdf-outline-item:hover { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 14%, transparent); }
+.office-pdf-outline-item.is-active { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 22%, transparent); color: var(--matugen-on-primary-container, #bde9fa); }
+.office-pdf-outline-item:disabled { opacity: .5; cursor: default; }
+.office-pdf-search { display: flex; flex-direction: column; overflow: hidden; }
+.office-pdf-search-box { display: flex; align-items: center; gap: 6px; padding: 8px; color: var(--text-secondary, #8da8b5); border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.08)); }
+.office-pdf-search-input { flex: 1; min-width: 0; border: none; background: transparent; color: var(--text-primary, #dce8ee); font-size: 12px; outline: none; }
+.office-pdf-search-clear { border: none; background: transparent; color: var(--text-secondary, #8da8b5); cursor: pointer; display: inline-flex; }
+.office-pdf-search-meta { display: flex; align-items: center; gap: 4px; padding: 6px 8px; font-size: 10.5px; color: var(--text-muted, rgba(140,168,182,0.7)); border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.08)); }
+.office-pdf-search-results { flex: 1; min-height: 0; overflow: auto; }
+.office-pdf-search-item { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; border: none; background: transparent; color: var(--text-primary, #dce8ee); font-size: 11px; padding: 6px 8px; cursor: pointer; border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,0.05)); }
+.office-pdf-search-item:hover { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 12%, transparent); }
+.office-pdf-search-item.is-active { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 22%, transparent); }
+.office-pdf-search-pg { flex: 0 0 auto; font-size: 10px; color: var(--accent-cyan, #a0c9dc); font-weight: 600; }
+.office-pdf-search-snip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.office-pdf-pagewrap { position: relative; }
+.office-pdf-highlight { position: absolute; background: color-mix(in srgb, #ffd54a 55%, transparent); outline: 1px solid color-mix(in srgb, #ffb300 70%, transparent); border-radius: 2px; pointer-events: none; }
+.office-pdf-highlight.is-active { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 60%, transparent); outline-color: var(--matugen-primary, #a0c9dc); }
+
+/* ── Spreadsheet: rectangular range selection + column resize ──────────── */
+.office-sheet { table-layout: fixed; width: max-content; }
+.office-sheet th, .office-sheet td { box-sizing: border-box; }
+.office-sheet-cell { min-width: 0; max-width: none; overflow: hidden; }
+.office-col-resizer { position: absolute; right: 0; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 4; }
+.office-col-resizer:hover, .office-col-resizer:active { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 55%, transparent); }
+.office-sheet-colhead.is-in-range, .office-sheet-rowhead.is-in-range { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 32%, #e6e6e6); color: #08222b; }
+.office-sheet-cell.is-in-range { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 12%, #fff); }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Request-G additions — icon-only file chrome + a floating rounded Office/Source
+   pill (mirrors the markdown code/preview toggle), a clearer line-spacing ruler
+   (value bubble + ×-suffixed ticks), spreadsheet per-header insert buttons, and
+   the widened print dialog body scroll.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* Chrome file actions become tight icon buttons; tooltips carry the names. */
+.office-chrome-icon { padding: 5px; color: var(--text-secondary, #8da8b5); }
+
+/* Floating rounded pill for the Office ⇄ Source toggle, styled like .md-preview-toggle. */
+.office-mode-pill {
+  display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; padding: 3px;
+  border-radius: var(--radius-full, 999px);
+  background: var(--matugen-on-secondary, #1d343c);
+  border: 1px solid color-mix(in srgb, var(--matugen-primary, #a0c9dc) 22%, transparent);
+  box-shadow: var(--shadow-md, 0 4px 14px rgba(0,0,0,0.35));
+}
+.office-mode-pill-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border: none; border-radius: 50%;
+  background: transparent; color: var(--text-secondary, #8da8b5); cursor: pointer;
+  transition: background .12s, color .12s;
+}
+.office-mode-pill-btn:hover { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 9%, transparent); color: var(--accent-cyan, #a0c9dc); }
+.office-mode-pill-btn.is-active {
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 24%, transparent);
+  color: var(--matugen-on-primary-container, #bde9fa);
+}
+
+/* Line-spacing ruler: an always-visible value bubble riding the knob disambiguates
+   it from the horizontal indent markers (the old "two red markers" confusion). */
+.office-ruler-v-bubble {
+  position: absolute; left: calc(100% + 8px); transform: translateY(-50%);
+  width: max-content; padding: 2px 7px; border-radius: 8px;
+  font-size: 10.5px; font-weight: 700; white-space: nowrap; letter-spacing: .01em;
+  background: var(--matugen-primary, #a0c9dc); color: #08222b;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.45); pointer-events: none; z-index: 5;
+}
+.office-ruler-v-bubble::after {
+  content: ''; position: absolute; right: 100%; top: 50%; transform: translateY(-50%);
+  border: 4px solid transparent; border-right-color: var(--matugen-primary, #a0c9dc);
+}
+.office-doc-ruler-v-cap { color: var(--accent-cyan, #a0c9dc); }
+
+/* Spreadsheet: per-header insert (+) buttons mirror the existing delete (−). */
+.office-sheet-add {
+  border: none; background: transparent; cursor: pointer; opacity: 0; color: var(--accent-green, #4caf7d);
+  display: inline-flex; padding: 1px; border-radius: 4px;
+}
+.office-sheet-colhead:hover .office-sheet-add, .office-sheet-rowhead:hover .office-sheet-add { opacity: 0.9; }
+.office-sheet-add:hover { background: color-mix(in srgb, var(--accent-green, #4caf7d) 22%, transparent); }
+
+/* Wider print dialog body scrolls when the option grid grows tall. */
+.office-print-dialog .office-print-body { overflow-y: auto; }
+
+
+/* ── Multi-sheet tabs (Calc-style bar above the status bar) ─────────────────
+   One master CSV may hold several `=== SHEET: Name ===` blocks; the tabs switch
+   the active grid in-place, so extra pages never need a new file tab. */
+.office-sheet-tabs {
+  display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+  padding: 5px 8px 6px; border-top: 1px solid var(--border-color, rgba(255,255,255,0.08));
+  background: color-mix(in srgb, var(--matugen-surface, #14181c) 60%, transparent);
+}
+.office-sheet-tab {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; height: 20px; border-radius: 999px; cursor: pointer;
+  font-size: 11px; font-weight: 600; user-select: none; box-sizing: border-box;
+  border: 1px solid transparent;
+  color: var(--text-secondary, #9fb2bd); background: transparent;
+  max-width: 180px;
+}
+.office-sheet-tab:hover { background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 12%, transparent); color: var(--text-primary, #dce8ee); }
+.office-sheet-tab.is-active {
+  color: var(--matugen-on-primary-container, #bde9fa);
+  background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 22%, transparent);
+  border-color: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 45%, transparent);
+}
+.office-sheet-tab-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.office-sheet-tab-input {
+  width: 92px; font-size: 11.5px; font-weight: 600; padding: 1px 4px; border-radius: 4px;
+  color: var(--text-primary, #dce8ee); background: var(--matugen-surface, #0d1114);
+  border: 1px solid var(--matugen-primary, #a0c9dc); outline: none;
+}
+.office-sheet-tab-x {
+  border: none; background: transparent; cursor: pointer; color: inherit; opacity: 0;
+  display: inline-flex; padding: 1px; border-radius: 4px; line-height: 0;
+}
+.office-sheet-tab:hover .office-sheet-tab-x { opacity: 0.7; }
+.office-sheet-tab-x:hover { opacity: 1 !important; background: color-mix(in srgb, #e05a5a 30%, transparent); color: #ffb4b4; }
+.office-sheet-tab-add {
+  border: 1px dashed color-mix(in srgb, var(--matugen-primary, #a0c9dc) 40%, transparent);
+  background: transparent; cursor: pointer; color: var(--text-secondary, #9fb2bd);
+  display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 7px; margin-left: 2px;
+}
+.office-sheet-tab-add:hover { color: var(--accent-cyan, #a0c9dc); border-color: var(--matugen-primary, #a0c9dc); background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 12%, transparent); }
+
+/* ── Zoom control (docs + spreadsheet, status-bar right cluster) ────────────
+   A compact −/+ pill with a tappable percentage that resets to 100%. Mirrors
+   the Writer/Calc magnification affordance; chrome is matugen-skinned only. */
+.office-zoom { display: inline-flex; align-items: center; gap: 1px; margin-right: 10px;
+  border: 1px solid var(--border-subtle, rgba(255,255,255,0.1)); border-radius: 999px;
+  background: color-mix(in srgb, var(--matugen-surface, #14181c) 55%, transparent); overflow: hidden; }
+.office-zoom-btn { border: none; background: transparent; cursor: pointer; color: var(--text-secondary, #9fb2bd);
+  width: 22px; height: 20px; font-size: 14px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+.office-zoom-btn:hover { color: var(--accent-cyan, #a0c9dc); background: color-mix(in srgb, var(--matugen-primary, #a0c9dc) 14%, transparent); }
+.office-zoom-pct { border: none; background: transparent; cursor: pointer; min-width: 42px; text-align: center;
+  font-size: 11px; font-weight: 700; color: var(--text-primary, #dce8ee); font-variant-numeric: tabular-nums; }
+.office-zoom-pct:hover { color: var(--accent-cyan, #a0c9dc); }
+
+/* ── Print dialog live page preview ────────────────────────────────────────
+   A scaled paper rectangle that tracks orientation / paper aspect / pages-per-
+   sheet, plus summary chips, so the user sees the layout before committing. */
+.office-print-preview { display: flex; align-items: stretch; gap: 16px; padding: 12px;
+  border: 1px solid var(--border-subtle, rgba(255,255,255,0.08)); border-radius: 10px;
+  background: color-mix(in srgb, var(--matugen-surface, #0c1014) 45%, transparent); }
+.office-print-preview-page { flex: 0 0 auto; padding: 6px; background: #e9edf0; border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.4); display: flex; }
+.office-print-preview-grid { flex: 1; display: grid; gap: 4px; }
+.office-print-preview-cell { background: #ffffff; border-radius: 2px; padding: 5px 6px; overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.15); display: flex; flex-direction: column; gap: 4px; }
+.office-print-preview-h { height: 7px; width: 62%; border-radius: 2px; background: #cfd6db; margin-bottom: 2px; }
+.office-print-preview-ln { height: 3px; border-radius: 2px; background: #dfe4e8; }
+.office-print-preview-mini { flex: 1; border-radius: 2px; background: repeating-linear-gradient(180deg,#e6eaed 0 3px,#f2f4f6 3px 6px); }
+.office-print-preview-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.office-print-preview-title { font-size: 12px; font-weight: 700; color: var(--text-primary, #dce8ee);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.office-print-preview-tag { align-self: flex-start; font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  color: var(--matugen-on-secondary-container, #cee7f2); background: var(--matugen-secondary-container, #334a54); }
+.office-print-preview-tag.is-fit { color: #08222b; background: var(--matugen-primary, #a0c9dc); }
+.office-print-preview-pageno { margin-top: auto; font-size: 10.5px; color: var(--text-secondary, #8da8b5); font-variant-numeric: tabular-nums; }

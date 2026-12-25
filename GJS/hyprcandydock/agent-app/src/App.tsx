@@ -11,6 +11,8 @@ import { MemoryPanel } from './components/MemoryPanel';
 import { TerminalPanel } from './components/TerminalPanel';
 import { PasswordPromptDialog } from './components/PasswordPromptDialog';
 import { WorkspaceFileDialog } from './components/WorkspaceFileDialog';
+import { NewFileDialog } from './components/office/NewFileDialog';
+import { OfficePrintDialog } from './components/office/OfficePrintDialog';
 import { agentEngine } from './engine/agent-engine';
 
 interface ErrorBoundaryProps { children: ReactNode; }
@@ -247,7 +249,7 @@ export const App: React.FC = () => {
       if ((ev.ctrlKey || ev.metaKey) && (ev.key === 'n' || ev.key === 'N')) {
         ev.preventDefault();
         if (ev.shiftKey) storeActions.createSession();
-        else storeActions.createNewFile();
+        else window.dispatchEvent(new CustomEvent('app:new-file-dialog'));
         return;
       }
       // Ctrl + / Ctrl - / Ctrl 0 adjusts Monaco editor font size (10-22px).
@@ -610,6 +612,8 @@ export const App: React.FC = () => {
         <MemoryPanel />
         <PasswordPromptDialog />
         <WorkspaceFileDialog />
+        <NewFileDialog />
+        <OfficePrintDialog />
       </div>
     </AppErrorBoundary>
   );

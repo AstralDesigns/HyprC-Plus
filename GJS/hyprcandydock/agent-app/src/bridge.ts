@@ -212,6 +212,8 @@ class AgentBridge {
           this.handleIncoming({ id, type: 'response', payload: `// Mock content for ${payload.path}` });
         } else if (action === 'write_file') {
           this.handleIncoming({ id, type: 'response', payload: { success: true } });
+        } else if (action === 'write_file_b64') {
+          this.handleIncoming({ id, type: 'response', payload: { success: true } });
         } else if (action === 'exec_command') {
           this.handleIncoming({ id, type: 'response', payload: { exitCode: 0, stdout: `Executed: ${payload.command}`, stderr: '' } });
         } else if (action === 'file_dialog') {
@@ -321,6 +323,15 @@ class AgentBridge {
 
   public writeFile(path: string, content: string, password?: string): Promise<{ success: boolean }> {
     return this.postToHost('write_file', { path, content, password });
+  }
+
+  /**
+   * Write raw binary bytes (base64) to a path so office exports
+   * (.xlsx/.ods and PDF saves) update the on-system file in place instead of
+   * relying on a browser download. Backed by the host's write_file_b64 action.
+   */
+  public writeBinaryFile(path: string, base64: string, password?: string): Promise<{ success: boolean }> {
+    return this.postToHost('write_file_b64', { path, base64, password }, 60000);
   }
 
   public listDirectory(path: string, password?: string): Promise<Array<{ name: string; isDir: boolean; size: number }>> {

@@ -30,6 +30,10 @@ import { registerMonacoThemes, applyMatugenThemeNow } from '../utils/monacoTheme
 import { registerCustomLanguages, attachDiagnostics } from '../utils/monacoLanguages';
 import { getMediaUrl } from '../utils/media';
 import { setEditorCopy } from '../utils/editorClipboard';
+import { DocumentCanvas } from './office/DocumentCanvas';
+import { SpreadsheetCanvas } from './office/SpreadsheetCanvas';
+import { PdfCanvas } from './office/PdfCanvas';
+import './office/office.css';
 
 /**
  * Find-widget carry + cross-file navigation.
@@ -820,7 +824,7 @@ export const Canvas: React.FC = () => {
           <button
             type="button"
             className="empty-action-btn"
-            onClick={() => storeActions.createNewFile()}
+            onClick={() => window.dispatchEvent(new CustomEvent('app:new-file-dialog'))}
           >
             <FilePlus size={14} />
             <span>New File</span>
@@ -1311,6 +1315,18 @@ export const Canvas: React.FC = () => {
 
         if (pane.type === 'preview') {
           return <WebPreview key={pane.id} pane={pane} />;
+        }
+
+        if (pane.type === 'document') {
+          return <DocumentCanvas key={pane.id} pane={pane} />;
+        }
+
+        if (pane.type === 'spreadsheet') {
+          return <SpreadsheetCanvas key={pane.id} pane={pane} />;
+        }
+
+        if (pane.type === 'pdf') {
+          return <PdfCanvas key={pane.id} pane={pane} />;
         }
 
         if (pane.type === 'image-gallery') {

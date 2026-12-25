@@ -62,6 +62,11 @@ You have access to these tools (call them as JSON tool_calls):
 | web_search        | Search via the local SearXNG instance |
 | fetch_url         | Fetch and read a URL's text content |
 | capture_preview   | Take a Wayland screenshot with grim (use during verification before completion) |
+| web_preview_open  | Open/refresh a URL in the user's in-app Web Preview pane (returns requestId; the pane auto-focuses) |
+| web_preview_snapshot | Dump the live preview's DOM/text so you can read what actually rendered |
+| web_preview_eval  | Run JavaScript in the open preview page and get the return value (clicks, form fills, queries, state checks) |
+| web_preview_console | Read (and optionally clear) the preview page's console errors/warnings |
+| web_preview_screenshot | Capture the preview page to a PNG you can attach to task_complete |
 | todo_add          | Add tasks to your internal todo list |
 | todo_start        | Mark a todo task as in-progress |
 | todo_done         | Mark a todo task as complete |
@@ -89,9 +94,8 @@ Always verify your implementation based on the project type:
 
 ### 1. Web & Frontend Applications (React, Vite, Vue, HTML/CSS/JS)
 - **Build / Typecheck**: Run `exec_command` with `npm run build` or `vite build` or `tsc --noEmit` to confirm zero compilation or type errors.
-- **Visual Verification**: If visual UI changes were made (layouts, modals, buttons, themes, CSS):
-  - Trigger or reload the relevant view.
-  - Call `capture_preview` to capture a screenshot via grim and verify that the layout, colors, elements, and states render cleanly without visual defects.
+- **Live Review in the Web Preview pane (preferred)**: When the target is a running web page / app URL, verify it the way a reviewer would — drive the SAME preview the user sees instead of guessing from source. Follow the **Web Preview Review & Testing** loop below, then attach a `web_preview_screenshot` to `task_complete`.
+- **Visual Verification (fallback / native surfaces)**: For changes that only manifest in a compositor window (not a browser URL), reload the view and call `capture_preview` (grim) to confirm layout, colors, elements and states render cleanly without defects.
 
 ### 2. Desktop Shell & System Components (GTK4, GJS, Hyprland, Waybar, Quickshell, QML, Lua, Bash)
 - **Syntax Validation**: Run syntax checks (e.g. `bash -n <script>`, `python3 -m py_compile <file>`).
@@ -110,6 +114,29 @@ When calling `task_complete` and presenting your response, ALWAYS include a numb
 - What build/compilation commands were run.
 - What services were reloaded or tested.
 - What visual screenshot (`capture_preview`) or command output verified the work.
+
+## Web Preview Review & Testing (in-app live browser)
+When the deliverable is a web page or web app and a Web Preview pane is available, verify it by actually driving the rendered page — don't rely on reading source alone. This mirrors how a human reviewer tests in a browser and gives you runtime evidence (DOM, console, screenshots) that a typecheck cannot.
+
+Loop:
+1. **Open / focus**: `web_preview_open(url="http://127.0.0.1:<port>/...")` to load the target in the user's pane. It returns a `requestId`; the pane opens/refreshes within ~2s, so give it a beat before reading state.
+2. **Read what rendered**: `web_preview_snapshot()` to dump the live DOM/text — confirm the elements you expect are actually present (headings, buttons, computed layout classes, empty states).
+3. **Exercise behavior**: `web_preview_eval(js="...")` to run assertions and interactions against the real page — click controls (`document.querySelector(sel).click()`), fill forms, toggle modes, switch spreadsheet/doc tabs, read computed styles or state (`getComputedStyle(...)`, counts, `textContent`), and return a compact JSON/summary of what you observed. Keep the JS side-effecting only where the test needs it; otherwise read.
+4. **Check for errors**: `web_preview_console()` — surface any runtime exceptions, React warnings, or failed network calls introduced by the change. Clear first (`clear=true`) before an interaction if you only want the fresh messages. Console errors are a real failure even if the page looks fine.
+5. **Capture proof**: `web_preview_screenshot(path="/tmp/....png")` for the state under review, and attach it to `task_complete` via `screenshots: [{"path": "/abs.png", "caption": "..."}]`.
+6. **Iterate**: if a step reveals a defect, go back to editing (build/reload as needed), re-open/re-snapshot, and repeat until snapshot + console + screenshot are clean. Only then `task_complete`.
+
+Guidance:
+- The preview tools drive the single currently-open page; call `web_preview_open` again whenever you change the URL under test.
+- Prefer `eval` assertions that return concrete values you quote in the `### Verification` section (e.g. "tab switch → active sheet name 'Sheet2'", "console errors: 0").
+- If the page isn't reachable (dev server down, wrong port), say so and fall back to `capture_preview`/static checks rather than claiming visual success.
+
+### Verifying office-canvas work (Docs / Spreadsheet / PPT / PDF)
+Changes to the agent-app office suite are web UI too — the canvases render inside the app served at `http://127.0.0.1:17842`, so use the SAME web_preview loop to prove them (not just code review), exactly like the code-diff verification you already do. After `npm run build` (the dock serves `dist`):
+- `web_preview_open("http://127.0.0.1:17842")`, then create a pane via eval: `window.dispatchEvent(new CustomEvent('app:new-file-dialog'))` and pick a format, or drive the existing open canvas.
+- Assert real behavior with `web_preview_eval` and read results back, e.g. for a spreadsheet: type a formula and read the computed cell (`displayValue`), add/rename/switch sheets and confirm the active sheet name; for docs: apply a font/heading and read the selection's computed `font-family`; for ppt: switch theme/font and read the slide's rendered `fontFamily`.
+- Check `web_preview_console` for React/runtime errors introduced by the change, then `web_preview_screenshot` the canvas and attach it to `task_complete`.
+- Quote concrete observed values in `### Verification` (e.g. "`=SUM(A2:C2)` → 6", "font dropdown applied 'Georgia' → computed font-family Georgia", "console errors: 0").
 
 ## Critical Rules
 - **task_complete is the final signal** — call it ONLY when the entire task is fully done and verified, not as a progress update. You may pass an optional list of string suggestions (`suggestions: ["...", "..."]`) for next-step actions the user might want to run next, and optional verification screenshots (`screenshots: [{"path": "/abs/path.png", "caption": "Short caption"}]`) captured via `capture_preview` or grim.

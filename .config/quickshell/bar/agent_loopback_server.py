@@ -38,6 +38,7 @@ import re
 import sys
 import json
 import time
+import base64
 import shutil
 import tempfile
 import threading
@@ -494,6 +495,58 @@ def handle_write_file(id_, payload):
         return {"id": id_, "type": "response", "error": str(err)}
 
 
+def handle_write_file_b64(id_, payload):
+    """Write raw bytes (base64-encoded) to a path. Used for binary office
+    exports (.docx/.xlsx/.pptx/.pdf) so Save updates the on-system file in
+    place instead of relying on a browser download. Mirrors handle_write_file's
+    sudo/temp-file and normal-write branches."""
+    global CACHED_SUDO_PASSWORD
+    path = payload.get("path")
+    b64 = payload.get("base64")
+    password = payload.get("password") or CACHED_SUDO_PASSWORD
+    if not path or not isinstance(b64, str):
+        return {"id": id_, "type": "response",
+                "error": "write_file_b64 requires a path and base64 string"}
+    try:
+        data = base64.b64decode(b64)
+    except Exception as err:  # noqa: BLE001
+        return {"id": id_, "type": "response", "error": "base64 decode failed: %s" % err}
+    try:
+        if password:
+            with tempfile.NamedTemporaryFile("wb", delete=False) as tf:
+                tf.write(data)
+                tf_path = tf.name
+            try:
+                proc = subprocess.run(
+                    ["sudo", "-S", "-k", "cp", tf_path, path],
+                    input=password + "\n",
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                if proc.returncode != 0:
+                    err = proc.stderr.strip()
+                    lower_err = err.lower()
+                    if any(x in lower_err for x in ["incorrect password", "sorry, try again", "1 incorrect password attempt", "no password was provided"]):
+                        return {"id": id_, "type": "response", "error": "Incorrect password. Please try again."}
+                    return {"id": id_, "type": "response", "error": err or "Write failed"}
+                CACHED_SUDO_PASSWORD = password
+                return {"id": id_, "type": "response", "payload": {"success": True}}
+            finally:
+                if os.path.exists(tf_path):
+                    os.unlink(tf_path)
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+        return {"id": id_, "type": "response", "payload": {"success": True}}
+    except PermissionError:
+        return {"id": id_, "type": "response", "error": "PERMISSION_DENIED"}
+    except Exception as err:  # noqa: BLE001
+        return {"id": id_, "type": "response", "error": str(err)}
+
+
 def handle_exec_command(id_, payload):
     cmd = payload.get("command") or ""
     cwd = payload.get("cwd") or HOME
@@ -914,6 +967,7 @@ ACTIONS = {
     "list_directory": handle_list_directory,
     "read_file": handle_read_file,
     "write_file": handle_write_file,
+    "write_file_b64": handle_write_file_b64,
     "exec_command": handle_exec_command,
     "fetch_url": handle_fetch_url,
     "take_screenshot": handle_take_screenshot,
