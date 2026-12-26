@@ -8445,7 +8445,8 @@ PanelWindow {
                                                 color: Theme.cOnSurf
                                                 font.family: Config.labelFont
                                                 font.pixelSize: 13
-                                                Layout.preferredWidth: 100
+                                                Layout.preferredWidth: 145
+                                                Layout.minimumWidth: 145
                                             }
                                             Rectangle {
                                                 Layout.fillWidth: true; height: 30; radius: 7
@@ -8484,7 +8485,8 @@ PanelWindow {
                                                 color: Theme.cOnSurf
                                                 font.family: Config.labelFont
                                                 font.pixelSize: 13
-                                                Layout.preferredWidth: 100
+                                                Layout.preferredWidth: 145
+                                                Layout.minimumWidth: 145
                                             }
                                             Rectangle {
                                                 Layout.fillWidth: true; height: 30; radius: 7
@@ -8523,7 +8525,8 @@ PanelWindow {
                                                 color: Theme.cOnSurf
                                                 font.family: Config.labelFont
                                                 font.pixelSize: 13
-                                                Layout.preferredWidth: 100
+                                                Layout.preferredWidth: 145
+                                                Layout.minimumWidth: 145
                                             }
                                             Rectangle {
                                                 Layout.fillWidth: true; height: 30; radius: 7
@@ -8562,7 +8565,8 @@ PanelWindow {
                                                 color: Theme.cOnSurf
                                                 font.family: Config.labelFont
                                                 font.pixelSize: 13
-                                                Layout.preferredWidth: 100
+                                                Layout.preferredWidth: 145
+                                                Layout.minimumWidth: 145
                                             }
                                             Rectangle {
                                                 Layout.fillWidth: true; height: 30; radius: 7
