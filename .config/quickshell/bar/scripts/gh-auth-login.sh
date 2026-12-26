@@ -29,6 +29,9 @@ gh auth setup-git >/dev/null 2>&1 || true
 
 python3 "$SCRIPT_DIR/gh-auth-login.py"
 
+# Sync global ~/.gitconfig [user] name/email to the newly active gh account.
+python3 "$SCRIPT_DIR/git-config.py" sync-gh >/dev/null 2>&1 || true
+
 # First-login path (launched straight from the CC, not from inside the account
 # manager): stay in the interactive manager afterwards so the terminal behaves
 # like the additional-account flow (press 5 to exit) instead of auto-closing.

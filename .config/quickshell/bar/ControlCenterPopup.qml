@@ -8047,8 +8047,6 @@ PanelWindow {
                                             gitTab.statusText = "Saving..."
                                             gitWriteProc.command = [
                                                 "python3", ccWin.scriptDir + "/git-config.py", "set",
-                                                "--name",    gitNameTI.text.trim(),
-                                                "--email",   gitEmailTI.text.trim(),
                                                 "--branch",  gitBranchTI.text.trim(),
                                                 "--helper",  gitHelperTI.text.trim(),
                                                 "--safedir", gitSafeDirTI.text.trim(),
@@ -8102,8 +8100,6 @@ PanelWindow {
                                                 // Swap the accounts list in one go so an open container
                                                 // never collapses to empty mid-refresh.
                                                 gitTab.ghAccounts = _accts
-                                                gitNameTI.text    = gitTab.name
-                                                gitEmailTI.text   = gitTab.email
                                                 gitBranchTI.text  = gitTab.branch
                                                 gitHelperTI.text  = gitTab.helper
                                                 gitSafeDirTI.text = gitTab.safedir
@@ -8406,7 +8402,10 @@ PanelWindow {
                                             id: ghSwitchProc
                                             running: false
                                             property string _user: ""
-                                            command: ["gh", "auth", "switch", "--hostname", "github.com", "--user", _user]
+                                            command: ["bash", "-c",
+                                                'gh auth switch --hostname github.com --user "$1" && ' +
+                                                'python3 "$2" sync-gh >/dev/null 2>&1 || true',
+                                                "_", _user, ccWin.scriptDir + "/git-config.py"]
                                             onExited: {
                                                 running = false
                                                 gitReadProc.running = true
@@ -8420,97 +8419,18 @@ PanelWindow {
                                             // Logout, then if no active account remains but others do,
                                             // promote the first remaining one so the tab shows the next
                                             // account instead of falling back to "not logged in".
+                                            // Always sync ~/.gitconfig [user] name/email to the active account.
                                             command: ["bash", "-c",
                                                 'gh auth logout --hostname github.com --user "$1"; ' +
                                                 'if ! gh api user -q .login >/dev/null 2>&1; then ' +
                                                 'nxt=$(gh auth status 2>&1 | sed -n "s/.*Logged in to github.com account \\([^ ]*\\).*/\\1/p" | head -n1); ' +
-                                                '[ -n "$nxt" ] && gh auth switch --hostname github.com --user "$nxt" >/dev/null 2>&1; fi',
-                                                "_", _user]
+                                                '[ -n "$nxt" ] && gh auth switch --hostname github.com --user "$nxt" >/dev/null 2>&1; fi; ' +
+                                                'python3 "$2" sync-gh >/dev/null 2>&1 || true',
+                                                "_", _user, ccWin.scriptDir + "/git-config.py"]
                                             onExited: {
                                                 running = false
                                                 gitTab.ghAccountsOpen = true
                                                 gitReadProc.running = true
-                                            }
-                                        }
-
-                                        // ── User Identity ──
-                                        CCSection { text: "User Profile" }
-
-                                        // Name
-                                        RowLayout {
-                                            Layout.fillWidth: true; spacing: 8
-                                            Text {
-                                                text: "Name"
-                                                color: Theme.cOnSurf
-                                                font.family: Config.labelFont
-                                                font.pixelSize: 13
-                                                Layout.preferredWidth: 100
-                                            }
-                                            Rectangle {
-                                                Layout.fillWidth: true; height: 30; radius: 7
-                                                color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.85)
-                                                border.width: 1
-                                                border.color: gitNameTI.activeFocus
-                                                    ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.6)
-                                                    : Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.2)
-                                                Behavior on border.color { ColorAnimation { duration: 120 } }
-                                                TextInput {
-                                                    id: gitNameTI
-                                                    anchors { fill: parent; margins: 6 }
-                                                    color: Theme.cPrimary
-                                                    selectionColor: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.10)
-                                                    selectedTextColor: Theme.cPrimary
-                                                    font.family: Config.labelFont; font.pixelSize: 12
-                                                    verticalAlignment: TextInput.AlignVCenter; clip: true
-                                                    onTextChanged: { if (gitTab.loaded) { gitTab.dirty = true; gitTab.saved = false } }
-                                                    onAccepted: gitTab.save()
-                                                }
-                                                Text {
-                                                    visible: gitNameTI.text.length === 0 && !gitNameTI.activeFocus
-                                                    anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
-                                                    text: "e.g. John Doe"
-                                                    color: Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.4)
-                                                    font.family: Config.labelFont; font.pixelSize: 12
-                                                }
-                                            }
-                                        }
-
-                                        // Email
-                                        RowLayout {
-                                            Layout.fillWidth: true; spacing: 8
-                                            Text {
-                                                text: "Email"
-                                                color: Theme.cOnSurf
-                                                font.family: Config.labelFont
-                                                font.pixelSize: 13
-                                                Layout.preferredWidth: 100
-                                            }
-                                            Rectangle {
-                                                Layout.fillWidth: true; height: 30; radius: 7
-                                                color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.85)
-                                                border.width: 1
-                                                border.color: gitEmailTI.activeFocus
-                                                    ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.6)
-                                                    : Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.2)
-                                                Behavior on border.color { ColorAnimation { duration: 120 } }
-                                                TextInput {
-                                                    id: gitEmailTI
-                                                    anchors { fill: parent; margins: 6 }
-                                                    color: Theme.cPrimary
-                                                    selectionColor: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.10)
-                                                    selectedTextColor: Theme.cPrimary
-                                                    font.family: Config.labelFont; font.pixelSize: 12
-                                                    verticalAlignment: TextInput.AlignVCenter; clip: true
-                                                    onTextChanged: { if (gitTab.loaded) { gitTab.dirty = true; gitTab.saved = false } }
-                                                    onAccepted: gitTab.save()
-                                                }
-                                                Text {
-                                                    visible: gitEmailTI.text.length === 0 && !gitEmailTI.activeFocus
-                                                    anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
-                                                    text: "e.g. user@example.com"
-                                                    color: Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.4)
-                                                    font.family: Config.labelFont; font.pixelSize: 12
-                                                }
                                             }
                                         }
 

@@ -7,6 +7,7 @@ import sys
 import os
 import re
 import subprocess
+import json
 import argparse
 
 CONFIG_PATH = os.path.expanduser("~/.gitconfig")
@@ -66,6 +67,62 @@ def get_gh_accounts():
         if m2 and accts:
             accts[-1][1] = (m2.group(1) == "true")
     return accts
+
+def get_gh_identity():
+    """Return (login, name, email) for the active gh account, or None."""
+    try:
+        res = subprocess.run(
+            ["gh", "api", "user"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            check=True,
+            timeout=10,
+        )
+        data = json.loads(res.stdout)
+    except Exception:
+        return None
+
+    login = (data.get("login") or "").strip()
+    if not login:
+        return None
+
+    name = (data.get("name") or "").strip() or login
+    email = (data.get("email") or "").strip()
+
+    # If public email isn't set, try primary email (requires user:email scope).
+    if not email:
+        try:
+            er = subprocess.run(
+                ["gh", "api", "user/emails", "--jq", '[.[] | select(.primary == true) | .email][0] // ""'],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                check=True,
+                timeout=10,
+            )
+            email = er.stdout.strip()
+        except Exception:
+            email = ""
+
+    # Final fallback: GitHub's official noreply address so commits still link
+    # cleanly to the active account even when the email is private.
+    if not email:
+        uid = str(data.get("id") or "").strip()
+        email = f"{uid}+{login}@users.noreply.github.com" if uid else f"{login}@users.noreply.github.com"
+
+    return (login, name, email)
+
+def cmd_sync_gh():
+    ident = get_gh_identity()
+    if not ident:
+        return
+    login, name, email = ident
+    set_git_val("user.name", name)
+    set_git_val("user.email", email)
+    print(f"NAME\t{name}")
+    print(f"EMAIL\t{email}")
+    print(f"GH_USER\t{login}")
 
 def cmd_get():
     name    = get_git_val("user.name")
@@ -133,6 +190,7 @@ def main():
     set_parser.add_argument("--editor", type=str, default=None)
 
     subparsers.add_parser("set-raw", help="Write stdin to ~/.gitconfig")
+    subparsers.add_parser("sync-gh", help="Sync ~/.gitconfig user.name and user.email from the active gh account")
 
     args = parser.parse_args()
 
@@ -142,6 +200,8 @@ def main():
         cmd_set(args)
     elif args.command == "set-raw":
         cmd_set_raw()
+    elif args.command == "sync-gh":
+        cmd_sync_gh()
     else:
         parser.print_help()
         sys.exit(1)

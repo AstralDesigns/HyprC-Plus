@@ -23,6 +23,7 @@ while true; do
         1)
             echo ""
             gh auth switch
+            python3 "$SCRIPT_DIR/git-config.py" sync-gh >/dev/null 2>&1 || true
             echo ""
             read -rp "Press Enter to return to menu..."
             ;;
@@ -35,6 +36,7 @@ while true; do
         3)
             echo ""
             gh auth logout
+            python3 "$SCRIPT_DIR/git-config.py" sync-gh >/dev/null 2>&1 || true
             echo ""
             read -rp "Press Enter to return to menu..."
             ;;
