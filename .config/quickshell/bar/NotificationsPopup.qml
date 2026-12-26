@@ -175,12 +175,16 @@ Item {
                     required property var n
                     readonly property var notif: n
                     readonly property real progressTimestamp: notif.timestamp
-                    property bool _hov: toastMA.containsMouse
+                    property bool _hov: toastHover.hovered
                     property real _radius: 14
                     property real _swipeX: 0
                     property real _exitFade: 1
                     property bool _dismissing: false
                     property bool _swipeLock: false
+
+                    HoverHandler { id: toastHover }
+                    on_HovChanged: NotificationsState.setToastHovered(toastDelegate.notif.id, _hov)
+                    Component.onDestruction: NotificationsState.setToastHovered(toastDelegate.notif.id, false)
 
                     height: cardInner.implicitHeight + 24 + (progTrackItem.visible ? 4 : 0)
                     width: ListView.view.width
@@ -282,16 +286,30 @@ Item {
                         z: 10
                         clip: true
                         property real _age: 0
-                        onVisibleChanged: if (visible) _age = 0
+                        function _syncAge() {
+                            progTrackItem._age = Math.min(
+                                1,
+                                NotificationsState.toastElapsed(toastDelegate.notif) / NotificationsState.toastDurationMs
+                            )
+                        }
+                        onVisibleChanged: if (visible) _syncAge()
                         Connections {
                             target: toastDelegate
-                            function onProgressTimestampChanged() { progTrackItem._age = 0 }
+                            function onProgressTimestampChanged() {
+                                NotificationsState.resetToastPause(toastDelegate.notif.id)
+                                if (toastDelegate._hov)
+                                    NotificationsState.setToastHovered(toastDelegate.notif.id, true)
+                                progTrackItem._age = 0
+                            }
+                            function on_HovChanged() {
+                                Qt.callLater(progTrackItem._syncAge)
+                            }
                         }
                         Timer {
-                            interval: 250
+                            interval: 100
                             repeat: true
-                            running: progTrackItem.visible
-                            onTriggered: progTrackItem._age = Math.min(1, (Date.now() - toastDelegate.progressTimestamp) / 5000)
+                            running: progTrackItem.visible && !toastDelegate._hov
+                            onTriggered: progTrackItem._syncAge()
                         }
                         Rectangle {
                             anchors.fill: parent
@@ -305,7 +323,8 @@ Item {
                                 color: Theme.cPrimary
                                 radius: parent.radius
                                 Behavior on width {
-                                    NumberAnimation { duration: 260; easing.type: Easing.Linear }
+                                    enabled: !toastDelegate._hov
+                                    NumberAnimation { duration: 110; easing.type: Easing.Linear }
                                 }
                             }
                         }

@@ -65,7 +65,43 @@ Item {
     property var _notifAppMap: ({})
 
     // ── Model mutation ────────────────────────────────────────────────────
+    property int toastDurationMs: 5000
+    property var _pausedAt: ({})
+    property var _pausedTotal: ({})
+
+    function setToastHovered(id, hovered) {
+        if (id === undefined || id === null) return
+        if (hovered) {
+            if (ns._pausedAt[id] === undefined) {
+                ns._pausedAt[id] = Date.now()
+            }
+        } else if (ns._pausedAt[id] !== undefined) {
+            ns._pausedTotal[id] = (ns._pausedTotal[id] || 0) + (Date.now() - ns._pausedAt[id])
+            delete ns._pausedAt[id]
+        }
+    }
+
+    function resetToastPause(id) {
+        delete ns._pausedAt[id]
+        delete ns._pausedTotal[id]
+    }
+
+    function toastElapsed(notif) {
+        if (!notif) return 0
+        const total = ns._pausedTotal[notif.id] || 0
+        const ref = (ns._pausedAt[notif.id] !== undefined) ? ns._pausedAt[notif.id] : Date.now()
+        return Math.max(0, ref - notif.timestamp - total)
+    }
+
+    function _prunePauseState() {
+        const alive = {}
+        for (let i = 0; i < ns.notifications.length; i++) alive[ns.notifications[i].id] = true
+        for (const k in ns._pausedAt) if (!alive[k]) delete ns._pausedAt[k]
+        for (const k in ns._pausedTotal) if (!alive[k]) delete ns._pausedTotal[k]
+    }
+
     function dismissNotification(id) {
+        ns.resetToastPause(id)
         ns.notifications = ns.notifications.filter(function(n) { return n.id !== id })
     }
 
@@ -1001,15 +1037,21 @@ Item {
     }
 
     // ── Auto-dismiss ───────────────────────────────────────────────────────
-    Timer { id: autoDismissTimer; interval: 1000; repeat: true; running: true
+    Timer { id: autoDismissTimer; interval: 250; repeat: true; running: true
         onTriggered: {
-            if (ns.notifications.length === 0) return
-            const now = Date.now()
+            if (ns.notifications.length === 0) {
+                ns._prunePauseState()
+                return
+            }
             const rem = ns.notifications.filter(function(n) {
                 if (n.isPrompt || n.urgency >= 2) return true
-                return (now - n.timestamp) < 5000
+                if (ns._pausedAt[n.id] !== undefined) return true
+                return ns.toastElapsed(n) < ns.toastDurationMs
             })
-            if (rem.length !== ns.notifications.length) ns.notifications = rem
+            if (rem.length !== ns.notifications.length) {
+                ns.notifications = rem
+                ns._prunePauseState()
+            }
         }
     }
 
