@@ -46,9 +46,9 @@ PanelWindow {
         height: 176
         radius: 20
         color: Theme.blurBackground
-        border.width: 1
-        border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g,
-                              Theme.cPrimary.b, 0.25)
+        border.width: Config.barBorderWidth
+        border.color: Qt.rgba(Config.barBorderColor.r, Config.barBorderColor.g,
+                              Config.barBorderColor.b, Config.barBorderAlpha)
 
         // Inner OnSecondary card (UpdatesPopup parity): translucent fill inset
         // from the blurred backdrop, dialog content inset from the card edge.
