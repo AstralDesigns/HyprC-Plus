@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>HyprCandy+ — Hyprland HyprCandy Shell</title>
-    <meta name="description" content="HyprCandy+ is a stylish and functional Hyprland configuration cohesively themed through matugen, wallust and pywal with extra quality of life features." />
-    <meta property="og:title" content="HyprCandy+ — Hyprland HyprCandy Shell" />
-    <meta property="og:description" content="HyprCandy+ is a stylish and functional Hyprland configuration cohesively themed through matugen, wallust and pywal with extra quality of life features." />
+    <title>HyprCandy — HyprCandy Shell</title>
+    <meta name="description" content="HyprCandy is a stylish and functional Hyprland desktop cohesively themed with extra quality of life features, built on CachyOS to handle most of the OS backend." />
+    <meta property="og:title" content="HyprCandy — HyprCandy Shell" />
+    <meta property="og:description" content="HyprCandy is a stylish and functional Hyprland desktop cohesively themed with extra quality of life features, built on CachyOS to handle most of the OS backend." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <!-- Favicon (Candy teardrop svg) -->
@@ -93,20 +93,20 @@
       .container {
         max-width: 1160px;
         margin: 0 auto;
-        padding: 0 24px;
+        padding: 0 clamp(16px, 3vw, 28px);
         width: 100%;
       }
 
       /* --- Vercel Style Floating Pill Header with Deep Blur --- */
       .floating-header-wrapper {
         position: fixed;
-        top: 20px;
+        top: clamp(10px, 2vw, 20px);
         left: 0;
         right: 0;
         z-index: 1000;
         display: flex;
         justify-content: center;
-        padding: 0 16px;
+        padding: 0 clamp(10px, 2.5vw, 18px);
         pointer-events: none;
       }
 
@@ -114,317 +114,37 @@
         pointer-events: auto;
         width: 100%;
         max-width: 920px;
-        height: 52px;
+        height: clamp(46px, 6vw, 52px);
         background: var(--glass-bg);
         backdrop-filter: blur(20px) saturate(180%);
         -webkit-backdrop-filter: blur(20px) saturate(180%);
         border: 1px solid var(--glass-border);
         border-radius: 9999px;
         box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-        display: flex;
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
         align-items: center;
-        justify-content: space-between;
-        padding: 0 18px;
-        transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        gap: clamp(6px, 1.8vw, 16px);
+        padding: 0 clamp(8px, 2vw, 18px);
+        transition: border-color 0.2s ease, box-shadow 0.2s ease, padding 0.2s ease;
       }
 
       header.floating-pill:hover {
         border-color: rgba(255, 255, 255, 0.18);
       }
 
-      .header-brand-group {
+      .header-brand {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
-      }
-
-      .header-brand {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        font-size: 0.95rem;
+        gap: clamp(6px, 1vw, 10px);
+        font-size: clamp(0.86rem, 1.2vw, 0.95rem);
         font-weight: 600;
         letter-spacing: -0.01em;
         color: #fff;
         text-decoration: none;
-      }
-
-      .header-menu-btn {
-        background: transparent;
-        border: none;
-        color: var(--text-secondary);
-        width: 24px;
-        height: 24px;
-        border-radius: 9999px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        transition: color 0.15s ease, background-color 0.15s ease;
-        padding: 0;
-        margin-left: 2px;
-      }
-
-      .header-menu-btn:hover {
-        color: #ffffff;
-        background: rgba(255, 255, 255, 0.1);
-      }
-
-      .header-menu-btn[aria-expanded="true"] {
-        color: #ffffff;
-        background: rgba(255, 255, 255, 0.16);
-      }
-
-      .header-menu-btn .menu-down-icon {
-        transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
-      }
-
-      .header-menu-btn[aria-expanded="true"] .menu-down-icon {
-        transform: rotate(180deg);
-      }
-
-      .header-pill-inner {
-        position: relative;
-        width: 100%;
-        max-width: 920px;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        pointer-events: none;
-      }
-
-      /* Floating Dropdown Panel with 30px Corner Radius */
-      .dropdown-panel {
-        pointer-events: auto;
-        position: absolute;
-        top: calc(100% + 10px);
-        left: 0;
-        width: min(520px, calc(100vw - 32px));
-        background: rgba(10, 10, 12, 0.96);
-        backdrop-filter: blur(28px) saturate(180%);
-        -webkit-backdrop-filter: blur(28px) saturate(180%);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        border-radius: 30px;
-        padding: 22px 24px;
-        box-shadow: 0 28px 64px -12px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.05);
-        opacity: 0;
-        visibility: hidden;
-        transform: translateY(-8px) scale(0.98);
-        transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.2s;
-        z-index: 1100;
-        text-align: left;
-      }
-
-      .dropdown-panel.is-open {
-        opacity: 1;
-        visibility: visible;
-        transform: translateY(0) scale(1);
-      }
-
-      .dropdown-panel-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-bottom: 16px;
-        padding-bottom: 12px;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      }
-
-      .dropdown-tabs-bar {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        background: rgba(255, 255, 255, 0.04);
-        padding: 4px;
-        border-radius: 9999px;
-        border: 1px solid rgba(255, 255, 255, 0.07);
-      }
-
-      .dropdown-tab-btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        padding: 6px 16px;
-        border-radius: 9999px;
-        border: none;
-        background: transparent;
-        color: var(--text-secondary);
-        font-size: 0.82rem;
-        font-weight: 500;
-        cursor: pointer;
-        transition: all 0.16s ease;
-      }
-
-      .dropdown-tab-btn:hover {
-        color: #ffffff;
-      }
-
-      .dropdown-tab-btn.active {
-        background: #ffffff;
-        color: #000000;
-        font-weight: 600;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
-      }
-
-      .dropdown-close-btn {
-        background: transparent;
-        border: none;
-        color: var(--text-tertiary);
-        width: 26px;
-        height: 26px;
-        border-radius: 50%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        transition: color 0.15s ease, background 0.15s ease;
-      }
-
-      .dropdown-close-btn:hover {
-        color: #ffffff;
-        background: rgba(255, 255, 255, 0.08);
-      }
-
-      /* Collapsible Sub-Tabs */
-      .collapsible-group {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        max-height: 52vh;
-        overflow-y: auto;
-        padding-right: 4px;
-      }
-
-      .collapsible-item {
-        background: rgba(255, 255, 255, 0.025);
-        border: 1px solid rgba(255, 255, 255, 0.07);
-        border-radius: 14px;
-        overflow: hidden;
-        transition: border-color 0.18s ease, background-color 0.18s ease;
-      }
-
-      .collapsible-item:hover {
-        border-color: rgba(255, 255, 255, 0.15);
-      }
-
-      .collapsible-item.is-open {
-        background: rgba(255, 255, 255, 0.04);
-        border-color: rgba(255, 255, 255, 0.16);
-      }
-
-      .collapsible-trigger {
-        width: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 11px 15px;
-        background: transparent;
-        border: none;
-        color: #ffffff;
-        cursor: pointer;
-        text-align: left;
-        font-family: inherit;
-      }
-
-      .collapsible-title {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        font-size: 0.84rem;
-        font-weight: 500;
-      }
-
-      .version-badge {
-        font-family: var(--font-mono);
-        font-size: 0.72rem;
-        padding: 2px 7px;
-        border-radius: 6px;
-        background: rgba(255, 255, 255, 0.08);
-        color: #e2e8f0;
-        font-weight: 600;
-      }
-
-      .accordion-chevron {
-        color: var(--text-tertiary);
-        transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), color 0.15s ease;
-      }
-
-      .collapsible-item.is-open .accordion-chevron {
-        transform: rotate(180deg);
-        color: #ffffff;
-      }
-
-      .collapsible-content {
-        display: none;
-        padding: 0 15px 14px;
-        font-size: 0.81rem;
-        color: var(--text-secondary);
-        line-height: 1.55;
-        max-height: 140px;
-        overflow-y: auto;
-        scrollbar-width: thin;
-        scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
-      }
-
-      .collapsible-content::-webkit-scrollbar {
-        width: 4px;
-      }
-
-      .collapsible-content::-webkit-scrollbar-track {
-        background: transparent;
-      }
-
-      .collapsible-content::-webkit-scrollbar-thumb {
-        background: rgba(255, 255, 255, 0.25);
-        border-radius: 4px;
-      }
-
-      .collapsible-item.is-open .collapsible-content {
-        display: block;
-      }
-
-      .changelog-desc {
-        margin: 0 0 10px 0;
-        color: var(--text-secondary);
-      }
-
-      .changelog-todo-title {
-        font-size: 0.78rem;
-        font-weight: 600;
-        color: #ffffff;
-        margin: 8px 0 5px 0;
-      }
-
-      .changelog-list {
-        padding-left: 18px;
-        margin: 0;
-        display: flex;
-        flex-direction: column;
-        gap: 5px;
-      }
-
-      .changelog-list li {
-        color: var(--text-secondary);
-      }
-
-      .plugins-wip-wrap {
-        padding: 42px 16px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        text-align: center;
-      }
-
-      .plugins-wip-text {
-        font-size: 1.28rem;
-        font-weight: 700;
-        letter-spacing: -0.02em;
-        background: linear-gradient(135deg, #ffffff 0%, #888888 50%, #111111 100%);
-        -webkit-background-clip: text;
-        background-clip: text;
-        -webkit-text-fill-color: transparent;
-        color: transparent;
-        display: inline-block;
+        white-space: nowrap;
+        justify-self: start;
+        min-width: 0;
       }
 
       .brand-icon-wrap {
@@ -451,41 +171,33 @@
       .header-nav {
         display: flex;
         align-items: center;
-        gap: 6px;
-      }
-
-      .pill-link {
-        padding: 6px 14px;
-        font-size: 0.83rem;
-        font-weight: 500;
-        color: var(--text-secondary);
-        border-radius: 9999px;
-        transition: all 0.15s ease;
-      }
-
-      .pill-link:hover {
-        color: #fff;
-        background: rgba(255, 255, 255, 0.06);
+        justify-content: center;
+        gap: clamp(6px, 1.2vw, 10px);
+        justify-self: center;
       }
 
       .header-actions {
         display: flex;
         align-items: center;
+        justify-content: flex-end;
         gap: 8px;
+        justify-self: end;
       }
 
       .btn-header-install {
         display: inline-flex;
         align-items: center;
+        justify-content: center;
         gap: 6px;
         background: #ffffff;
         color: #000000;
         font-weight: 600;
-        font-size: 0.8rem;
-        padding: 6px 15px;
+        font-size: clamp(0.74rem, 1vw, 0.8rem);
+        padding: 6px clamp(11px, 1.8vw, 16px);
         border-radius: 9999px;
-        transition: all 0.15s ease;
+        transition: background-color 0.15s ease, transform 0.15s ease, padding 0.2s ease;
         white-space: nowrap;
+        flex-shrink: 0;
       }
 
       .btn-header-install:hover {
@@ -493,49 +205,52 @@
         transform: translateY(-1px);
       }
 
-      .btn-header-ghost {
+      .btn-header-icon {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
+        justify-content: center;
+        width: clamp(30px, 4vw, 34px);
+        height: clamp(30px, 4vw, 34px);
         color: var(--text-secondary);
-        font-size: 0.8rem;
-        font-weight: 500;
-        padding: 6px 12px;
         border-radius: 9999px;
         border: 1px solid transparent;
-        transition: all 0.15s ease;
+        transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+        flex-shrink: 0;
       }
 
-      .btn-header-ghost:hover {
-        color: #fff;
+      .btn-header-icon:hover {
+        color: #ffffff;
         border-color: var(--border-subtle);
-        background: rgba(255, 255, 255, 0.04);
+        background: rgba(255, 255, 255, 0.06);
       }
 
       /* --- Hero Section --- */
       main {
         padding-top: 0;
+        width: 100%;
+        flex: 1 0 auto;
       }
 
       .hero-wrap {
         position: relative;
-        min-height: 100vh;
+        min-height: min(100svh, 820px);
         display: flex;
         flex-direction: column;
         justify-content: center;
         align-items: center;
-        padding: 120px 0 120px;
+        padding: clamp(96px, 14vh, 132px) 0 clamp(44px, 8vh, 88px);
         text-align: center;
         box-sizing: border-box;
+        overflow-x: clip;
       }
 
       .hero-radial-light {
         position: absolute;
-        top: 25%;
+        top: 28%;
         left: 50%;
         transform: translate(-50%, -50%);
-        width: 780px;
-        height: 520px;
+        width: min(780px, 100vw);
+        height: min(520px, 65vw);
         background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0) 70%);
         pointer-events: none;
         z-index: 0;
@@ -544,25 +259,47 @@
       .hero-content {
         position: relative;
         z-index: 1;
-        max-width: 820px;
+        max-width: 760px;
         margin: 0 auto;
         display: flex;
         flex-direction: column;
         align-items: center;
       }
 
+      .hero-logos-lockup {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: clamp(12px, 2.4vw, 20px);
+        margin-bottom: clamp(20px, 3vw, 28px);
+      }
+
       .hero-logo-wrap {
-        width: 112px;
-        height: 112px;
+        width: clamp(72px, 11vw, 108px);
+        height: clamp(72px, 11vw, 108px);
         border-radius: 50%;
         display: flex;
         align-items: center;
         justify-content: center;
         background: rgba(255, 255, 255, 0.03);
         border: 1px solid var(--border-mid);
-        box-shadow: 0 8px 36px rgba(0, 0, 0, 0.9), 0 0 40px rgba(255, 255, 255, 0.06);
-        margin-bottom: 26px;
+        box-shadow: 0 8px 36px rgba(0, 0, 0, 0.9), 0 0 40px rgba(255, 255, 255, 0.05);
         overflow: hidden;
+        flex-shrink: 0;
+      }
+
+      .hero-logo-cachy {
+        padding: clamp(13px, 2vw, 20px);
+        box-shadow: 0 8px 36px rgba(0, 0, 0, 0.9), 0 0 38px rgba(0, 170, 136, 0.14);
+        border-color: rgba(0, 170, 136, 0.28);
+      }
+
+      .hero-logo-sep {
+        font-size: clamp(1.05rem, 2vw, 1.4rem);
+        font-weight: 300;
+        color: var(--text-tertiary);
+        user-select: none;
+        line-height: 1;
       }
 
       .hero-logo-img {
@@ -573,20 +310,22 @@
       }
 
       h1.hero-title {
-        font-size: 3.4rem;
+        font-size: clamp(2rem, 5.2vw, 3.6rem);
         font-weight: 800;
-        line-height: 1.08;
+        line-height: 1.06;
         letter-spacing: -0.04em;
         color: #ffffff;
-        margin-bottom: 18px;
+        margin-bottom: clamp(12px, 2vw, 18px);
+        text-wrap: balance;
       }
 
       .hero-lead {
-        font-size: 1.12rem;
-        line-height: 1.65;
+        font-size: clamp(0.95rem, 1.35vw, 1.08rem);
+        line-height: 1.68;
         color: var(--text-secondary);
-        max-width: 620px;
+        max-width: 600px;
         margin: 0 auto;
+        text-wrap: balance;
       }
 
       .hero-lead strong {
@@ -596,19 +335,24 @@
 
       /* --- Section Common --- */
       section {
-        padding: 72px 0;
+        padding: clamp(44px, 6.5vw, 76px) 0;
       }
 
-      #features {
-        padding-top: 32px;
+      #download,
+      #screenshots {
+        scroll-margin-top: 84px;
+      }
+
+      #download {
+        padding-top: clamp(12px, 2.5vw, 24px);
       }
 
       .section-heading {
-        margin-bottom: 36px;
+        margin-bottom: clamp(22px, 3.5vw, 36px);
       }
 
       .section-eyebrow {
-        font-size: 0.78rem;
+        font-size: 0.76rem;
         font-weight: 600;
         text-transform: uppercase;
         letter-spacing: 0.1em;
@@ -617,24 +361,25 @@
       }
 
       .section-title {
-        font-size: 2.1rem;
+        font-size: clamp(1.6rem, 3vw, 2.1rem);
         font-weight: 700;
         letter-spacing: -0.03em;
         color: #ffffff;
+        line-height: 1.15;
       }
 
       .section-desc {
         color: var(--text-secondary);
-        font-size: 0.98rem;
-        max-width: 600px;
+        font-size: clamp(0.9rem, 1.2vw, 0.98rem);
+        max-width: 620px;
         margin-top: 8px;
       }
 
       /* --- Screenshots Grid --- */
       .screenshots-grid {
         display: grid;
-        grid-template-columns: repeat(2, 1fr);
-        gap: 24px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: clamp(16px, 2.4vw, 24px);
       }
 
       .screenshot-card {
@@ -644,6 +389,7 @@
         overflow: hidden;
         display: flex;
         flex-direction: column;
+        min-width: 0;
         transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
       }
 
@@ -657,28 +403,33 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 12px 18px;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        padding: clamp(10px, 1.5vw, 12px) clamp(12px, 2vw, 18px);
         background: #0e0e0e;
         border-bottom: 1px solid var(--border-subtle);
       }
 
       .screenshot-title {
-        font-size: 0.88rem;
+        font-size: clamp(0.82rem, 1.1vw, 0.88rem);
         font-weight: 600;
         color: #ededed;
         display: flex;
         align-items: center;
         gap: 8px;
+        min-width: 0;
       }
 
       .screenshot-badge {
         font-family: var(--font-mono);
-        font-size: 0.72rem;
+        font-size: 0.7rem;
         padding: 2px 8px;
         border-radius: 9999px;
         background: rgba(255, 255, 255, 0.05);
         color: var(--text-secondary);
         border: 1px solid var(--border-subtle);
+        white-space: nowrap;
+        flex-shrink: 0;
       }
 
       .screenshot-media {
@@ -705,263 +456,301 @@
         transform: scale(1.02);
       }
 
-      /* --- Features Matrix Table & Highlights --- */
-      .features-container {
+      /* --- HC Download (ISO) Section --- */
+      .download-card {
+        background: var(--bg-surface);
+        border: 1px solid var(--border-subtle);
+        border-radius: 16px;
+        padding: clamp(20px, 3vw, 34px);
+        box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.6);
+        overflow: hidden;
+      }
+
+      .download-grid {
         display: grid;
-        grid-template-columns: 1.15fr 0.85fr;
-        gap: 32px;
+        grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
+        gap: clamp(24px, 3.2vw, 40px);
         align-items: start;
       }
 
-      .feature-table-card {
-        background: var(--bg-surface);
-        border: 1px solid var(--border-subtle);
-        border-radius: 12px;
-        overflow: hidden;
+      .download-grid > * {
+        min-width: 0;
       }
 
-      .feature-table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 0.86rem;
-        text-align: left;
+      .download-grid > :last-child {
+        padding-left: clamp(20px, 2.8vw, 34px);
+        border-left: 1px solid var(--border-subtle);
       }
 
-      .feature-table th {
-        background: #0d0d0d;
-        padding: 14px 18px;
+      .download-col-label {
+        font-size: 0.76rem;
         font-weight: 600;
-        color: var(--text-secondary);
+        color: var(--text-tertiary);
+        letter-spacing: 0.06em;
+        margin-bottom: 14px;
+      }
+
+      .iso-primary {
+        padding-bottom: 20px;
         border-bottom: 1px solid var(--border-subtle);
-        font-size: 0.8rem;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
       }
 
-      .feature-table td {
-        padding: 14px 18px;
-        border-bottom: 1px solid var(--border-subtle);
-        vertical-align: middle;
+      .iso-primary-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px 18px;
+        flex-wrap: wrap;
       }
 
-      .feature-table tr:last-child td {
-        border-bottom: none;
+      .iso-primary-top > div {
+        min-width: 0;
+        flex: 1 1 200px;
       }
 
-      .feature-table tr:hover td {
-        background: rgba(255, 255, 255, 0.02);
-      }
-
-      .feat-label {
+      .iso-filename {
+        font-family: var(--font-mono);
+        font-size: clamp(0.86rem, 1.15vw, 0.98rem);
         font-weight: 600;
         color: #ffffff;
+        overflow-wrap: anywhere;
       }
 
-      .feat-desc {
-        font-size: 0.82rem;
+      .iso-meta {
+        font-size: clamp(0.79rem, 1vw, 0.84rem);
         color: var(--text-secondary);
+        margin-top: 4px;
       }
 
-      .badge-check {
+      .btn-download-primary {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
-        font-family: var(--font-mono);
-        font-size: 0.78rem;
-        color: var(--accent-emerald);
-        font-weight: 600;
-      }
-
-      /* Highlights Column */
-      .highlights-column {
-        display: flex;
-        flex-direction: column;
-        gap: 16px;
-      }
-
-      .highlight-card {
-        background: var(--bg-surface);
-        border: 1px solid var(--border-subtle);
-        border-radius: 12px;
-        padding: 20px;
-        transition: border-color 0.2s ease, transform 0.2s ease;
-      }
-
-      .highlight-card:hover {
-        border-color: var(--border-hover);
-        transform: translateY(-2px);
-      }
-
-      .highlight-head {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        font-size: 0.96rem;
-        font-weight: 600;
-        color: #fff;
-        margin-bottom: 8px;
-      }
-
-      .highlight-body {
-        font-size: 0.84rem;
-        line-height: 1.6;
-        color: var(--text-secondary);
-      }
-
-      .highlight-body strong {
-        color: #ffffff;
-      }
-
-      /* --- Installation Section --- */
-      .install-card {
-        background: var(--bg-surface);
-        border: 1px solid var(--border-subtle);
-        border-radius: 14px;
-        padding: 32px;
-        position: relative;
-        overflow: hidden;
-      }
-
-      .install-grid {
-        display: grid;
-        grid-template-columns: 1.1fr 0.9fr;
-        gap: 36px;
-      }
-
-      .install-step-list {
-        display: flex;
-        flex-direction: column;
-        gap: 20px;
-      }
-
-      .install-step {
-        display: flex;
-        gap: 16px;
-      }
-
-      .step-indicator {
-        width: 30px;
-        height: 30px;
-        border-radius: 50%;
-        background: var(--bg-surface-elevated);
-        border: 1px solid var(--border-mid);
-        color: #fff;
-        display: flex;
-        align-items: center;
         justify-content: center;
-        font-family: var(--font-mono);
-        font-size: 0.8rem;
+        gap: 8px;
+        background: #ffffff;
+        color: #000000;
         font-weight: 600;
+        font-size: 0.88rem;
+        padding: 10px 20px;
+        border-radius: 9999px;
+        transition: background-color 0.16s ease, transform 0.16s ease;
+        white-space: nowrap;
         flex-shrink: 0;
       }
 
-      .step-details h4 {
-        color: #ffffff;
-        font-size: 0.95rem;
-        margin-bottom: 4px;
+      .btn-download-primary:hover {
+        background: #eaeaea;
+        transform: translateY(-1px);
       }
 
-      .step-details p {
-        color: var(--text-secondary);
-        font-size: 0.85rem;
-        line-height: 1.55;
+      .artifact-list {
+        display: flex;
+        flex-direction: column;
       }
 
-      .aur-code-block {
-        background: #050505;
-        border: 1px solid var(--border-subtle);
-        border-radius: 8px;
-        padding: 12px 16px;
-        margin-top: 10px;
-        font-family: var(--font-mono);
-        font-size: 0.82rem;
+      .artifact-row {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 12px;
-      }
-
-      .aur-code-block code {
-        color: #ededed;
-        word-break: break-all;
-      }
-
-      .copy-icon-btn {
-        color: var(--text-tertiary);
-        padding: 4px;
-        border-radius: 4px;
+        gap: 12px 16px;
+        padding: 14px 0;
+        border-bottom: 1px solid var(--border-subtle);
         transition: color 0.15s ease;
       }
 
-      .copy-icon-btn:hover {
-        color: #ffffff;
+      .artifact-row:last-child {
+        border-bottom: none;
+        padding-bottom: 0;
       }
 
-      /* Community Links */
-      .community-box {
+      .artifact-info {
+        min-width: 0;
+        flex: 1 1 auto;
+      }
+
+      .artifact-title {
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: #ededed;
+      }
+
+      .artifact-file {
+        font-family: var(--font-mono);
+        font-size: 0.75rem;
+        color: var(--text-tertiary);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        margin-top: 2px;
+      }
+
+      .artifact-action {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        font-size: 0.8rem;
+        font-weight: 500;
+        color: var(--text-secondary);
+        padding: 6px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--border-mid);
+        white-space: nowrap;
+        flex-shrink: 0;
+        transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+      }
+
+      .artifact-action:hover {
+        color: #ffffff;
+        border-color: var(--border-hover);
+        background: rgba(255, 255, 255, 0.05);
+      }
+
+      /* Verify & Flash Commands Column */
+      .verify-list {
         display: flex;
         flex-direction: column;
-        justify-content: space-between;
-        background: #0e0e0e;
-        border: 1px solid var(--border-subtle);
-        border-radius: 12px;
-        padding: 24px;
+        gap: 18px;
       }
 
-      .comm-header {
-        font-size: 1.05rem;
-        font-weight: 600;
-        color: #fff;
+      .verify-list > * {
+        min-width: 0;
+      }
+
+      .verify-item-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 4px 12px;
         margin-bottom: 6px;
       }
 
-      .comm-desc {
-        color: var(--text-secondary);
-        font-size: 0.84rem;
-        margin-bottom: 20px;
+      .verify-item-title {
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: #ededed;
       }
 
-      .comm-pill-group {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
+      .verify-item-hint {
+        font-size: 0.78rem;
+        color: var(--text-tertiary);
       }
 
-      .comm-link-row {
+      .cmd-block {
+        background: #050505;
+        border: 1px solid var(--border-subtle);
+        border-radius: 10px;
+        padding: 10px 12px;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 10px 14px;
-        background: var(--bg-surface);
-        border: 1px solid var(--border-subtle);
-        border-radius: 8px;
-        font-size: 0.86rem;
+        gap: 10px;
+        width: 100%;
+        min-width: 0;
+      }
+
+      .cmd-block code {
+        font-family: var(--font-mono);
+        font-size: clamp(0.74rem, 0.95vw, 0.79rem);
+        line-height: 1.5;
+        color: #ededed;
+        overflow-x: auto;
+        white-space: nowrap;
+        scrollbar-width: none;
+        flex: 1 1 auto;
+        min-width: 0;
+        -webkit-overflow-scrolling: touch;
+      }
+
+      .cmd-block code::-webkit-scrollbar {
+        display: none;
+      }
+
+      .copy-cmd-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
         color: var(--text-secondary);
-        transition: all 0.15s ease;
-      }
-
-      .comm-link-row:hover {
-        color: #fff;
-        border-color: var(--border-hover);
-        background: var(--bg-subtle);
-      }
-
-      .support-banner {
-        margin-top: 24px;
-        padding: 16px 20px;
+        font-size: 0.74rem;
+        font-weight: 500;
+        padding: 5px 9px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
         background: rgba(255, 255, 255, 0.02);
-        border: 1px solid var(--border-subtle);
-        border-radius: 10px;
+        white-space: nowrap;
+        flex-shrink: 0;
+        transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+      }
+
+      .copy-cmd-btn:hover {
+        color: #ffffff;
+        background: rgba(255, 255, 255, 0.08);
+        border-color: var(--border-mid);
+      }
+
+      .copy-cmd-btn.is-copied {
+        color: var(--accent-emerald);
+        border-color: rgba(16, 185, 129, 0.35);
+        background: rgba(16, 185, 129, 0.08);
+      }
+
+      .flash-note {
+        font-size: 0.79rem;
+        line-height: 1.6;
+        color: var(--text-tertiary);
+        margin-top: 9px;
+      }
+
+      .flash-note code {
+        color: var(--text-secondary);
+        background: rgba(255, 255, 255, 0.04);
+        padding: 1px 5px;
+        border-radius: 4px;
+        font-size: 0.74rem;
+      }
+
+      .flash-note strong {
+        color: var(--text-secondary);
+        font-weight: 600;
+      }
+
+      /* Community & Support Strip */
+      .community-strip {
+        margin-top: 28px;
+        padding-top: 24px;
+        border-top: 1px solid var(--border-subtle);
         display: flex;
         align-items: center;
         justify-content: space-between;
         flex-wrap: wrap;
-        gap: 12px;
-        font-size: 0.84rem;
-        color: var(--text-secondary);
+        gap: 16px;
       }
 
-      .support-banner strong {
+      .community-strip-links {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 20px;
+        font-size: 0.85rem;
+      }
+
+      .community-strip-label {
+        color: var(--text-tertiary);
+        font-size: 0.8rem;
+        font-weight: 600;
+      }
+
+      .comm-inline-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--text-secondary);
+        transition: color 0.15s ease;
+      }
+
+      .comm-inline-link:hover {
         color: #ffffff;
       }
 
@@ -969,355 +758,20 @@
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        background: rgba(255, 255, 255, 0.08);
-        color: #fff;
+        background: rgba(255, 255, 255, 0.06);
+        color: #ffffff;
         border: 1px solid var(--border-mid);
-        padding: 6px 14px;
-        border-radius: 6px;
+        padding: 7px 14px;
+        border-radius: 9999px;
         font-size: 0.8rem;
         font-weight: 500;
-        transition: all 0.15s ease;
+        white-space: nowrap;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
       }
 
       .btn-support-kofi:hover {
-        background: rgba(255, 255, 255, 0.14);
-        border-color: #fff;
-      }
-
-      /* --- HyprCandy Workspace Section --- */
-      #workspace {
-        scroll-margin-top: 70px;
-      }
-
-      .workspace-title-row {
-        display: inline-flex;
-        align-items: center;
-        gap: 14px;
-        flex-wrap: wrap;
-      }
-
-      .btn-workspace-title-pro {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        background: #ffffff;
-        color: #000000;
-        font-weight: 600;
-        font-size: 0.84rem;
-        letter-spacing: -0.01em;
-        padding: 6px 15px;
-        border-radius: 9999px;
-        border: none;
-        cursor: pointer;
-        transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-        box-shadow: 0 3px 12px rgba(255, 255, 255, 0.16);
-        text-decoration: none;
-        white-space: nowrap;
-        vertical-align: middle;
-      }
-
-      .btn-workspace-title-pro:hover {
-        background: #eaeaea;
-        transform: translateY(-1px);
-        box-shadow: 0 5px 18px rgba(255, 255, 255, 0.26);
-      }
-
-      .btn-workspace-title-pro:active {
-        transform: translateY(0);
-      }
-
-      .btn-workspace-title-pro svg {
-        flex-shrink: 0;
-      }
-
-      .workspace-card {
-        background: var(--bg-surface);
-        border: 1px solid var(--border-subtle);
-        border-radius: 16px;
-        padding: 32px;
-        box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.6);
-        transition: border-color 0.2s ease;
-      }
-
-      .workspace-card:hover {
-        border-color: var(--border-hover);
-      }
-
-      .workspace-grid {
-        display: grid;
-        grid-template-columns: 440px 1fr;
-        gap: 36px;
-        align-items: center;
-      }
-
-      .workspace-preview-box {
-        background: #09090b;
-        border: 1px solid var(--border-subtle);
-        border-radius: 12px;
-        overflow: hidden;
-        box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.8);
-        transition: border-color 0.2s ease, transform 0.2s ease;
-      }
-
-      .workspace-preview-box:hover {
-        border-color: rgba(255, 255, 255, 0.18);
-        transform: translateY(-2px);
-      }
-
-      .workspace-preview-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 9px 14px;
-        background: #0d0d10;
-        border-bottom: 1px solid var(--border-subtle);
-      }
-
-      .workspace-preview-dots {
-        display: flex;
-        gap: 6px;
-        align-items: center;
-      }
-
-      .workspace-preview-dots span {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: rgba(255, 255, 255, 0.18);
-      }
-
-      .workspace-preview-title {
-        font-family: var(--font-mono);
-        font-size: 0.74rem;
-        color: var(--text-tertiary);
-        font-weight: 500;
-      }
-
-      .workspace-preview-badge {
-        font-family: var(--font-mono);
-        font-size: 0.68rem;
-        padding: 1px 7px;
-        border-radius: 9999px;
-        background: rgba(255, 255, 255, 0.05);
-        color: var(--text-secondary);
-        border: 1px solid var(--border-subtle);
-      }
-
-      .workspace-preview-media {
-        background: #040405;
-        width: 100%;
-        aspect-ratio: 16 / 10;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 8px;
-        overflow: hidden;
-      }
-
-      .workspace-preview-media img {
-        width: 100%;
-        height: 100%;
-        object-fit: contain;
-        display: block;
-        border-radius: 6px;
-        transition: transform 0.25s ease;
-      }
-
-      .workspace-preview-box:hover .workspace-preview-media img {
-        transform: scale(1.02);
-      }
-
-      .workspace-details {
-        display: flex;
-        flex-direction: column;
-        gap: 16px;
-      }
-
-      .workspace-tags-row {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-wrap: wrap;
-      }
-
-      .workspace-tag {
-        font-family: var(--font-mono);
-        font-size: 0.74rem;
-        font-weight: 500;
-        padding: 3px 10px;
-        border-radius: 9999px;
-        background: rgba(255, 255, 255, 0.04);
-        color: var(--text-secondary);
-        border: 1px solid var(--border-subtle);
-      }
-
-      .workspace-tag.accent {
-        color: #ffffff;
-        border-color: rgba(255, 255, 255, 0.18);
-        background: rgba(255, 255, 255, 0.08);
-      }
-
-      .workspace-desc {
-        font-size: 0.95rem;
-        line-height: 1.7;
-        color: var(--text-secondary);
-        margin: 0;
-      }
-
-      .workspace-desc strong {
-        color: #ffffff;
-        font-weight: 600;
-      }
-
-      .workspace-cta-hint {
-        font-size: 0.86rem;
-        line-height: 1.6;
-        color: var(--text-secondary);
-        background: rgba(16, 185, 129, 0.06);
-        border: 1px solid rgba(16, 185, 129, 0.2);
-        border-radius: 8px;
-        padding: 10px 14px;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-
-      .workspace-cta-hint strong {
-        color: #ffffff;
-      }
-
-      .workspace-tiers {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 12px;
-        margin-top: 2px;
-      }
-
-      .tier-card {
-        padding: 14px 16px;
-        background: rgba(255, 255, 255, 0.025);
-        border: 1px solid var(--border-subtle);
-        border-radius: 10px;
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-      }
-
-      .tier-card.tier-pro {
-        background: rgba(255, 255, 255, 0.04);
-        border-color: rgba(255, 255, 255, 0.16);
-      }
-
-      .tier-card-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        font-size: 0.88rem;
-        font-weight: 600;
-        color: #ffffff;
-      }
-
-      .tier-card-title-group {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-
-      .tier-indicator {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: var(--text-tertiary);
-      }
-
-      .tier-pro .tier-indicator {
-        background: #ffffff;
-        box-shadow: 0 0 8px rgba(255, 255, 255, 0.7);
-      }
-
-      .tier-price-pill {
-        font-family: var(--font-mono);
-        font-size: 0.72rem;
-        font-weight: 600;
-        padding: 2px 8px;
-        border-radius: 9999px;
-        background: rgba(255, 255, 255, 0.06);
-        color: #ffffff;
-        border: 1px solid var(--border-subtle);
-      }
-
-      .tier-pro .tier-price-pill {
         background: rgba(255, 255, 255, 0.12);
-        border-color: rgba(255, 255, 255, 0.25);
-      }
-
-      .tier-card-desc {
-        font-size: 0.78rem;
-        color: var(--text-secondary);
-        line-height: 1.5;
-      }
-
-      .workspace-actions {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        margin-top: 4px;
-      }
-
-      .btn-workspace-pro {
-        display: inline-flex;
-        align-items: center;
-        gap: 9px;
-        background: #ffffff;
-        color: #000000;
-        font-weight: 600;
-        font-size: 0.9rem;
-        padding: 9px 22px;
-        border-radius: 9999px;
-        border: none;
-        cursor: pointer;
-        transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-        box-shadow: 0 4px 16px rgba(255, 255, 255, 0.18);
-        text-decoration: none;
-        white-space: nowrap;
-      }
-
-      .btn-workspace-pro:hover {
-        background: #eaeaea;
-        transform: translateY(-2px);
-        box-shadow: 0 6px 22px rgba(255, 255, 255, 0.28);
-      }
-
-      .btn-workspace-pro:active {
-        transform: translateY(0);
-      }
-
-      .btn-workspace-pro svg {
-        flex-shrink: 0;
-      }
-
-      @media (max-width: 992px) {
-        .workspace-grid {
-          grid-template-columns: 1fr;
-          gap: 28px;
-        }
-
-        .workspace-preview-box {
-          max-width: 520px;
-          margin: 0 auto;
-          width: 100%;
-        }
-      }
-
-      @media (max-width: 600px) {
-        .workspace-card {
-          padding: 22px 18px;
-        }
-
-        .workspace-tiers {
-          grid-template-columns: 1fr;
-        }
+        border-color: var(--border-hover);
       }
 
       /* --- Modal (Privacy Policy & Terms) --- */
@@ -1395,7 +849,7 @@
         margin-top: auto;
         border-top: 1px solid var(--border-subtle);
         background: #000000;
-        padding: 48px 0 36px;
+        padding: clamp(32px, 5vw, 48px) 0 clamp(26px, 4vw, 36px);
         font-size: 0.82rem;
         color: var(--text-tertiary);
       }
@@ -1405,33 +859,48 @@
         flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
-        gap: 20px;
-        margin-bottom: 28px;
+        gap: 18px 24px;
+        margin-bottom: clamp(20px, 3vw, 28px);
       }
 
       .footer-brand {
-        display: flex;
+        display: inline-flex;
         align-items: center;
         gap: 10px;
         color: #ffffff;
         font-weight: 600;
         font-size: 0.9rem;
+        white-space: nowrap;
       }
 
       .footer-links {
         display: flex;
         align-items: center;
         flex-wrap: wrap;
-        gap: 24px;
+        gap: 12px 24px;
       }
 
       .footer-link-item {
         color: var(--text-secondary);
         transition: color 0.15s ease;
+        white-space: nowrap;
       }
 
       .footer-link-item:hover {
         color: #ffffff;
+      }
+
+      .footer-support-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: #ededed;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+
+      .footer-support-link svg {
+        flex-shrink: 0;
       }
 
       .footer-bottom {
@@ -1439,16 +908,17 @@
         flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
-        gap: 16px;
-        padding-top: 24px;
-        border-top: 1px solid rgba(255, 255, 255, 0.04);
+        gap: 12px 20px;
+        padding-top: 22px;
+        border-top: 1px solid rgba(255, 255, 255, 0.05);
         font-size: 0.78rem;
       }
 
       .footer-legal-links {
         display: flex;
         align-items: center;
-        gap: 16px;
+        flex-wrap: wrap;
+        gap: 10px 14px;
       }
 
       .legal-btn {
@@ -1458,146 +928,174 @@
         text-underline-offset: 3px;
         cursor: pointer;
         transition: color 0.15s ease;
+        white-space: nowrap;
       }
 
       .legal-btn:hover {
         color: var(--text-secondary);
       }
 
-      /* --- Responsive --- */
-      @media (max-width: 900px) {
-        h1.hero-title {
-          font-size: 2.8rem;
+      /* --- Responsive Morphing Ladder --- */
+      @media (max-width: 980px) {
+        .download-grid {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 28px;
         }
-        .features-container {
-          grid-template-columns: 1fr;
-        }
-        .screenshots-grid {
-          grid-template-columns: 1fr;
-        }
-        .install-grid {
-          grid-template-columns: 1fr;
+        .download-grid > :last-child {
+          padding-left: 0;
+          padding-top: 26px;
+          border-left: none;
+          border-top: 1px solid var(--border-subtle);
         }
       }
 
-      @media (max-width: 640px) {
-        .header-nav {
+      @media (max-width: 820px) {
+        .screenshots-grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .section-heading {
+          text-align: center;
+        }
+        .section-desc {
+          margin-left: auto;
+          margin-right: auto;
+        }
+      }
+
+      @media (max-width: 720px) {
+        .community-strip {
+          flex-direction: column;
+          align-items: stretch;
+          text-align: center;
+        }
+        .community-strip-links {
+          justify-content: center;
+          gap: 12px 18px;
+        }
+        .btn-support-kofi {
+          justify-content: center;
+          align-self: center;
+          min-width: 180px;
+        }
+        .footer-top,
+        .footer-bottom {
+          flex-direction: column;
+          align-items: center;
+          text-align: center;
+        }
+        .footer-links,
+        .footer-legal-links {
+          justify-content: center;
+        }
+      }
+
+      @media (max-width: 560px) {
+        .iso-primary-top {
+          flex-direction: column;
+          align-items: stretch;
+          text-align: left;
+        }
+        .iso-primary-top > div {
+          flex: 1 1 auto;
+        }
+        .btn-download-primary {
+          width: 100%;
+        }
+        .modal-backdrop {
+          padding: 12px;
+        }
+        .modal-window {
+          padding: 20px 18px;
+          max-height: 85svh;
+        }
+        .hero-wrap {
+          min-height: auto;
+        }
+      }
+
+      @media (max-width: 500px) {
+        header.floating-pill {
+          grid-template-columns: auto 1fr auto;
+        }
+        .header-brand-text {
           display: none;
         }
-        header.floating-pill {
-          padding: 0 12px;
+        .artifact-row {
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 10px;
         }
-        h1.hero-title {
-          font-size: 2.2rem;
+        .artifact-file {
+          white-space: normal;
+          overflow-wrap: anywhere;
+        }
+        .artifact-action {
+          width: 100%;
+        }
+        .community-strip-label {
+          width: 100%;
+        }
+        .btn-support-kofi {
+          width: 100%;
+        }
+      }
+
+      @media (max-width: 390px) {
+        .btn-header-install {
+          font-size: 0.72rem;
+          padding: 5px 10px;
+        }
+        .brand-icon-wrap {
+          width: 25px;
+          height: 25px;
+        }
+        .btn-header-icon {
+          width: 28px;
+          height: 28px;
+        }
+        .cmd-block {
+          flex-direction: column;
+          align-items: stretch;
+          gap: 8px;
+        }
+        .copy-cmd-btn {
+          width: 100%;
+          padding: 6px 10px;
+        }
+        .footer-support-link {
+          justify-content: center;
+          font-size: 0.78rem;
         }
       }
     </style>
   </head>
   <body>
 
-    <!-- Vercel Style Floating Pill Header with Deep Blur -->
+    <!-- Floating Pill Header with Deep Blur -->
     <div class="floating-header-wrapper">
-      <div class="header-pill-inner">
-        <header class="floating-pill">
-          <div class="header-brand-group">
-            <a href="#top" class="header-brand">
-              <div class="brand-icon-wrap" title="HyprCandy+">
-                <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAwIDEwMDAiIHdpZHRoPSIxMDAlIiBoZWlnaHQ9IjEwMCUiPgogIDxkZWZzPgogICAgPGZpbHRlciBpZD0idGVhcmRyb3BTaGFkb3ciIHg9Ii0yMCUiIHk9Ii0yMCUiIHdpZHRoPSIxNDAlIiBoZWlnaHQ9IjE0MCUiPgogICAgICA8ZmVEcm9wU2hhZG93IGR4PSIwIiBkeT0iNiIgc3RkRGV2aWF0aW9uPSIxMCIgZmxvb2QtY29sb3I9IiM0YTNiNjMiIGZsb29kLW9wYWNpdHk9IjAuMzUiIC8+CiAgICA8L2ZpbHRlcj4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iY2FuZHlUZWFyZHJvcCIgeDE9IjgyJSIgeTE9IjE4JSIgeDI9IjE4JSIgeTI9IjgyJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNkZmExOWIiIHN0b3Atb3BhY2l0eT0iMC44NSIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIzMCUiIHN0b3AtY29sb3I9IiNkNDllYTciIHN0b3Atb3BhY2l0eT0iMC44MCIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI2NSUiIHN0b3AtY29sb3I9IiNhYmEwZDMiIHN0b3Atb3BhY2l0eT0iMC44MCIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjOGM5N2NmIiBzdG9wLW9wYWNpdHk9IjAuODUiIC8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KICA8ZyBpZD0iY2FuZHktcmluZyI+CiAgICA8cGF0aCBkPSJNIDUwMC4wMCA4NS4wMCBDIDUwOS44OSA2MC42MSwgNTQ3LjEyIDQxLjkyLCA1NjAuNDcgMTguNzgiIHN0cm9rZT0iI2ZmMGExZSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA1NDAuNjggODcuMDAgQyA1NTIuOTEgNjMuNzAsIDU5MS43OSA0OC43NCwgNjA3LjM1IDI3LjAyIiBzdHJva2U9IiNmZjBhMmQiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNTgwLjk2IDkyLjk3IEMgNTk1LjQyIDcwLjk4LCA2MzUuNTggNTkuOTEsIDY1My4xOSAzOS44MiIgc3Ryb2tlPSIjZmYwYTNkIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDYyMC40NyAxMDIuODcgQyA2MzcuMDEgODIuNDAsIDY3OC4wNiA3NS4zMiwgNjk3LjU2IDU3LjA1IiBzdHJva2U9IiNmZjBhNGMiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNjU4LjgxIDExNi41OSBDIDY3Ny4yOCA5Ny44NCwgNzE4LjgzIDk0LjgyLCA3NDAuMDIgNzguNTUiIHN0cm9rZT0iI2ZmMGE1YiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA2OTUuNjMgMTM0LjAwIEMgNzE1Ljg1IDExNy4xNSwgNzU3LjQ5IDExOC4yMiwgNzgwLjE4IDEwNC4xMSIgc3Ryb2tlPSIjZmYwYTZiIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDczMC41NiAxNTQuOTQgQyA3NTIuMzQgMTQwLjE2LCA3OTMuNjcgMTQ1LjMwLCA4MTcuNjMgMTMzLjQ4IiBzdHJva2U9IiNmZjA4ODMiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNzYzLjI3IDE3OS4yMCBDIDc4Ni4zOSAxNjYuNjIsIDgyNy4wMyAxNzUuNzksIDg1Mi4wMyAxNjYuMzciIHN0cm9rZT0iI2ZmMDdhMiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA3OTMuNDUgMjA2LjU1IEMgODE3LjY5IDE5Ni4zMCwgODU3LjIzIDIwOS40MSwgODgzLjAzIDIwMi40OCIgc3Ryb2tlPSIjZmYwNWMwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDgyMC44MCAyMzYuNzMgQyA4NDUuOTMgMjI4LjkwLCA4ODMuOTkgMjQ1LjgyLCA5MTAuMzUgMjQxLjQ2IiBzdHJva2U9IiNmZjAzZGYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODQ1LjA2IDI2OS40NCBDIDg3MC44MyAyNjQuMTEsIDkwNy4wNiAyODQuNjgsIDkzMy43MiAyODIuOTMiIHN0cm9rZT0iI2ZmMDFmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4NjYuMDAgMzA0LjM3IEMgODkyLjE3IDMwMS42MCwgOTI2LjIwIDMyNS42MiwgOTUyLjkwIDMyNi40OCIgc3Ryb2tlPSIjZTAwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg4My40MSAzNDEuMTkgQyA5MDkuNzMgMzQwLjk5LCA5NDEuMjQgMzY4LjIzLCA5NjcuNzMgMzcxLjcxIiBzdHJva2U9IiNjNDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODk3LjEzIDM3OS41MyBDIDkyMy4zNCAzODEuOTIsIDk1Mi4wMyA0MTIuMTIsIDk3OC4wNSA0MTguMTgiIHN0cm9rZT0iI2E4MDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5MDcuMDMgNDE5LjA0IEMgOTMyLjg4IDQyMy45OCwgOTU4LjQ3IDQ1Ni44NSwgOTgzLjc3IDQ2NS40MyIgc3Ryb2tlPSIjOGMwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkxMy4wMCA0NTkuMzIgQyA5MzguMjQgNDY2Ljc3LCA5NjAuNDkgNTAxLjk5LCA5ODQuODMgNTEzLjAxIiBzdHJva2U9IiM3MDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gOTE1LjAwIDUwMC4wMCBDIDkzOS4zOSA1MDkuODksIDk1OC4wOCA1NDcuMTIsIDk4MS4yMiA1NjAuNDciIHN0cm9rZT0iIzU0MDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5MTMuMDAgNTQwLjY4IEMgOTM2LjMwIDU1Mi45MSwgOTUxLjI2IDU5MS43OSwgOTcyLjk4IDYwNy4zNSIgc3Ryb2tlPSIjMzkwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkwNy4wMyA1ODAuOTYgQyA5MjkuMDIgNTk1LjQyLCA5NDAuMDkgNjM1LjU4LCA5NjAuMTggNjUzLjE5IiBzdHJva2U9IiMxZDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODk3LjEzIDYyMC40NyBDIDkxNy42MCA2MzcuMDEsIDkyNC42OCA2NzguMDYsIDk0Mi45NSA2OTcuNTYiIHN0cm9rZT0iIzAxMDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4ODMuNDEgNjU4LjgxIEMgOTAyLjE2IDY3Ny4yOCwgOTA1LjE4IDcxOC44MywgOTIxLjQ1IDc0MC4wMiIgc3Ryb2tlPSIjMDAxYWZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg2Ni4wMCA2OTUuNjMgQyA4ODIuODUgNzE1Ljg1LCA4ODEuNzggNzU3LjQ5LCA4OTUuODkgNzgwLjE4IiBzdHJva2U9IiMwMDM2ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODQ1LjA2IDczMC41NiBDIDg1OS44NCA3NTIuMzQsIDg1NC43MCA3OTMuNjcsIDg2Ni41MiA4MTcuNjMiIHN0cm9rZT0iIzAwNGZmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4MjAuODAgNzYzLjI3IEMgODMzLjM4IDc4Ni4zOSwgODI0LjIxIDgyNy4wMywgODMzLjYzIDg1Mi4wMyIgc3Ryb2tlPSIjMDA2N2ZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDc5My40NSA3OTMuNDUgQyA4MDMuNzAgODE3LjY5LCA3OTAuNTkgODU3LjIzLCA3OTcuNTIgODgzLjAzIiBzdHJva2U9IiMwMDdmZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNzYzLjI3IDgyMC44MCBDIDc3MS4xMCA4NDUuOTMsIDc1NC4xOCA4ODMuOTksIDc1OC41NCA5MTAuMzUiIHN0cm9rZT0iIzAwOTdmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA3MzAuNTYgODQ1LjA2IEMgNzM1Ljg5IDg3MC44MywgNzE1LjMyIDkwNy4wNiwgNzE3LjA3IDkzMy43MiIgc3Ryb2tlPSIjMDBhZmZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDY5NS42MyA4NjYuMDAgQyA2OTguNDAgODkyLjE3LCA2NzQuMzggOTI2LjIwLCA2NzMuNTIgOTUyLjkwIiBzdHJva2U9IiMwMGM0ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNjU4LjgxIDg4My40MSBDIDY1OS4wMSA5MDkuNzMsIDYzMS43NyA5NDEuMjQsIDYyOC4yOSA5NjcuNzMiIHN0cm9rZT0iIzAwZDRmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA2MjAuNDcgODk3LjEzIEMgNjE4LjA4IDkyMy4zNCwgNTg3Ljg4IDk1Mi4wMywgNTgxLjgyIDk3OC4wNSIgc3Ryb2tlPSIjMDBlNGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDU4MC45NiA5MDcuMDMgQyA1NzYuMDIgOTMyLjg4LCA1NDMuMTUgOTU4LjQ3LCA1MzQuNTcgOTgzLjc3IiBzdHJva2U9IiMwMGY0ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNTQwLjY4IDkxMy4wMCBDIDUzMy4yMyA5MzguMjQsIDQ5OC4wMSA5NjAuNDksIDQ4Ni45OSA5ODQuODMiIHN0cm9rZT0iIzAwZmZmOSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA1MDAuMDAgOTE1LjAwIEMgNDkwLjExIDkzOS4zOSwgNDUyLjg4IDk1OC4wOCwgNDM5LjUzIDk4MS4yMiIgc3Ryb2tlPSIjMDBmZmU5IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDQ1OS4zMiA5MTMuMDAgQyA0NDcuMDkgOTM2LjMwLCA0MDguMjEgOTUxLjI2LCAzOTIuNjUgOTcyLjk4IiBzdHJva2U9IiMwMGZmY2QiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNDE5LjA0IDkwNy4wMyBDIDQwNC41OCA5MjkuMDIsIDM2NC40MiA5NDAuMDksIDM0Ni44MSA5NjAuMTgiIHN0cm9rZT0iIzAwZmZiMSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAzNzkuNTMgODk3LjEzIEMgMzYyLjk5IDkxNy42MCwgMzIxLjk0IDkyNC42OCwgMzAyLjQ0IDk0Mi45NSIgc3Ryb2tlPSIjMDBmZjk2IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDM0MS4xOSA4ODMuNDEgQyAzMjIuNzIgOTAyLjE2LCAyODEuMTcgOTA1LjE4LCAyNTkuOTggOTIxLjQ1IiBzdHJva2U9IiMwMGZmN2EiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMzA0LjM3IDg2Ni4wMCBDIDI4NC4xNSA4ODIuODUsIDI0Mi41MSA4ODEuNzgsIDIxOS44MiA4OTUuODkiIHN0cm9rZT0iIzAwZmY1ZSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAyNjkuNDQgODQ1LjA2IEMgMjQ3LjY2IDg1OS44NCwgMjA2LjMzIDg1NC43MCwgMTgyLjM3IDg2Ni41MiIgc3Ryb2tlPSIjMDBmZjNkIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDIzNi43MyA4MjAuODAgQyAyMTMuNjEgODMzLjM4LCAxNzIuOTcgODI0LjIxLCAxNDcuOTcgODMzLjYzIiBzdHJva2U9IiMwMGZmMTkiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMjA2LjU1IDc5My40NSBDIDE4Mi4zMSA4MDMuNzAsIDE0Mi43NyA3OTAuNTksIDExNi45NyA3OTcuNTIiIHN0cm9rZT0iIzBhZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxNzkuMjAgNzYzLjI3IEMgMTU0LjA3IDc3MS4xMCwgMTE2LjAxIDc1NC4xOCwgODkuNjUgNzU4LjU0IiBzdHJva2U9IiMyZWZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTU0Ljk0IDczMC41NiBDIDEyOS4xNyA3MzUuODksIDkyLjk0IDcxNS4zMiwgNjYuMjggNzE3LjA3IiBzdHJva2U9IiM1MmZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTM0LjAwIDY5NS42MyBDIDEwNy44MyA2OTguNDAsIDczLjgwIDY3NC4zOCwgNDcuMTAgNjczLjUyIiBzdHJva2U9IiM3M2ZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTE2LjU5IDY1OC44MSBDIDkwLjI3IDY1OS4wMSwgNTguNzYgNjMxLjc3LCAzMi4yNyA2MjguMjkiIHN0cm9rZT0iIzhmZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxMDIuODcgNjIwLjQ3IEMgNzYuNjYgNjE4LjA4LCA0Ny45NyA1ODcuODgsIDIxLjk1IDU4MS44MiIgc3Ryb2tlPSIjYWJmZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkyLjk3IDU4MC45NiBDIDY3LjEyIDU3Ni4wMiwgNDEuNTMgNTQzLjE1LCAxNi4yMyA1MzQuNTciIHN0cm9rZT0iI2M3ZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4Ny4wMCA1NDAuNjggQyA2MS43NiA1MzMuMjMsIDM5LjUxIDQ5OC4wMSwgMTUuMTcgNDg2Ljk5IiBzdHJva2U9IiNlM2ZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODUuMDAgNTAwLjAwIEMgNjAuNjEgNDkwLjExLCA0MS45MiA0NTIuODgsIDE4Ljc4IDQzOS41MyIgc3Ryb2tlPSIjZmZmZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg3LjAwIDQ1OS4zMiBDIDYzLjcwIDQ0Ny4wOSwgNDguNzQgNDA4LjIxLCAyNy4wMiAzOTIuNjUiIHN0cm9rZT0iI2ZmZjMwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5Mi45NyA0MTkuMDQgQyA3MC45OCA0MDQuNTgsIDU5LjkxIDM2NC40MiwgMzkuODIgMzQ2LjgxIiBzdHJva2U9IiNmZmU3MDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTAyLjg3IDM3OS41MyBDIDgyLjQwIDM2Mi45OSwgNzUuMzIgMzIxLjk0LCA1Ny4wNSAzMDIuNDQiIHN0cm9rZT0iI2ZmZGIwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxMTYuNTkgMzQxLjE5IEMgOTcuODQgMzIyLjcyLCA5NC44MiAyODEuMTcsIDc4LjU1IDI1OS45OCIgc3Ryb2tlPSIjZmZjZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDEzNC4wMCAzMDQuMzcgQyAxMTcuMTUgMjg0LjE1LCAxMTguMjIgMjQyLjUxLCAxMDQuMTEgMjE5LjgyIiBzdHJva2U9IiNmZmMzMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTU0Ljk0IDI2OS40NCBDIDE0MC4xNiAyNDcuNjYsIDE0NS4zMCAyMDYuMzMsIDEzMy40OCAxODIuMzciIHN0cm9rZT0iI2ZmYjQwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxNzkuMjAgMjM2LjczIEMgMTY2LjYyIDIxMy42MSwgMTc1Ljc5IDE3Mi45NywgMTY2LjM3IDE0Ny45NyIgc3Ryb2tlPSIjZmZhNDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDIwNi41NSAyMDYuNTUgQyAxOTYuMzAgMTgyLjMxLCAyMDkuNDEgMTQyLjc3LCAyMDIuNDggMTE2Ljk3IiBzdHJva2U9IiNmZjk0MDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMjM2LjczIDE3OS4yMCBDIDIyOC45MCAxNTQuMDcsIDI0NS44MiAxMTYuMDEsIDI0MS40NiA4OS42NSIgc3Ryb2tlPSIjZmY4NDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDI2OS40NCAxNTQuOTQgQyAyNjQuMTEgMTI5LjE3LCAyODQuNjggOTIuOTQsIDI4Mi45MyA2Ni4yOCIgc3Ryb2tlPSIjZmY3NDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDMwNC4zNyAxMzQuMDAgQyAzMDEuNjAgMTA3LjgzLCAzMjUuNjIgNzMuODAsIDMyNi40OCA0Ny4xMCIgc3Ryb2tlPSIjZmY2MjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDM0MS4xOSAxMTYuNTkgQyAzNDAuOTkgOTAuMjcsIDM2OC4yMyA1OC43NiwgMzcxLjcxIDMyLjI3IiBzdHJva2U9IiNmZjRjMDIiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMzc5LjUzIDEwMi44NyBDIDM4MS45MiA3Ni42NiwgNDEyLjEyIDQ3Ljk3LCA0MTguMTggMjEuOTUiIHN0cm9rZT0iI2ZmMzYwNCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA0MTkuMDQgOTIuOTcgQyA0MjMuOTggNjcuMTIsIDQ1Ni44NSA0MS41MywgNDY1LjQzIDE2LjIzIiBzdHJva2U9IiNmZjIwMDYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNDU5LjMyIDg3LjAwIEMgNDY2Ljc3IDYxLjc2LCA1MDEuOTkgMzkuNTEsIDUxMy4wMSAxNS4xNyIgc3Ryb2tlPSIjZmYwYTA4IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgPC9nPgogIDxnIGlkPSJjYW5keS10ZWFyZHJvcCIgZmlsdGVyPSJ1cmwoI3RlYXJkcm9wU2hhZG93KSI+CiAgICA8cGF0aCBkPSJNIDQ2OCAxMTUgTCA0MzUgMTc4IEMgMzY1IDI5NSwgMjEyIDQ3MCwgMjEyIDYwNSBDIDIxMiA3MzUsIDMzNSA4NDIsIDUwMCA4NDIgQyA2NjUgODQyLCA3ODggNzM1LCA3ODggNjA1IEMgNzg4IDQ3MCwgNjM1IDI5NSwgNTY1IDE3OCBMIDUzMiAxMTUgQyA1OTUgMjQwLCA3MTggNDI1LCA3MTggNjAwIEMgNzE4IDcwNSwgNjIwIDc3OCwgNTAwIDc3OCBDIDM4MCA3NzgsIDI4MiA3MDUsIDI4MiA2MDAgQyAyODIgNDI1LCA0MDUgMjQwLCA0NjggMTE1IFoiIGZpbGw9InVybCgjY2FuZHlUZWFyZHJvcCkiIC8+CiAgPC9nPgo8L3N2Zz4=" alt="HyprCandy+" width="26" height="26" class="brand-logo-img" referrerpolicy="no-referrer" />
-              </div>
-              <span>HyprCandy+</span>
-            </a>
-            <button type="button" class="header-menu-btn" id="headerMenuBtn" onclick="toggleHeaderMenu()" aria-label="Toggle menu" aria-expanded="false" aria-controls="headerDropdownPanel" title="Navigation menu">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" class="menu-down-icon">
-                <polyline points="6 9 12 15 18 9"></polyline>
-              </svg>
-            </button>
+      <header class="floating-pill">
+        <a href="#top" class="header-brand">
+          <div class="brand-icon-wrap" title="HyprCandy">
+                <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAwIDEwMDAiIHdpZHRoPSIxMDAlIiBoZWlnaHQ9IjEwMCUiPgogIDxkZWZzPgogICAgPGZpbHRlciBpZD0idGVhcmRyb3BTaGFkb3ciIHg9Ii0yMCUiIHk9Ii0yMCUiIHdpZHRoPSIxNDAlIiBoZWlnaHQ9IjE0MCUiPgogICAgICA8ZmVEcm9wU2hhZG93IGR4PSIwIiBkeT0iNiIgc3RkRGV2aWF0aW9uPSIxMCIgZmxvb2QtY29sb3I9IiM0YTNiNjMiIGZsb29kLW9wYWNpdHk9IjAuMzUiIC8+CiAgICA8L2ZpbHRlcj4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iY2FuZHlUZWFyZHJvcCIgeDE9IjgyJSIgeTE9IjE4JSIgeDI9IjE4JSIgeTI9IjgyJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNkZmExOWIiIHN0b3Atb3BhY2l0eT0iMC44NSIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIzMCUiIHN0b3AtY29sb3I9IiNkNDllYTciIHN0b3Atb3BhY2l0eT0iMC44MCIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI2NSUiIHN0b3AtY29sb3I9IiNhYmEwZDMiIHN0b3Atb3BhY2l0eT0iMC44MCIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjOGM5N2NmIiBzdG9wLW9wYWNpdHk9IjAuODUiIC8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KICA8ZyBpZD0iY2FuZHktcmluZyI+CiAgICA8cGF0aCBkPSJNIDUwMC4wMCA4NS4wMCBDIDUwOS44OSA2MC42MSwgNTQ3LjEyIDQxLjkyLCA1NjAuNDcgMTguNzgiIHN0cm9rZT0iI2ZmMGExZSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA1NDAuNjggODcuMDAgQyA1NTIuOTEgNjMuNzAsIDU5MS43OSA0OC43NCwgNjA3LjM1IDI3LjAyIiBzdHJva2U9IiNmZjBhMmQiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNTgwLjk2IDkyLjk3IEMgNTk1LjQyIDcwLjk4LCA2MzUuNTggNTkuOTEsIDY1My4xOSAzOS44MiIgc3Ryb2tlPSIjZmYwYTNkIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDYyMC40NyAxMDIuODcgQyA2MzcuMDEgODIuNDAsIDY3OC4wNiA3NS4zMiwgNjk3LjU2IDU3LjA1IiBzdHJva2U9IiNmZjBhNGMiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNjU4LjgxIDExNi41OSBDIDY3Ny4yOCA5Ny44NCwgNzE4LjgzIDk0LjgyLCA3NDAuMDIgNzguNTUiIHN0cm9rZT0iI2ZmMGE1YiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA2OTUuNjMgMTM0LjAwIEMgNzE1Ljg1IDExNy4xNSwgNzU3LjQ5IDExOC4yMiwgNzgwLjE4IDEwNC4xMSIgc3Ryb2tlPSIjZmYwYTZiIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDczMC41NiAxNTQuOTQgQyA3NTIuMzQgMTQwLjE2LCA3OTMuNjcgMTQ1LjMwLCA4MTcuNjMgMTMzLjQ4IiBzdHJva2U9IiNmZjA4ODMiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNzYzLjI3IDE3OS4yMCBDIDc4Ni4zOSAxNjYuNjIsIDgyNy4wMyAxNzUuNzksIDg1Mi4wMyAxNjYuMzciIHN0cm9rZT0iI2ZmMDdhMiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA3OTMuNDUgMjA2LjU1IEMgODE3LjY5IDE5Ni4zMCwgODU3LjIzIDIwOS40MSwgODgzLjAzIDIwMi40OCIgc3Ryb2tlPSIjZmYwNWMwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDgyMC44MCAyMzYuNzMgQyA4NDUuOTMgMjI4LjkwLCA4ODMuOTkgMjQ1LjgyLCA5MTAuMzUgMjQxLjQ2IiBzdHJva2U9IiNmZjAzZGYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODQ1LjA2IDI2OS40NCBDIDg3MC44MyAyNjQuMTEsIDkwNy4wNiAyODQuNjgsIDkzMy43MiAyODIuOTMiIHN0cm9rZT0iI2ZmMDFmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4NjYuMDAgMzA0LjM3IEMgODkyLjE3IDMwMS42MCwgOTI2LjIwIDMyNS42MiwgOTUyLjkwIDMyNi40OCIgc3Ryb2tlPSIjZTAwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg4My40MSAzNDEuMTkgQyA5MDkuNzMgMzQwLjk5LCA5NDEuMjQgMzY4LjIzLCA5NjcuNzMgMzcxLjcxIiBzdHJva2U9IiNjNDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODk3LjEzIDM3OS41MyBDIDkyMy4zNCAzODEuOTIsIDk1Mi4wMyA0MTIuMTIsIDk3OC4wNSA0MTguMTgiIHN0cm9rZT0iI2E4MDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5MDcuMDMgNDE5LjA0IEMgOTMyLjg4IDQyMy45OCwgOTU4LjQ3IDQ1Ni44NSwgOTgzLjc3IDQ2NS40MyIgc3Ryb2tlPSIjOGMwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkxMy4wMCA0NTkuMzIgQyA5MzguMjQgNDY2Ljc3LCA5NjAuNDkgNTAxLjk5LCA5ODQuODMgNTEzLjAxIiBzdHJva2U9IiM3MDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gOTE1LjAwIDUwMC4wMCBDIDkzOS4zOSA1MDkuODksIDk1OC4wOCA1NDcuMTIsIDk4MS4yMiA1NjAuNDciIHN0cm9rZT0iIzU0MDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5MTMuMDAgNTQwLjY4IEMgOTM2LjMwIDU1Mi45MSwgOTUxLjI2IDU5MS43OSwgOTcyLjk4IDYwNy4zNSIgc3Ryb2tlPSIjMzkwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkwNy4wMyA1ODAuOTYgQyA5MjkuMDIgNTk1LjQyLCA5NDAuMDkgNjM1LjU4LCA5NjAuMTggNjUzLjE5IiBzdHJva2U9IiMxZDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODk3LjEzIDYyMC40NyBDIDkxNy42MCA2MzcuMDEsIDkyNC42OCA2NzguMDYsIDk0Mi45NSA2OTcuNTYiIHN0cm9rZT0iIzAxMDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4ODMuNDEgNjU4LjgxIEMgOTAyLjE2IDY3Ny4yOCwgOTA1LjE4IDcxOC44MywgOTIxLjQ1IDc0MC4wMiIgc3Ryb2tlPSIjMDAxYWZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg2Ni4wMCA2OTUuNjMgQyA4ODIuODUgNzE1Ljg1LCA4ODEuNzggNzU3LjQ5LCA4OTUuODkgNzgwLjE4IiBzdHJva2U9IiMwMDM2ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODQ1LjA2IDczMC41NiBDIDg1OS44NCA3NTIuMzQsIDg1NC43MCA3OTMuNjcsIDg2Ni41MiA4MTcuNjMiIHN0cm9rZT0iIzAwNGZmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4MjAuODAgNzYzLjI3IEMgODMzLjM4IDc4Ni4zOSwgODI0LjIxIDgyNy4wMywgODMzLjYzIDg1Mi4wMyIgc3Ryb2tlPSIjMDA2N2ZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDc5My40NSA3OTMuNDUgQyA4MDMuNzAgODE3LjY5LCA3OTAuNTkgODU3LjIzLCA3OTcuNTIgODgzLjAzIiBzdHJva2U9IiMwMDdmZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNzYzLjI3IDgyMC44MCBDIDc3MS4xMCA4NDUuOTMsIDc1NC4xOCA4ODMuOTksIDc1OC41NCA5MTAuMzUiIHN0cm9rZT0iIzAwOTdmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA3MzAuNTYgODQ1LjA2IEMgNzM1Ljg5IDg3MC44MywgNzE1LjMyIDkwNy4wNiwgNzE3LjA3IDkzMy43MiIgc3Ryb2tlPSIjMDBhZmZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDY5NS42MyA4NjYuMDAgQyA2OTguNDAgODkyLjE3LCA2NzQuMzggOTI2LjIwLCA2NzMuNTIgOTUyLjkwIiBzdHJva2U9IiMwMGM0ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNjU4LjgxIDg4My40MSBDIDY1OS4wMSA5MDkuNzMsIDYzMS43NyA5NDEuMjQsIDYyOC4yOSA5NjcuNzMiIHN0cm9rZT0iIzAwZDRmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA2MjAuNDcgODk3LjEzIEMgNjE4LjA4IDkyMy4zNCwgNTg3Ljg4IDk1Mi4wMywgNTgxLjgyIDk3OC4wNSIgc3Ryb2tlPSIjMDBlNGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDU4MC45NiA5MDcuMDMgQyA1NzYuMDIgOTMyLjg4LCA1NDMuMTUgOTU4LjQ3LCA1MzQuNTcgOTgzLjc3IiBzdHJva2U9IiMwMGY0ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNTQwLjY4IDkxMy4wMCBDIDUzMy4yMyA5MzguMjQsIDQ5OC4wMSA5NjAuNDksIDQ4Ni45OSA5ODQuODMiIHN0cm9rZT0iIzAwZmZmOSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA1MDAuMDAgOTE1LjAwIEMgNDkwLjExIDkzOS4zOSwgNDUyLjg4IDk1OC4wOCwgNDM5LjUzIDk4MS4yMiIgc3Ryb2tlPSIjMDBmZmU5IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDQ1OS4zMiA5MTMuMDAgQyA0NDcuMDkgOTM2LjMwLCA0MDguMjEgOTUxLjI2LCAzOTIuNjUgOTcyLjk4IiBzdHJva2U9IiMwMGZmY2QiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNDE5LjA0IDkwNy4wMyBDIDQwNC41OCA5MjkuMDIsIDM2NC40MiA5NDAuMDksIDM0Ni44MSA5NjAuMTgiIHN0cm9rZT0iIzAwZmZiMSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAzNzkuNTMgODk3LjEzIEMgMzYyLjk5IDkxNy42MCwgMzIxLjk0IDkyNC42OCwgMzAyLjQ0IDk0Mi45NSIgc3Ryb2tlPSIjMDBmZjk2IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDM0MS4xOSA4ODMuNDEgQyAzMjIuNzIgOTAyLjE2LCAyODEuMTcgOTA1LjE4LCAyNTkuOTggOTIxLjQ1IiBzdHJva2U9IiMwMGZmN2EiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMzA0LjM3IDg2Ni4wMCBDIDI4NC4xNSA4ODIuODUsIDI0Mi41MSA4ODEuNzgsIDIxOS44MiA4OTUuODkiIHN0cm9rZT0iIzAwZmY1ZSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAyNjkuNDQgODQ1LjA2IEMgMjQ3LjY2IDg1OS44NCwgMjA2LjMzIDg1NC43MCwgMTgyLjM3IDg2Ni41MiIgc3Ryb2tlPSIjMDBmZjNkIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDIzNi43MyA4MjAuODAgQyAyMTMuNjEgODMzLjM4LCAxNzIuOTcgODI0LjIxLCAxNDcuOTcgODMzLjYzIiBzdHJva2U9IiMwMGZmMTkiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMjA2LjU1IDc5My40NSBDIDE4Mi4zMSA4MDMuNzAsIDE0Mi43NyA3OTAuNTksIDExNi45NyA3OTcuNTIiIHN0cm9rZT0iIzBhZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxNzkuMjAgNzYzLjI3IEMgMTU0LjA3IDc3MS4xMCwgMTE2LjAxIDc1NC4xOCwgODkuNjUgNzU4LjU0IiBzdHJva2U9IiMyZWZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTU0Ljk0IDczMC41NiBDIDEyOS4xNyA3MzUuODksIDkyLjk0IDcxNS4zMiwgNjYuMjggNzE3LjA3IiBzdHJva2U9IiM1MmZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTM0LjAwIDY5NS42MyBDIDEwNy44MyA2OTguNDAsIDczLjgwIDY3NC4zOCwgNDcuMTAgNjczLjUyIiBzdHJva2U9IiM3M2ZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTE2LjU5IDY1OC44MSBDIDkwLjI3IDY1OS4wMSwgNTguNzYgNjMxLjc3LCAzMi4yNyA2MjguMjkiIHN0cm9rZT0iIzhmZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxMDIuODcgNjIwLjQ3IEMgNzYuNjYgNjE4LjA4LCA0Ny45NyA1ODcuODgsIDIxLjk1IDU4MS44MiIgc3Ryb2tlPSIjYWJmZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkyLjk3IDU4MC45NiBDIDY3LjEyIDU3Ni4wMiwgNDEuNTMgNTQzLjE1LCAxNi4yMyA1MzQuNTciIHN0cm9rZT0iI2M3ZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4Ny4wMCA1NDAuNjggQyA2MS43NiA1MzMuMjMsIDM5LjUxIDQ5OC4wMSwgMTUuMTcgNDg2Ljk5IiBzdHJva2U9IiNlM2ZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODUuMDAgNTAwLjAwIEMgNjAuNjEgNDkwLjExLCA0MS45MiA0NTIuODgsIDE4Ljc4IDQzOS41MyIgc3Ryb2tlPSIjZmZmZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg3LjAwIDQ1OS4zMiBDIDYzLjcwIDQ0Ny4wOSwgNDguNzQgNDA4LjIxLCAyNy4wMiAzOTIuNjUiIHN0cm9rZT0iI2ZmZjMwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5Mi45NyA0MTkuMDQgQyA3MC45OCA0MDQuNTgsIDU5LjkxIDM2NC40MiwgMzkuODIgMzQ2LjgxIiBzdHJva2U9IiNmZmU3MDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTAyLjg3IDM3OS41MyBDIDgyLjQwIDM2Mi45OSwgNzUuMzIgMzIxLjk0LCA1Ny4wNSAzMDIuNDQiIHN0cm9rZT0iI2ZmZGIwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxMTYuNTkgMzQxLjE5IEMgOTcuODQgMzIyLjcyLCA5NC44MiAyODEuMTcsIDc4LjU1IDI1OS45OCIgc3Ryb2tlPSIjZmZjZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDEzNC4wMCAzMDQuMzcgQyAxMTcuMTUgMjg0LjE1LCAxMTguMjIgMjQyLjUxLCAxMDQuMTEgMjE5LjgyIiBzdHJva2U9IiNmZmMzMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTU0Ljk0IDI2OS40NCBDIDE0MC4xNiAyNDcuNjYsIDE0NS4zMCAyMDYuMzMsIDEzMy40OCAxODIuMzciIHN0cm9rZT0iI2ZmYjQwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxNzkuMjAgMjM2LjczIEMgMTY2LjYyIDIxMy42MSwgMTc1Ljc5IDE3Mi45NywgMTY2LjM3IDE0Ny45NyIgc3Ryb2tlPSIjZmZhNDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDIwNi41NSAyMDYuNTUgQyAxOTYuMzAgMTgyLjMxLCAyMDkuNDEgMTQyLjc3LCAyMDIuNDggMTE2Ljk3IiBzdHJva2U9IiNmZjk0MDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMjM2LjczIDE3OS4yMCBDIDIyOC45MCAxNTQuMDcsIDI0NS44MiAxMTYuMDEsIDI0MS40NiA4OS42NSIgc3Ryb2tlPSIjZmY4NDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDI2OS40NCAxNTQuOTQgQyAyNjQuMTEgMTI5LjE3LCAyODQuNjggOTIuOTQsIDI4Mi45MyA2Ni4yOCIgc3Ryb2tlPSIjZmY3NDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDMwNC4zNyAxMzQuMDAgQyAzMDEuNjAgMTA3LjgzLCAzMjUuNjIgNzMuODAsIDMyNi40OCA0Ny4xMCIgc3Ryb2tlPSIjZmY2MjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDM0MS4xOSAxMTYuNTkgQyAzNDAuOTkgOTAuMjcsIDM2OC4yMyA1OC43NiwgMzcxLjcxIDMyLjI3IiBzdHJva2U9IiNmZjRjMDIiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMzc5LjUzIDEwMi44NyBDIDM4MS45MiA3Ni42NiwgNDEyLjEyIDQ3Ljk3LCA0MTguMTggMjEuOTUiIHN0cm9rZT0iI2ZmMzYwNCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA0MTkuMDQgOTIuOTcgQyA0MjMuOTggNjcuMTIsIDQ1Ni44NSA0MS41MywgNDY1LjQzIDE2LjIzIiBzdHJva2U9IiNmZjIwMDYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNDU5LjMyIDg3LjAwIEMgNDY2Ljc3IDYxLjc2LCA1MDEuOTkgMzkuNTEsIDUxMy4wMSAxNS4xNyIgc3Ryb2tlPSIjZmYwYTA4IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgPC9nPgogIDxnIGlkPSJjYW5keS10ZWFyZHJvcCIgZmlsdGVyPSJ1cmwoI3RlYXJkcm9wU2hhZG93KSI+CiAgICA8cGF0aCBkPSJNIDQ2OCAxMTUgTCA0MzUgMTc4IEMgMzY1IDI5NSwgMjEyIDQ3MCwgMjEyIDYwNSBDIDIxMiA3MzUsIDMzNSA4NDIsIDUwMCA4NDIgQyA2NjUgODQyLCA3ODggNzM1LCA3ODggNjA1IEMgNzg4IDQ3MCwgNjM1IDI5NSwgNTY1IDE3OCBMIDUzMiAxMTUgQyA1OTUgMjQwLCA3MTggNDI1LCA3MTggNjAwIEMgNzE4IDcwNSwgNjIwIDc3OCwgNTAwIDc3OCBDIDM4MCA3NzgsIDI4MiA3MDUsIDI4MiA2MDAgQyAyODIgNDI1LCA0MDUgMjQwLCA0NjggMTE1IFoiIGZpbGw9InVybCgjY2FuZHlUZWFyZHJvcCkiIC8+CiAgPC9nPgo8L3N2Zz4=" alt="HyprCandy" width="26" height="26" class="brand-logo-img" referrerpolicy="no-referrer" />
           </div>
+          <span class="header-brand-text">HyprCandy</span>
+        </a>
 
-          <!-- Navigation: Features / HC+ Install / HC+ Editor / Screenshots -->
-          <nav class="header-nav">
-            <a href="#features" class="pill-link">Features</a>
-            <a href="#install" class="btn-header-install">HC+ Install</a>
-            <a href="#workspace" class="btn-header-install">HC+ Editor</a>
-            <a href="#screenshots" class="pill-link">Screenshots</a>
-          </nav>
+        <!-- Navigation: HC Download & Screenshots (Matching Pill Theme) -->
+        <nav class="header-nav" aria-label="Primary navigation">
+          <a href="#download" class="btn-header-install">HC Download</a>
+          <a href="#screenshots" class="btn-header-install">Screenshots</a>
+        </nav>
 
-          <!-- Far Right: GitHub Repository Link -->
-          <div class="header-actions">
-            <a href="https://github.com/HyprCandy/Hyprcandy.git" target="_blank" rel="noopener" class="btn-header-ghost" title="GitHub Repository">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-                <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
-              </svg>
-              <span>GitHub</span>
-            </a>
-          </div>
-        </header>
-
-        <!-- Floating Dropdown Panel with 30px Corner Radius -->
-        <div id="headerDropdownPanel" class="dropdown-panel" aria-hidden="true">
-          <div class="dropdown-panel-header">
-            <div class="dropdown-tabs-bar" role="tablist">
-              <button type="button" role="tab" class="dropdown-tab-btn active" id="tab-changelog-btn" aria-selected="true" aria-controls="tab-changelog" onclick="switchDropdownTab('changelog')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                  <polyline points="14 2 14 8 20 8"></polyline>
-                  <line x1="16" y1="13" x2="8" y2="13"></line>
-                  <line x1="16" y1="17" x2="8" y2="17"></line>
-                  <polyline points="10 9 9 9 8 9"></polyline>
-                </svg>
-                <span>Change log</span>
-              </button>
-              <button type="button" role="tab" class="dropdown-tab-btn" id="tab-plugins-btn" aria-selected="false" aria-controls="tab-plugins" onclick="switchDropdownTab('plugins')">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="3" y="3" width="7" height="7"></rect>
-                  <rect x="14" y="3" width="7" height="7"></rect>
-                  <rect x="14" y="14" width="7" height="7"></rect>
-                  <rect x="3" y="14" width="7" height="7"></rect>
-                </svg>
-                <span>Plugins</span>
-              </button>
-            </div>
-            <button type="button" class="dropdown-close-btn" onclick="toggleHeaderMenu(false)" aria-label="Close menu" title="Close">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="18" y1="6" x2="6" y2="18"></line>
-                <line x1="6" y1="6" x2="18" y2="18"></line>
-              </svg>
-            </button>
-          </div>
-
-          <div class="dropdown-panel-body">
-            <!-- Change Log Tab Pane -->
-            <div id="tab-changelog" class="dropdown-tab-content" role="tabpanel" aria-labelledby="tab-changelog-btn">
-              <div class="collapsible-group">
-                <div class="collapsible-item is-open">
-                  <button type="button" class="collapsible-trigger" onclick="toggleCollapsible(this)" aria-expanded="true">
-                    <div class="collapsible-title">
-                      <span class="version-badge">v0.1-beta</span>
-                      <span class="collapsible-name">hyprCandy Workspace Integration</span>
-                    </div>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="accordion-chevron">
-                      <polyline points="6 9 12 15 18 9"></polyline>
-                    </svg>
-                  </button>
-                  <div class="collapsible-content">
-                    <p class="changelog-desc">New HC+ workspace with filesystem navigation, project handling and multiple file-type canvas view.</p>
-                    <div class="changelog-todo-title">Yet to-do:</div>
-                    <ul class="changelog-list">
-                      <li>Integrate agents to the chat and model-manager.</li>
-                    </ul>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Plugins Tab Pane -->
-            <div id="tab-plugins" class="dropdown-tab-content" role="tabpanel" aria-labelledby="tab-plugins-btn" style="display: none;">
-              <div class="plugins-wip-wrap">
-                <span class="plugins-wip-text">Work in progress...</span>
-              </div>
-            </div>
-          </div>
+        <!-- Far Right: Icon-only GitHub Repository Link -->
+        <div class="header-actions">
+          <a href="https://github.com/HyprCandy/Hyprcandy.git" target="_blank" rel="noopener noreferrer" class="btn-header-icon" title="GitHub Repository" aria-label="GitHub Repository">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
+            </svg>
+          </a>
         </div>
-      </div>
+      </header>
     </div>
 
     <!-- Main Content -->
@@ -1607,456 +1105,206 @@
         <div class="hero-radial-light"></div>
         <div class="container">
           <div class="hero-content">
-            <div class="hero-logo-wrap" title="HyprCandy+">
-              <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAwIDEwMDAiIHdpZHRoPSIxMDAlIiBoZWlnaHQ9IjEwMCUiPgogIDxkZWZzPgogICAgPGZpbHRlciBpZD0idGVhcmRyb3BTaGFkb3ciIHg9Ii0yMCUiIHk9Ii0yMCUiIHdpZHRoPSIxNDAlIiBoZWlnaHQ9IjE0MCUiPgogICAgICA8ZmVEcm9wU2hhZG93IGR4PSIwIiBkeT0iNiIgc3RkRGV2aWF0aW9uPSIxMCIgZmxvb2QtY29sb3I9IiM0YTNiNjMiIGZsb29kLW9wYWNpdHk9IjAuMzUiIC8+CiAgICA8L2ZpbHRlcj4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iY2FuZHlUZWFyZHJvcCIgeDE9IjgyJSIgeTE9IjE4JSIgeDI9IjE4JSIgeTI9IjgyJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNkZmExOWIiIHN0b3Atb3BhY2l0eT0iMC44NSIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIzMCUiIHN0b3AtY29sb3I9IiNkNDllYTciIHN0b3Atb3BhY2l0eT0iMC44MCIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI2NSUiIHN0b3AtY29sb3I9IiNhYmEwZDMiIHN0b3Atb3BhY2l0eT0iMC44MCIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjOGM5N2NmIiBzdG9wLW9wYWNpdHk9IjAuODUiIC8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KICA8ZyBpZD0iY2FuZHktcmluZyI+CiAgICA8cGF0aCBkPSJNIDUwMC4wMCA4NS4wMCBDIDUwOS44OSA2MC42MSwgNTQ3LjEyIDQxLjkyLCA1NjAuNDcgMTguNzgiIHN0cm9rZT0iI2ZmMGExZSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA1NDAuNjggODcuMDAgQyA1NTIuOTEgNjMuNzAsIDU5MS43OSA0OC43NCwgNjA3LjM1IDI3LjAyIiBzdHJva2U9IiNmZjBhMmQiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNTgwLjk2IDkyLjk3IEMgNTk1LjQyIDcwLjk4LCA2MzUuNTggNTkuOTEsIDY1My4xOSAzOS44MiIgc3Ryb2tlPSIjZmYwYTNkIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDYyMC40NyAxMDIuODcgQyA2MzcuMDEgODIuNDAsIDY3OC4wNiA3NS4zMiwgNjk3LjU2IDU3LjA1IiBzdHJva2U9IiNmZjBhNGMiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNjU4LjgxIDExNi41OSBDIDY3Ny4yOCA5Ny44NCwgNzE4LjgzIDk0LjgyLCA3NDAuMDIgNzguNTUiIHN0cm9rZT0iI2ZmMGE1YiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA2OTUuNjMgMTM0LjAwIEMgNzE1Ljg1IDExNy4xNSwgNzU3LjQ5IDExOC4yMiwgNzgwLjE4IDEwNC4xMSIgc3Ryb2tlPSIjZmYwYTZiIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDczMC41NiAxNTQuOTQgQyA3NTIuMzQgMTQwLjE2LCA3OTMuNjcgMTQ1LjMwLCA4MTcuNjMgMTMzLjQ4IiBzdHJva2U9IiNmZjA4ODMiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNzYzLjI3IDE3OS4yMCBDIDc4Ni4zOSAxNjYuNjIsIDgyNy4wMyAxNzUuNzksIDg1Mi4wMyAxNjYuMzciIHN0cm9rZT0iI2ZmMDdhMiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA3OTMuNDUgMjA2LjU1IEMgODE3LjY5IDE5Ni4zMCwgODU3LjIzIDIwOS40MSwgODgzLjAzIDIwMi40OCIgc3Ryb2tlPSIjZmYwNWMwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDgyMC44MCAyMzYuNzMgQyA4NDUuOTMgMjI4LjkwLCA4ODMuOTkgMjQ1LjgyLCA5MTAuMzUgMjQxLjQ2IiBzdHJva2U9IiNmZjAzZGYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODQ1LjA2IDI2OS40NCBDIDg3MC44MyAyNjQuMTEsIDkwNy4wNiAyODQuNjgsIDkzMy43MiAyODIuOTMiIHN0cm9rZT0iI2ZmMDFmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4NjYuMDAgMzA0LjM3IEMgODkyLjE3IDMwMS42MCwgOTI2LjIwIDMyNS42MiwgOTUyLjkwIDMyNi40OCIgc3Ryb2tlPSIjZTAwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg4My40MSAzNDEuMTkgQyA5MDkuNzMgMzQwLjk5LCA5NDEuMjQgMzY4LjIzLCA5NjcuNzMgMzcxLjcxIiBzdHJva2U9IiNjNDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODk3LjEzIDM3OS41MyBDIDkyMy4zNCAzODEuOTIsIDk1Mi4wMyA0MTIuMTIsIDk3OC4wNSA0MTguMTgiIHN0cm9rZT0iI2E4MDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5MDcuMDMgNDE5LjA0IEMgOTMyLjg4IDQyMy45OCwgOTU4LjQ3IDQ1Ni44NSwgOTgzLjc3IDQ2NS40MyIgc3Ryb2tlPSIjOGMwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkxMy4wMCA0NTkuMzIgQyA5MzguMjQgNDY2Ljc3LCA5NjAuNDkgNTAxLjk5LCA5ODQuODMgNTEzLjAxIiBzdHJva2U9IiM3MDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gOTE1LjAwIDUwMC4wMCBDIDkzOS4zOSA1MDkuODksIDk1OC4wOCA1NDcuMTIsIDk4MS4yMiA1NjAuNDciIHN0cm9rZT0iIzU0MDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5MTMuMDAgNTQwLjY4IEMgOTM2LjMwIDU1Mi45MSwgOTUxLjI2IDU5MS43OSwgOTcyLjk4IDYwNy4zNSIgc3Ryb2tlPSIjMzkwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkwNy4wMyA1ODAuOTYgQyA5MjkuMDIgNTk1LjQyLCA5NDAuMDkgNjM1LjU4LCA5NjAuMTggNjUzLjE5IiBzdHJva2U9IiMxZDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODk3LjEzIDYyMC40NyBDIDkxNy42MCA2MzcuMDEsIDkyNC42OCA2NzguMDYsIDk0Mi45NSA2OTcuNTYiIHN0cm9rZT0iIzAxMDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4ODMuNDEgNjU4LjgxIEMgOTAyLjE2IDY3Ny4yOCwgOTA1LjE4IDcxOC44MywgOTIxLjQ1IDc0MC4wMiIgc3Ryb2tlPSIjMDAxYWZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg2Ni4wMCA2OTUuNjMgQyA4ODIuODUgNzE1Ljg1LCA4ODEuNzggNzU3LjQ5LCA4OTUuODkgNzgwLjE4IiBzdHJva2U9IiMwMDM2ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODQ1LjA2IDczMC41NiBDIDg1OS44NCA3NTIuMzQsIDg1NC43MCA3OTMuNjcsIDg2Ni41MiA4MTcuNjMiIHN0cm9rZT0iIzAwNGZmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4MjAuODAgNzYzLjI3IEMgODMzLjM4IDc4Ni4zOSwgODI0LjIxIDgyNy4wMywgODMzLjYzIDg1Mi4wMyIgc3Ryb2tlPSIjMDA2N2ZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDc5My40NSA3OTMuNDUgQyA4MDMuNzAgODE3LjY5LCA3OTAuNTkgODU3LjIzLCA3OTcuNTIgODgzLjAzIiBzdHJva2U9IiMwMDdmZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNzYzLjI3IDgyMC44MCBDIDc3MS4xMCA4NDUuOTMsIDc1NC4xOCA4ODMuOTksIDc1OC41NCA5MTAuMzUiIHN0cm9rZT0iIzAwOTdmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA3MzAuNTYgODQ1LjA2IEMgNzM1Ljg5IDg3MC44MywgNzE1LjMyIDkwNy4wNiwgNzE3LjA3IDkzMy43MiIgc3Ryb2tlPSIjMDBhZmZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDY5NS42MyA4NjYuMDAgQyA2OTguNDAgODkyLjE3LCA2NzQuMzggOTI2LjIwLCA2NzMuNTIgOTUyLjkwIiBzdHJva2U9IiMwMGM0ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNjU4LjgxIDg4My40MSBDIDY1OS4wMSA5MDkuNzMsIDYzMS43NyA5NDEuMjQsIDYyOC4yOSA5NjcuNzMiIHN0cm9rZT0iIzAwZDRmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA2MjAuNDcgODk3LjEzIEMgNjE4LjA4IDkyMy4zNCwgNTg3Ljg4IDk1Mi4wMywgNTgxLjgyIDk3OC4wNSIgc3Ryb2tlPSIjMDBlNGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDU4MC45NiA5MDcuMDMgQyA1NzYuMDIgOTMyLjg4LCA1NDMuMTUgOTU4LjQ3LCA1MzQuNTcgOTgzLjc3IiBzdHJva2U9IiMwMGY0ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNTQwLjY4IDkxMy4wMCBDIDUzMy4yMyA5MzguMjQsIDQ5OC4wMSA5NjAuNDksIDQ4Ni45OSA5ODQuODMiIHN0cm9rZT0iIzAwZmZmOSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA1MDAuMDAgOTE1LjAwIEMgNDkwLjExIDkzOS4zOSwgNDUyLjg4IDk1OC4wOCwgNDM5LjUzIDk4MS4yMiIgc3Ryb2tlPSIjMDBmZmU5IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDQ1OS4zMiA5MTMuMDAgQyA0NDcuMDkgOTM2LjMwLCA0MDguMjEgOTUxLjI2LCAzOTIuNjUgOTcyLjk4IiBzdHJva2U9IiMwMGZmY2QiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNDE5LjA0IDkwNy4wMyBDIDQwNC41OCA5MjkuMDIsIDM2NC40MiA5NDAuMDksIDM0Ni44MSA5NjAuMTgiIHN0cm9rZT0iIzAwZmZiMSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAzNzkuNTMgODk3LjEzIEMgMzYyLjk5IDkxNy42MCwgMzIxLjk0IDkyNC42OCwgMzAyLjQ0IDk0Mi45NSIgc3Ryb2tlPSIjMDBmZjk2IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDM0MS4xOSA4ODMuNDEgQyAzMjIuNzIgOTAyLjE2LCAyODEuMTcgOTA1LjE4LCAyNTkuOTggOTIxLjQ1IiBzdHJva2U9IiMwMGZmN2EiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMzA0LjM3IDg2Ni4wMCBDIDI4NC4xNSA4ODIuODUsIDI0Mi41MSA4ODEuNzgsIDIxOS44MiA4OTUuODkiIHN0cm9rZT0iIzAwZmY1ZSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAyNjkuNDQgODQ1LjA2IEMgMjQ3LjY2IDg1OS44NCwgMjA2LjMzIDg1NC43MCwgMTgyLjM3IDg2Ni41MiIgc3Ryb2tlPSIjMDBmZjNkIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDIzNi43MyA4MjAuODAgQyAyMTMuNjEgODMzLjM4LCAxNzIuOTcgODI0LjIxLCAxNDcuOTcgODMzLjYzIiBzdHJva2U9IiMwMGZmMTkiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMjA2LjU1IDc5My40NSBDIDE4Mi4zMSA4MDMuNzAsIDE0Mi43NyA3OTAuNTksIDExNi45NyA3OTcuNTIiIHN0cm9rZT0iIzBhZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxNzkuMjAgNzYzLjI3IEMgMTU0LjA3IDc3MS4xMCwgMTE2LjAxIDc1NC4xOCwgODkuNjUgNzU4LjU0IiBzdHJva2U9IiMyZWZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTU0Ljk0IDczMC41NiBDIDEyOS4xNyA3MzUuODksIDkyLjk0IDcxNS4zMiwgNjYuMjggNzE3LjA3IiBzdHJva2U9IiM1MmZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTM0LjAwIDY5NS42MyBDIDEwNy44MyA2OTguNDAsIDczLjgwIDY3NC4zOCwgNDcuMTAgNjczLjUyIiBzdHJva2U9IiM3M2ZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTE2LjU5IDY1OC44MSBDIDkwLjI3IDY1OS4wMSwgNTguNzYgNjMxLjc3LCAzMi4yNyA2MjguMjkiIHN0cm9rZT0iIzhmZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxMDIuODcgNjIwLjQ3IEMgNzYuNjYgNjE4LjA4LCA0Ny45NyA1ODcuODgsIDIxLjk1IDU4MS44MiIgc3Ryb2tlPSIjYWJmZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkyLjk3IDU4MC45NiBDIDY3LjEyIDU3Ni4wMiwgNDEuNTMgNTQzLjE1LCAxNi4yMyA1MzQuNTciIHN0cm9rZT0iI2M3ZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4Ny4wMCA1NDAuNjggQyA2MS43NiA1MzMuMjMsIDM5LjUxIDQ5OC4wMSwgMTUuMTcgNDg2Ljk5IiBzdHJva2U9IiNlM2ZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODUuMDAgNTAwLjAwIEMgNjAuNjEgNDkwLjExLCA0MS45MiA0NTIuODgsIDE4Ljc4IDQzOS41MyIgc3Ryb2tlPSIjZmZmZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg3LjAwIDQ1OS4zMiBDIDYzLjcwIDQ0Ny4wOSwgNDguNzQgNDA4LjIxLCAyNy4wMiAzOTIuNjUiIHN0cm9rZT0iI2ZmZjMwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5Mi45NyA0MTkuMDQgQyA3MC45OCA0MDQuNTgsIDU5LjkxIDM2NC40MiwgMzkuODIgMzQ2LjgxIiBzdHJva2U9IiNmZmU3MDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTAyLjg3IDM3OS41MyBDIDgyLjQwIDM2Mi45OSwgNzUuMzIgMzIxLjk0LCA1Ny4wNSAzMDIuNDQiIHN0cm9rZT0iI2ZmZGIwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxMTYuNTkgMzQxLjE5IEMgOTcuODQgMzIyLjcyLCA5NC44MiAyODEuMTcsIDc4LjU1IDI1OS45OCIgc3Ryb2tlPSIjZmZjZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDEzNC4wMCAzMDQuMzcgQyAxMTcuMTUgMjg0LjE1LCAxMTguMjIgMjQyLjUxLCAxMDQuMTEgMjE5LjgyIiBzdHJva2U9IiNmZmMzMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTU0Ljk0IDI2OS40NCBDIDE0MC4xNiAyNDcuNjYsIDE0NS4zMCAyMDYuMzMsIDEzMy40OCAxODIuMzciIHN0cm9rZT0iI2ZmYjQwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxNzkuMjAgMjM2LjczIEMgMTY2LjYyIDIxMy42MSwgMTc1Ljc5IDE3Mi45NywgMTY2LjM3IDE0Ny45NyIgc3Ryb2tlPSIjZmZhNDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDIwNi41NSAyMDYuNTUgQyAxOTYuMzAgMTgyLjMxLCAyMDkuNDEgMTQyLjc3LCAyMDIuNDggMTE2Ljk3IiBzdHJva2U9IiNmZjk0MDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMjM2LjczIDE3OS4yMCBDIDIyOC45MCAxNTQuMDcsIDI0NS44MiAxMTYuMDEsIDI0MS40NiA4OS42NSIgc3Ryb2tlPSIjZmY4NDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDI2OS40NCAxNTQuOTQgQyAyNjQuMTEgMTI5LjE3LCAyODQuNjggOTIuOTQsIDI4Mi45MyA2Ni4yOCIgc3Ryb2tlPSIjZmY3NDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDMwNC4zNyAxMzQuMDAgQyAzMDEuNjAgMTA3LjgzLCAzMjUuNjIgNzMuODAsIDMyNi40OCA0Ny4xMCIgc3Ryb2tlPSIjZmY2MjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDM0MS4xOSAxMTYuNTkgQyAzNDAuOTkgOTAuMjcsIDM2OC4yMyA1OC43NiwgMzcxLjcxIDMyLjI3IiBzdHJva2U9IiNmZjRjMDIiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMzc5LjUzIDEwMi44NyBDIDM4MS45MiA3Ni42NiwgNDEyLjEyIDQ3Ljk3LCA0MTguMTggMjEuOTUiIHN0cm9rZT0iI2ZmMzYwNCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA0MTkuMDQgOTIuOTcgQyA0MjMuOTggNjcuMTIsIDQ1Ni44NSA0MS41MywgNDY1LjQzIDE2LjIzIiBzdHJva2U9IiNmZjIwMDYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNDU5LjMyIDg3LjAwIEMgNDY2Ljc3IDYxLjc2LCA1MDEuOTkgMzkuNTEsIDUxMy4wMSAxNS4xNyIgc3Ryb2tlPSIjZmYwYTA4IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgPC9nPgogIDxnIGlkPSJjYW5keS10ZWFyZHJvcCIgZmlsdGVyPSJ1cmwoI3RlYXJkcm9wU2hhZG93KSI+CiAgICA8cGF0aCBkPSJNIDQ2OCAxMTUgTCA0MzUgMTc4IEMgMzY1IDI5NSwgMjEyIDQ3MCwgMjEyIDYwNSBDIDIxMiA3MzUsIDMzNSA4NDIsIDUwMCA4NDIgQyA2NjUgODQyLCA3ODggNzM1LCA3ODggNjA1IEMgNzg4IDQ3MCwgNjM1IDI5NSwgNTY1IDE3OCBMIDUzMiAxMTUgQyA1OTUgMjQwLCA3MTggNDI1LCA3MTggNjAwIEMgNzE4IDcwNSwgNjIwIDc3OCwgNTAwIDc3OCBDIDM4MCA3NzgsIDI4MiA3MDUsIDI4MiA2MDAgQyAyODIgNDI1LCA0MDUgMjQwLCA0NjggMTE1IFoiIGZpbGw9InVybCgjY2FuZHlUZWFyZHJvcCkiIC8+CiAgPC9nPgo8L3N2Zz4=" alt="HyprCandy+" width="104" height="104" class="hero-logo-img" referrerpolicy="no-referrer" />
+            <div class="hero-logos-lockup">
+              <div class="hero-logo-wrap" title="HyprCandy">
+              <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAwIDEwMDAiIHdpZHRoPSIxMDAlIiBoZWlnaHQ9IjEwMCUiPgogIDxkZWZzPgogICAgPGZpbHRlciBpZD0idGVhcmRyb3BTaGFkb3ciIHg9Ii0yMCUiIHk9Ii0yMCUiIHdpZHRoPSIxNDAlIiBoZWlnaHQ9IjE0MCUiPgogICAgICA8ZmVEcm9wU2hhZG93IGR4PSIwIiBkeT0iNiIgc3RkRGV2aWF0aW9uPSIxMCIgZmxvb2QtY29sb3I9IiM0YTNiNjMiIGZsb29kLW9wYWNpdHk9IjAuMzUiIC8+CiAgICA8L2ZpbHRlcj4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iY2FuZHlUZWFyZHJvcCIgeDE9IjgyJSIgeTE9IjE4JSIgeDI9IjE4JSIgeTI9IjgyJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNkZmExOWIiIHN0b3Atb3BhY2l0eT0iMC44NSIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIzMCUiIHN0b3AtY29sb3I9IiNkNDllYTciIHN0b3Atb3BhY2l0eT0iMC44MCIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI2NSUiIHN0b3AtY29sb3I9IiNhYmEwZDMiIHN0b3Atb3BhY2l0eT0iMC44MCIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjOGM5N2NmIiBzdG9wLW9wYWNpdHk9IjAuODUiIC8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KICA8ZyBpZD0iY2FuZHktcmluZyI+CiAgICA8cGF0aCBkPSJNIDUwMC4wMCA4NS4wMCBDIDUwOS44OSA2MC42MSwgNTQ3LjEyIDQxLjkyLCA1NjAuNDcgMTguNzgiIHN0cm9rZT0iI2ZmMGExZSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA1NDAuNjggODcuMDAgQyA1NTIuOTEgNjMuNzAsIDU5MS43OSA0OC43NCwgNjA3LjM1IDI3LjAyIiBzdHJva2U9IiNmZjBhMmQiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNTgwLjk2IDkyLjk3IEMgNTk1LjQyIDcwLjk4LCA2MzUuNTggNTkuOTEsIDY1My4xOSAzOS44MiIgc3Ryb2tlPSIjZmYwYTNkIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDYyMC40NyAxMDIuODcgQyA2MzcuMDEgODIuNDAsIDY3OC4wNiA3NS4zMiwgNjk3LjU2IDU3LjA1IiBzdHJva2U9IiNmZjBhNGMiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNjU4LjgxIDExNi41OSBDIDY3Ny4yOCA5Ny44NCwgNzE4LjgzIDk0LjgyLCA3NDAuMDIgNzguNTUiIHN0cm9rZT0iI2ZmMGE1YiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA2OTUuNjMgMTM0LjAwIEMgNzE1Ljg1IDExNy4xNSwgNzU3LjQ5IDExOC4yMiwgNzgwLjE4IDEwNC4xMSIgc3Ryb2tlPSIjZmYwYTZiIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDczMC41NiAxNTQuOTQgQyA3NTIuMzQgMTQwLjE2LCA3OTMuNjcgMTQ1LjMwLCA4MTcuNjMgMTMzLjQ4IiBzdHJva2U9IiNmZjA4ODMiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNzYzLjI3IDE3OS4yMCBDIDc4Ni4zOSAxNjYuNjIsIDgyNy4wMyAxNzUuNzksIDg1Mi4wMyAxNjYuMzciIHN0cm9rZT0iI2ZmMDdhMiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA3OTMuNDUgMjA2LjU1IEMgODE3LjY5IDE5Ni4zMCwgODU3LjIzIDIwOS40MSwgODgzLjAzIDIwMi40OCIgc3Ryb2tlPSIjZmYwNWMwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDgyMC44MCAyMzYuNzMgQyA4NDUuOTMgMjI4LjkwLCA4ODMuOTkgMjQ1LjgyLCA5MTAuMzUgMjQxLjQ2IiBzdHJva2U9IiNmZjAzZGYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODQ1LjA2IDI2OS40NCBDIDg3MC44MyAyNjQuMTEsIDkwNy4wNiAyODQuNjgsIDkzMy43MiAyODIuOTMiIHN0cm9rZT0iI2ZmMDFmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4NjYuMDAgMzA0LjM3IEMgODkyLjE3IDMwMS42MCwgOTI2LjIwIDMyNS42MiwgOTUyLjkwIDMyNi40OCIgc3Ryb2tlPSIjZTAwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg4My40MSAzNDEuMTkgQyA5MDkuNzMgMzQwLjk5LCA5NDEuMjQgMzY4LjIzLCA5NjcuNzMgMzcxLjcxIiBzdHJva2U9IiNjNDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODk3LjEzIDM3OS41MyBDIDkyMy4zNCAzODEuOTIsIDk1Mi4wMyA0MTIuMTIsIDk3OC4wNSA0MTguMTgiIHN0cm9rZT0iI2E4MDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5MDcuMDMgNDE5LjA0IEMgOTMyLjg4IDQyMy45OCwgOTU4LjQ3IDQ1Ni44NSwgOTgzLjc3IDQ2NS40MyIgc3Ryb2tlPSIjOGMwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkxMy4wMCA0NTkuMzIgQyA5MzguMjQgNDY2Ljc3LCA5NjAuNDkgNTAxLjk5LCA5ODQuODMgNTEzLjAxIiBzdHJva2U9IiM3MDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gOTE1LjAwIDUwMC4wMCBDIDkzOS4zOSA1MDkuODksIDk1OC4wOCA1NDcuMTIsIDk4MS4yMiA1NjAuNDciIHN0cm9rZT0iIzU0MDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5MTMuMDAgNTQwLjY4IEMgOTM2LjMwIDU1Mi45MSwgOTUxLjI2IDU5MS43OSwgOTcyLjk4IDYwNy4zNSIgc3Ryb2tlPSIjMzkwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkwNy4wMyA1ODAuOTYgQyA5MjkuMDIgNTk1LjQyLCA5NDAuMDkgNjM1LjU4LCA5NjAuMTggNjUzLjE5IiBzdHJva2U9IiMxZDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODk3LjEzIDYyMC40NyBDIDkxNy42MCA2MzcuMDEsIDkyNC42OCA2NzguMDYsIDk0Mi45NSA2OTcuNTYiIHN0cm9rZT0iIzAxMDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4ODMuNDEgNjU4LjgxIEMgOTAyLjE2IDY3Ny4yOCwgOTA1LjE4IDcxOC44MywgOTIxLjQ1IDc0MC4wMiIgc3Ryb2tlPSIjMDAxYWZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg2Ni4wMCA2OTUuNjMgQyA4ODIuODUgNzE1Ljg1LCA4ODEuNzggNzU3LjQ5LCA4OTUuODkgNzgwLjE4IiBzdHJva2U9IiMwMDM2ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODQ1LjA2IDczMC41NiBDIDg1OS44NCA3NTIuMzQsIDg1NC43MCA3OTMuNjcsIDg2Ni41MiA4MTcuNjMiIHN0cm9rZT0iIzAwNGZmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4MjAuODAgNzYzLjI3IEMgODMzLjM4IDc4Ni4zOSwgODI0LjIxIDgyNy4wMywgODMzLjYzIDg1Mi4wMyIgc3Ryb2tlPSIjMDA2N2ZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDc5My40NSA3OTMuNDUgQyA4MDMuNzAgODE3LjY5LCA3OTAuNTkgODU3LjIzLCA3OTcuNTIgODgzLjAzIiBzdHJva2U9IiMwMDdmZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNzYzLjI3IDgyMC44MCBDIDc3MS4xMCA4NDUuOTMsIDc1NC4xOCA4ODMuOTksIDc1OC41NCA5MTAuMzUiIHN0cm9rZT0iIzAwOTdmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA3MzAuNTYgODQ1LjA2IEMgNzM1Ljg5IDg3MC44MywgNzE1LjMyIDkwNy4wNiwgNzE3LjA3IDkzMy43MiIgc3Ryb2tlPSIjMDBhZmZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDY5NS42MyA4NjYuMDAgQyA2OTguNDAgODkyLjE3LCA2NzQuMzggOTI2LjIwLCA2NzMuNTIgOTUyLjkwIiBzdHJva2U9IiMwMGM0ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNjU4LjgxIDg4My40MSBDIDY1OS4wMSA5MDkuNzMsIDYzMS43NyA5NDEuMjQsIDYyOC4yOSA5NjcuNzMiIHN0cm9rZT0iIzAwZDRmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA2MjAuNDcgODk3LjEzIEMgNjE4LjA4IDkyMy4zNCwgNTg3Ljg4IDk1Mi4wMywgNTgxLjgyIDk3OC4wNSIgc3Ryb2tlPSIjMDBlNGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDU4MC45NiA5MDcuMDMgQyA1NzYuMDIgOTMyLjg4LCA1NDMuMTUgOTU4LjQ3LCA1MzQuNTcgOTgzLjc3IiBzdHJva2U9IiMwMGY0ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNTQwLjY4IDkxMy4wMCBDIDUzMy4yMyA5MzguMjQsIDQ5OC4wMSA5NjAuNDksIDQ4Ni45OSA5ODQuODMiIHN0cm9rZT0iIzAwZmZmOSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA1MDAuMDAgOTE1LjAwIEMgNDkwLjExIDkzOS4zOSwgNDUyLjg4IDk1OC4wOCwgNDM5LjUzIDk4MS4yMiIgc3Ryb2tlPSIjMDBmZmU5IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDQ1OS4zMiA5MTMuMDAgQyA0NDcuMDkgOTM2LjMwLCA0MDguMjEgOTUxLjI2LCAzOTIuNjUgOTcyLjk4IiBzdHJva2U9IiMwMGZmY2QiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNDE5LjA0IDkwNy4wMyBDIDQwNC41OCA5MjkuMDIsIDM2NC40MiA5NDAuMDksIDM0Ni44MSA5NjAuMTgiIHN0cm9rZT0iIzAwZmZiMSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAzNzkuNTMgODk3LjEzIEMgMzYyLjk5IDkxNy42MCwgMzIxLjk0IDkyNC42OCwgMzAyLjQ0IDk0Mi45NSIgc3Ryb2tlPSIjMDBmZjk2IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDM0MS4xOSA4ODMuNDEgQyAzMjIuNzIgOTAyLjE2LCAyODEuMTcgOTA1LjE4LCAyNTkuOTggOTIxLjQ1IiBzdHJva2U9IiMwMGZmN2EiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMzA0LjM3IDg2Ni4wMCBDIDI4NC4xNSA4ODIuODUsIDI0Mi41MSA4ODEuNzgsIDIxOS44MiA4OTUuODkiIHN0cm9rZT0iIzAwZmY1ZSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAyNjkuNDQgODQ1LjA2IEMgMjQ3LjY2IDg1OS44NCwgMjA2LjMzIDg1NC43MCwgMTgyLjM3IDg2Ni41MiIgc3Ryb2tlPSIjMDBmZjNkIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDIzNi43MyA4MjAuODAgQyAyMTMuNjEgODMzLjM4LCAxNzIuOTcgODI0LjIxLCAxNDcuOTcgODMzLjYzIiBzdHJva2U9IiMwMGZmMTkiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMjA2LjU1IDc5My40NSBDIDE4Mi4zMSA4MDMuNzAsIDE0Mi43NyA3OTAuNTksIDExNi45NyA3OTcuNTIiIHN0cm9rZT0iIzBhZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxNzkuMjAgNzYzLjI3IEMgMTU0LjA3IDc3MS4xMCwgMTE2LjAxIDc1NC4xOCwgODkuNjUgNzU4LjU0IiBzdHJva2U9IiMyZWZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTU0Ljk0IDczMC41NiBDIDEyOS4xNyA3MzUuODksIDkyLjk0IDcxNS4zMiwgNjYuMjggNzE3LjA3IiBzdHJva2U9IiM1MmZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTM0LjAwIDY5NS42MyBDIDEwNy44MyA2OTguNDAsIDczLjgwIDY3NC4zOCwgNDcuMTAgNjczLjUyIiBzdHJva2U9IiM3M2ZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTE2LjU5IDY1OC44MSBDIDkwLjI3IDY1OS4wMSwgNTguNzYgNjMxLjc3LCAzMi4yNyA2MjguMjkiIHN0cm9rZT0iIzhmZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxMDIuODcgNjIwLjQ3IEMgNzYuNjYgNjE4LjA4LCA0Ny45NyA1ODcuODgsIDIxLjk1IDU4MS44MiIgc3Ryb2tlPSIjYWJmZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkyLjk3IDU4MC45NiBDIDY3LjEyIDU3Ni4wMiwgNDEuNTMgNTQzLjE1LCAxNi4yMyA1MzQuNTciIHN0cm9rZT0iI2M3ZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4Ny4wMCA1NDAuNjggQyA2MS43NiA1MzMuMjMsIDM5LjUxIDQ5OC4wMSwgMTUuMTcgNDg2Ljk5IiBzdHJva2U9IiNlM2ZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODUuMDAgNTAwLjAwIEMgNjAuNjEgNDkwLjExLCA0MS45MiA0NTIuODgsIDE4Ljc4IDQzOS41MyIgc3Ryb2tlPSIjZmZmZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg3LjAwIDQ1OS4zMiBDIDYzLjcwIDQ0Ny4wOSwgNDguNzQgNDA4LjIxLCAyNy4wMiAzOTIuNjUiIHN0cm9rZT0iI2ZmZjMwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5Mi45NyA0MTkuMDQgQyA3MC45OCA0MDQuNTgsIDU5LjkxIDM2NC40MiwgMzkuODIgMzQ2LjgxIiBzdHJva2U9IiNmZmU3MDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTAyLjg3IDM3OS41MyBDIDgyLjQwIDM2Mi45OSwgNzUuMzIgMzIxLjk0LCA1Ny4wNSAzMDIuNDQiIHN0cm9rZT0iI2ZmZGIwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxMTYuNTkgMzQxLjE5IEMgOTcuODQgMzIyLjcyLCA5NC44MiAyODEuMTcsIDc4LjU1IDI1OS45OCIgc3Ryb2tlPSIjZmZjZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDEzNC4wMCAzMDQuMzcgQyAxMTcuMTUgMjg0LjE1LCAxMTguMjIgMjQyLjUxLCAxMDQuMTEgMjE5LjgyIiBzdHJva2U9IiNmZmMzMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTU0Ljk0IDI2OS40NCBDIDE0MC4xNiAyNDcuNjYsIDE0NS4zMCAyMDYuMzMsIDEzMy40OCAxODIuMzciIHN0cm9rZT0iI2ZmYjQwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxNzkuMjAgMjM2LjczIEMgMTY2LjYyIDIxMy42MSwgMTc1Ljc5IDE3Mi45NywgMTY2LjM3IDE0Ny45NyIgc3Ryb2tlPSIjZmZhNDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDIwNi41NSAyMDYuNTUgQyAxOTYuMzAgMTgyLjMxLCAyMDkuNDEgMTQyLjc3LCAyMDIuNDggMTE2Ljk3IiBzdHJva2U9IiNmZjk0MDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMjM2LjczIDE3OS4yMCBDIDIyOC45MCAxNTQuMDcsIDI0NS44MiAxMTYuMDEsIDI0MS40NiA4OS42NSIgc3Ryb2tlPSIjZmY4NDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDI2OS40NCAxNTQuOTQgQyAyNjQuMTEgMTI5LjE3LCAyODQuNjggOTIuOTQsIDI4Mi45MyA2Ni4yOCIgc3Ryb2tlPSIjZmY3NDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDMwNC4zNyAxMzQuMDAgQyAzMDEuNjAgMTA3LjgzLCAzMjUuNjIgNzMuODAsIDMyNi40OCA0Ny4xMCIgc3Ryb2tlPSIjZmY2MjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDM0MS4xOSAxMTYuNTkgQyAzNDAuOTkgOTAuMjcsIDM2OC4yMyA1OC43NiwgMzcxLjcxIDMyLjI3IiBzdHJva2U9IiNmZjRjMDIiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMzc5LjUzIDEwMi44NyBDIDM4MS45MiA3Ni42NiwgNDEyLjEyIDQ3Ljk3LCA0MTguMTggMjEuOTUiIHN0cm9rZT0iI2ZmMzYwNCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA0MTkuMDQgOTIuOTcgQyA0MjMuOTggNjcuMTIsIDQ1Ni44NSA0MS41MywgNDY1LjQzIDE2LjIzIiBzdHJva2U9IiNmZjIwMDYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNDU5LjMyIDg3LjAwIEMgNDY2Ljc3IDYxLjc2LCA1MDEuOTkgMzkuNTEsIDUxMy4wMSAxNS4xNyIgc3Ryb2tlPSIjZmYwYTA4IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgPC9nPgogIDxnIGlkPSJjYW5keS10ZWFyZHJvcCIgZmlsdGVyPSJ1cmwoI3RlYXJkcm9wU2hhZG93KSI+CiAgICA8cGF0aCBkPSJNIDQ2OCAxMTUgTCA0MzUgMTc4IEMgMzY1IDI5NSwgMjEyIDQ3MCwgMjEyIDYwNSBDIDIxMiA3MzUsIDMzNSA4NDIsIDUwMCA4NDIgQyA2NjUgODQyLCA3ODggNzM1LCA3ODggNjA1IEMgNzg4IDQ3MCwgNjM1IDI5NSwgNTY1IDE3OCBMIDUzMiAxMTUgQyA1OTUgMjQwLCA3MTggNDI1LCA3MTggNjAwIEMgNzE4IDcwNSwgNjIwIDc3OCwgNTAwIDc3OCBDIDM4MCA3NzgsIDI4MiA3MDUsIDI4MiA2MDAgQyAyODIgNDI1LCA0MDUgMjQwLCA0NjggMTE1IFoiIGZpbGw9InVybCgjY2FuZHlUZWFyZHJvcCkiIC8+CiAgPC9nPgo8L3N2Zz4=" alt="HyprCandy" width="104" height="104" class="hero-logo-img" referrerpolicy="no-referrer" />
+            </div>
+              <span class="hero-logo-sep" aria-hidden="true">&times;</span>
+              <div class="hero-logo-wrap hero-logo-cachy" title="CachyOS">
+                <svg viewBox="0 0 24 24" width="60" height="60" role="img" aria-label="CachyOS" class="hero-logo-img">
+                  <path fill="#00AA88" d="M5.301 2.646 0 11.771l5.541 9.583h11.486l2.904-5.017H8.102l-2.56-4.429L8.067 7.54h6.063l2.83-4.893ZM20.058 4.12a.748.748 0 0 0 0 1.496.748.748 0 0 0 0-1.496m-1.983 4.303a1.45 1.45 0 0 0 0 2.9 1.45 1.45 0 0 0 0-2.9m4.02 3.98a1.904 1.904 0 0 0 0 3.809 1.904 1.904 0 0 0 0-3.81"/>
+                </svg>
+              </div>
             </div>
 
             <h1 class="hero-title">
-              Hyprland HyprCandy Shell
+              HyprCandy Shell
             </h1>
 
             <p class="hero-lead">
-              <strong>HyprCandy+</strong> is a stylish and functional Hyprland configuration cohesively themed through 
-              <strong>matugen</strong>, <strong>wallust</strong>, and <strong>pywal</strong> with extra quality of life features.
+              <strong>HyprCandy</strong> is a stylish and functional Hyprland desktop cohesively themed with extra quality of life features, built on <strong>CachyOS</strong> which handles most of the OS backend.
             </p>
           </div>
         </div>
       </section>
 
-      <!-- Exact README Features Matrix Section -->
-      <section id="features">
+      <!-- HC Download Section -->
+      <section id="download">
         <div class="container">
           <div class="section-heading">
-            <h2 class="section-title">HyprCandy Features</h2>
+            <div class="section-eyebrow">CachyOS &bull; Live ISO</div>
+            <h2 class="section-title">HC Download</h2>
             <p class="section-desc">
-              HyprCandy+ current and planned features
+              Grab the latest HyprCandy ISO built on CachyOS, verify its checksum, inspect the bundled package list, and flash it to a USB drive.
             </p>
           </div>
 
-          <div class="features-container">
-            <div class="feature-table-card">
-              <table class="feature-table">
-                <thead>
-                  <tr>
-                    <th style="width: 40%;">Feature</th>
-                    <th style="width: 60%; text-align: right;">🍬 HyprCandy+ Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>
-                      <div class="feat-label">System-wide theming</div>
-                      <div class="feat-desc">Synchronized wallpaper palette extraction</div>
-                    </td>
-                    <td style="text-align: right;">
-                      <span class="badge-check">Matugen+Pywal + Wallust ✅</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <div class="feat-label">Bar</div>
-                      <div class="feat-desc">Modular auto-hide mode with tri-island layout</div>
-                    </td>
-                    <td style="text-align: right;">
-                      <span class="badge-check">HyprCandy-bar (extensive config) ✅</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <div class="feat-label">Lockscreen</div>
-                      <div class="feat-desc">Candylock</div>
-                    </td>
-                    <td style="text-align: right;">
-                      <span class="badge-check">Notifications &bull; Media &bull; SysMon &bull; Weather ✅</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <div class="feat-label">Hyprviz settings integration</div>
-                      <div class="feat-desc">Visual tuning &amp; window physics</div>
-                    </td>
-                    <td style="text-align: right;">
-                      <span class="badge-check">Fully integrated ✅</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <div class="feat-label">Dock</div>
-                      <div class="feat-desc">hyprcandy-dock</div>
-                    </td>
-                    <td style="text-align: right;">
-                      <span class="badge-check">Drag-rearrange &bull; switcheroo dGPU &bull; trash ✅</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <div class="feat-label">App-launcher</div>
-                      <div class="feat-desc">hyprcandy-launcher</div>
-                    </td>
-                    <td style="text-align: right;">
-                      <span class="badge-check">SearXNG websearch &bull; agentic workspace ✅</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <div class="feat-label">Control center</div>
-                      <div class="feat-desc">High system-wide customization</div>
-                    </td>
-                    <td style="text-align: right;">
-                      <span class="badge-check">Extensive control panel ✅</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <div class="feat-label">System monitor widget</div>
-                      <div class="feat-desc">Battery telemetry on mobile devices</div>
-                    </td>
-                    <td style="text-align: right;">
-                      <span class="badge-check">Enabled ✅</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <div class="feat-label">Media player widget</div>
-                      <div class="feat-desc">Active MPRIS track control</div>
-                    </td>
-                    <td style="text-align: right;">
-                      <span class="badge-check">Enabled ✅</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <div class="feat-label">Desktop icons</div>
-                      <div class="feat-desc">Drag-to-rearrange &bull; workspace dispatch</div>
-                    </td>
-                    <td style="text-align: right;">
-                      <span class="badge-check">Rearrangeable &bull; Hideable ✅</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <div class="feat-label">Weather widget</div>
-                      <div class="feat-desc">Real-time local meteorological forecast</div>
-                    </td>
-                    <td style="text-align: right;">
-                      <span class="badge-check">Enabled ✅</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <div class="feat-label">Quickshell overview</div>
-                      <div class="feat-desc">All window layouts supported</div>
-                    </td>
-                    <td style="text-align: right;">
-                      <span class="badge-check">scrolling / dwindle / master / monocle ✅</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <div class="feat-label">Live GTK4 &amp; QT color reloads</div>
-                      <div class="feat-desc">Zero relaunching when wallpaper changes</div>
-                    </td>
-                    <td style="text-align: right;">
-                      <span class="badge-check">Real-time update ✅</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <div class="feat-label">SDDM live-background support</div>
-                      <div class="feat-desc">Synchronized display manager screen</div>
-                    </td>
-                    <td style="text-align: right;">
-                      <span class="badge-check">Enabled ✅</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <div class="feat-label">Wallpaper picker</div>
-                      <div class="feat-desc">Instant selection interface</div>
-                    </td>
-                    <td style="text-align: right;">
-                      <span class="badge-check">Integrated ✅</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <div class="feat-label">DE-Updates</div>
-                      <div class="feat-desc">Authorized backend update</div>
-                    </td>
-                    <td style="text-align: right;">
-                      <span class="badge-check">Preserves user settings ✅</span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+          <div class="download-card">
+            <div class="download-grid">
+              <!-- Left Column: Direct Release Artifacts -->
+              <div>
+                <div class="download-col-label">RELEASE ARTIFACTS</div>
 
-            <!-- Detailed README Highlights -->
-            <div class="highlights-column">
-              <div class="highlight-card">
-                <div class="highlight-head">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <circle cx="11" cy="11" r="8"></circle>
-                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                  </svg>
-                  <span>Dock &amp; App-launcher with SearXNG</span>
-                </div>
-                <div class="highlight-body">
-                  Features <strong>SearXNG web-search</strong> preventing tracking and profiling, plus a coding workspace.
-                  Icons can be rearranged and pinned/unpinned natively without editing config files, as desktop icons, the dock, and launcher are fully linked.
-                </div>
-              </div>
-
-              <div class="highlight-card">
-                <div class="highlight-head">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="2" y="2" width="20" height="20" rx="4"></rect>
-                    <path d="M12 6v12M6 12h12"></path>
-                  </svg>
-                  <span>Switcheroo Discrete GPU Launch</span>
-                </div>
-                <div class="highlight-body">
-                  Integrated <strong>switcheroo-control</strong> for discrete GPU execution on hybrid graphics laptops.
-                  Both dock and launcher offer right-click actions and application minimization to a hidden special workspace.
-                </div>
-              </div>
-
-              <div class="highlight-card">
-                <div class="highlight-head">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="3" y="11" width="18" height="11" rx="2"></rect>
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                  </svg>
-                  <span>Candylock Screen</span>
-                </div>
-                <div class="highlight-body">
-                  Custom advanced lock-screen supporting notification toasts, live background video, MPRIS media playback controls, weather telemetry, and hardware system monitors.
-                </div>
-              </div>
-
-              <div class="highlight-card">
-                <div class="highlight-head">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path>
-                  </svg>
-                  <span>Bluetooth &amp; Native File Sharing</span>
-                </div>
-                <div class="highlight-body">
-                  Startmenu Bluetooth integration featuring native file sharing support and automated device pairing directly from the desktop panel.
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Accurate AUR Installation Section per current README -->
-      <section id="install">
-        <div class="container">
-          <div class="section-heading">
-            <div class="section-eyebrow">Official Setup</div>
-            <h2 class="section-title">Installation</h2>
-            <p class="section-desc">
-              Recommended to run the HyprCandyPlus installer from Hyprland, though it works from other DEs or the TTY. Install using an AUR helper such as <code style="color:#fff;">paru</code> or <code style="color:#fff;">yay</code>.
-            </p>
-          </div>
-
-          <div class="install-card">
-            <div class="install-grid">
-              <div class="install-step-list">
-                <div class="install-step">
-                  <div class="step-indicator">1</div>
-                  <div class="step-details">
-                    <h4>Install Required Packages via AUR Helper</h4>
-                    <p>Needed packages via your AUR helper (e.g. <code style="color:#fff;">paru</code> or <code style="color:#fff;">yay</code>): <code style="color:#fff;">git</code>, <code style="color:#fff;">hyprland</code>, <code style="color:#fff;">kitty</code>, and <code style="color:#fff;">hyprcandy-install</code>.</p>
-                    
-                    <div class="aur-code-block">
-                      <code id="aur-install-snippet">$AUR_HELPER -S git hyprland hyprcandy-install kitty</code>
-                      <button type="button" class="copy-icon-btn" onclick="copySnippet('aur-install-snippet')" title="Copy snippet">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                        </svg>
-                      </button>
+                <div class="iso-primary">
+                  <div class="iso-primary-top">
+                    <div>
+                      <div class="iso-filename">cachyos-hyprcandy-latest.iso</div>
+                      <div class="iso-meta">Bootable x86_64 ISO image &bull; Powered by CachyOS</div>
                     </div>
+                    <a href="https://dl.hyprcandy.dpdns.org/cachyos-hyprcandy-latest.iso" class="btn-download-primary">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                      </svg>
+                      <span>Download ISO</span>
+                    </a>
                   </div>
                 </div>
 
-                <div class="install-step">
-                  <div class="step-indicator">2</div>
-                  <div class="step-details">
-                    <h4>Launch Hyprland Session &amp; Terminal</h4>
-                    <p>Start your Hyprland session and open the kitty terminal with <code style="color:#fff;">SUPER + Q</code>.</p>
-                  </div>
-                </div>
-
-                <div class="install-step">
-                  <div class="step-indicator">3</div>
-                  <div class="step-details">
-                    <h4>Run the Installer Command</h4>
-                    <p>Execute the installed binary directly in your terminal:</p>
-                    
-                    <div class="aur-code-block">
-                      <code id="hc-snippet">hc-install</code>
-                      <button type="button" class="copy-icon-btn" onclick="copySnippet('hc-snippet')" title="Copy snippet">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                        </svg>
-                      </button>
+                <div class="artifact-list">
+                  <div class="artifact-row">
+                    <div class="artifact-info">
+                      <div class="artifact-title">SHA256 Checksum</div>
+                      <div class="artifact-file">cachyos-hyprcandy-latest.iso.sha256</div>
                     </div>
+                    <a href="https://dl.hyprcandy.dpdns.org/cachyos-hyprcandy-latest.iso.sha256" class="artifact-action">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                      </svg>
+                      <span>SHA256</span>
+                    </a>
+                  </div>
+
+                  <div class="artifact-row">
+                    <div class="artifact-info">
+                      <div class="artifact-title">SHA1 Checksum</div>
+                      <div class="artifact-file">cachyos-hyprcandy-latest.iso.sha1</div>
+                    </div>
+                    <a href="https://dl.hyprcandy.dpdns.org/cachyos-hyprcandy-latest.iso.sha1" class="artifact-action">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                      </svg>
+                      <span>SHA1</span>
+                    </a>
+                  </div>
+
+                  <div class="artifact-row">
+                    <div class="artifact-info">
+                      <div class="artifact-title">Package List</div>
+                      <div class="artifact-file">cachyos-hyprcandy-latest.pkgs.txt</div>
+                    </div>
+                    <a href="https://dl.hyprcandy.dpdns.org/cachyos-hyprcandy-latest.pkgs.txt" target="_blank" rel="noopener" class="artifact-action">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                        <polyline points="15 3 21 3 21 9"></polyline>
+                        <line x1="10" y1="14" x2="21" y2="3"></line>
+                      </svg>
+                      <span>View list</span>
+                    </a>
                   </div>
                 </div>
               </div>
 
-              <div class="community-box">
-                <div>
-                  <div class="comm-header">Connect &amp; Community</div>
-                  <p class="comm-desc">Official channels for support, user rices, questions, and releases:</p>
+              <!-- Right Column: Verify & Flash Commands -->
+              <div>
+                <div class="download-col-label">VERIFY &amp; FLASH</div>
 
-                  <div class="comm-pill-group">
-                    <a href="https://discord.gg/6rjN8DfyDn" target="_blank" rel="noopener" class="comm-link-row">
-                      <span>Discord Server</span>
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-                        <polyline points="15 3 21 3 21 9"></polyline>
-                        <line x1="10" y1="14" x2="21" y2="3"></line>
-                      </svg>
-                    </a>
-
-                    <a href="https://www.reddit.com/u/I-miruka/s/TOeCgRpby6" target="_blank" rel="noopener" class="comm-link-row">
-                      <span>Reddit Profile &amp; Updates</span>
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-                        <polyline points="15 3 21 3 21 9"></polyline>
-                        <line x1="10" y1="14" x2="21" y2="3"></line>
-                      </svg>
-                    </a>
-
-                    <a href="https://youtube.com/@i.miruka?si=_kfocBTJ0ROm4JCD" target="_blank" rel="noopener" class="comm-link-row">
-                      <span>YouTube Channel</span>
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-                        <polyline points="15 3 21 3 21 9"></polyline>
-                        <line x1="10" y1="14" x2="21" y2="3"></line>
-                      </svg>
-                    </a>
-                  </div>
-                </div>
-
-                <div class="support-banner">
+                <div class="verify-list">
                   <div>
-                    ❣️ <strong>Project Support:</strong> Grab bits and bops from the main repo or donate via Ko-fi.
+                    <div class="verify-item-head">
+                      <span class="verify-item-title">Verify with SHA256</span>
+                      <span class="verify-item-hint">Recommended</span>
+                    </div>
+                    <div class="cmd-block">
+                      <code id="cmd-sha256">sha256sum -c cachyos-hyprcandy-latest.iso.sha256</code>
+                      <button type="button" class="copy-cmd-btn" onclick="copySnippet('cmd-sha256', this)" title="Copy SHA256 verify command">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                        </svg>
+                        <span>Copy</span>
+                      </button>
+                    </div>
                   </div>
-                  <a href="https://ko-fi.com/ianmking" target="_blank" rel="noopener" class="btn-support-kofi">
-                    <span>Ko-fi</span>
-                  </a>
+
+                  <div>
+                    <div class="verify-item-head">
+                      <span class="verify-item-title">Verify with SHA1</span>
+                      <span class="verify-item-hint">Alternative</span>
+                    </div>
+                    <div class="cmd-block">
+                      <code id="cmd-sha1">sha1sum -c cachyos-hyprcandy-latest.iso.sha1</code>
+                      <button type="button" class="copy-cmd-btn" onclick="copySnippet('cmd-sha1', this)" title="Copy SHA1 verify command">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                        </svg>
+                        <span>Copy</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div class="verify-item-head">
+                      <span class="verify-item-title">Flash to USB</span>
+                      <span class="verify-item-hint">Linux</span>
+                    </div>
+                    <div class="cmd-block">
+                      <code id="cmd-dd">sudo dd bs=4M if=cachyos-hyprcandy-latest.iso of=/dev/sdX status=progress oflag=sync</code>
+                      <button type="button" class="copy-cmd-btn" onclick="copySnippet('cmd-dd', this)" title="Copy USB flash command">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                        </svg>
+                        <span>Copy</span>
+                      </button>
+                    </div>
+                    <p class="flash-note">
+                      Replace <code>/dev/sdX</code> with your USB device from <code>lsblk</code> (double-check to avoid overwriting a drive). Prefer a GUI? Use a USB flasher like GNOME&rsquo;s <strong>Impression</strong>, <strong>Ventoy</strong>, <strong>Rufus</strong>, or similar tools.
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      </section>
 
-      <!-- HyprCandy Workspace Section -->
-      <section id="workspace">
-        <div class="container">
-          <div class="section-heading">
-            <div class="section-eyebrow">Integrated Development</div>
-            <h2 class="section-title">HyprCandy Workspace</h2>
-            <p class="section-desc">
-              Custom HC+ editor seamlessly integrated into the overlay launcher, powered by cloud models via multi-provider gateways and dedicated individual provider keys.
-            </p>
-          </div>
-
-          <div class="workspace-card">
-            <div class="workspace-grid">
-              <!-- Preview box reusing repository workspace screenshot -->
-              <div class="workspace-preview-box">
-                <div class="workspace-preview-header">
-                  <div class="workspace-preview-dots" aria-hidden="true">
-                    <span></span>
-                    <span></span>
-                    <span></span>
-                  </div>
-                  <span class="workspace-preview-title">workspace.preview</span>
-                  <span class="workspace-preview-badge">Overlay Layer</span>
-                </div>
-                <div class="workspace-preview-media">
-                  <img
-                    src="https://github.com/user-attachments/assets/e7c8edac-e457-456d-94f3-25ac089135bd"
-                    alt="HyprCandy Workspace"
-                    loading="lazy"
-                    referrerpolicy="no-referrer"
-                  />
-                </div>
-              </div>
-
-              <!-- Information & Provider Models -->
-              <div class="workspace-details">
-                <div class="workspace-tags-row">
-                  <span class="workspace-tag accent">HC+ Editor</span>
-                  <span class="workspace-tag">Overlay Layered Launcher</span>
-                  <span class="workspace-tag">Cloud Models</span>
-                  <span class="workspace-tag">Multi-Providers</span>
-                  <span class="workspace-tag">Individual Providers</span>
-                </div>
-
-                <p class="workspace-desc">
-                  <strong>HyprCandy Workspace</strong> is a custom HC+ editor themed to match your desktop and directly integrated into the overlay layered launcher so it can be invoked seamlessly over any active window. Powered exclusively by cloud models with direct keys across all setups, the workspace supports both multi-provider gateways and individual provider integrations:
-                </p>
-
-                <!-- Callout hint highlighting multi-providers and individual keys -->
-                <div class="workspace-cta-hint">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <line x1="12" y1="16" x2="12" y2="12"></line>
-                    <line x1="12" y1="8" x2="12.01" y2="8"></line>
+            <!-- Community & Support Strip -->
+            <div class="community-strip">
+              <div class="community-strip-links">
+                <span class="community-strip-label">Community</span>
+                <a href="https://discord.gg/6rjN8DfyDn" target="_blank" rel="noopener" class="comm-inline-link">
+                  <span>Discord</span>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                    <polyline points="15 3 21 3 21 9"></polyline>
+                    <line x1="10" y1="14" x2="21" y2="3"></line>
                   </svg>
-                  <span><strong>Multi-Provider Gateways:</strong> Ideal for users seeking multiple models from different providers under one platform via <strong>AI/ML API</strong>, <strong>OpenRouter</strong>, or <strong>Groq</strong>, alongside individual provider keys for <strong>Google</strong>, <strong>Anthropic</strong>, <strong>Grok</strong>, and <strong>OpenAI</strong>.</span>
-                </div>
-
-                <!-- Provider Model Cards -->
-                <div class="workspace-tiers">
-                  <div class="tier-card tier-pro">
-                    <div class="tier-card-header">
-                      <div class="tier-card-title-group">
-                        <span class="tier-indicator"></span>
-                        <span>Multi-Providers</span>
-                      </div>
-                      <span class="tier-price-pill">Multi-Provider</span>
-                    </div>
-                    <div class="tier-card-desc">
-                      Ideal for users seeking multiple models from different providers under one unified platform, switching dynamically across frontier LLMs without juggling multiple accounts. Currently supported:
-                    </div>
-                    <div style="display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap;">
-                      <span class="workspace-tag" style="padding: 2px 8px; font-size: 0.72rem; color: #ffffff; background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.15);">AI/ML API</span>
-                      <span class="workspace-tag" style="padding: 2px 8px; font-size: 0.72rem; color: #ffffff; background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.15);">OpenRouter</span>
-                      <span class="workspace-tag" style="padding: 2px 8px; font-size: 0.72rem; color: #ffffff; background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.15);">Groq</span>
-                    </div>
-                  </div>
-                  <div class="tier-card">
-                    <div class="tier-card-header">
-                      <div class="tier-card-title-group">
-                        <span class="tier-indicator"></span>
-                        <span>Individual Providers</span>
-                      </div>
-                    </div>
-                    <div class="tier-card-desc">
-                      Direct integration for users who have a specific provider's API key. Currently supports:
-                    </div>
-                    <div style="display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap;">
-                      <span class="workspace-tag" style="padding: 2px 8px; font-size: 0.72rem; color: #ffffff; background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.15);">Google</span>
-                      <span class="workspace-tag" style="padding: 2px 8px; font-size: 0.72rem; color: #ffffff; background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.15);">Anthropic</span>
-                      <span class="workspace-tag" style="padding: 2px 8px; font-size: 0.72rem; color: #ffffff; background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.15);">Grok</span>
-                      <span class="workspace-tag" style="padding: 2px 8px; font-size: 0.72rem; color: #ffffff; background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.15);">OpenAI</span>
-                    </div>
-                    <div style="font-size: 0.75rem; color: var(--text-tertiary); margin-top: 6px; font-style: italic;">
-                      More individual providers will be added later.
-                    </div>
-                  </div>
-                </div>
+                </a>
+                <a href="https://www.reddit.com/u/I-miruka/s/TOeCgRpby6" target="_blank" rel="noopener" class="comm-inline-link">
+                  <span>Reddit</span>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                    <polyline points="15 3 21 3 21 9"></polyline>
+                    <line x1="10" y1="14" x2="21" y2="3"></line>
+                  </svg>
+                </a>
+                <a href="https://youtube.com/@i.miruka?si=_kfocBTJ0ROm4JCD" target="_blank" rel="noopener" class="comm-inline-link">
+                  <span>YouTube</span>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                    <polyline points="15 3 21 3 21 9"></polyline>
+                    <line x1="10" y1="14" x2="21" y2="3"></line>
+                  </svg>
+                </a>
               </div>
+
+              <a href="https://ko-fi.com/ianmking" target="_blank" rel="noopener" class="btn-support-kofi">
+                <span>Support on Ko-fi</span>
+              </a>
             </div>
           </div>
         </div>
@@ -2066,10 +1314,10 @@
       <section id="screenshots">
         <div class="container">
           <div class="section-heading">
-            <div class="section-eyebrow">HyprCandy+ Latest</div>
+            <div class="section-eyebrow">HyprCandy Latest</div>
             <h2 class="section-title">Screenshots</h2>
             <p class="section-desc">
-              Direct captures of HyprCandy+ in action, highlighting the SearXNG web search, agentic workspace, synchronized lockscreen, and modular control center.
+              Direct captures of HyprCandy in action, highlighting the SearXNG web search, agentic workspace, synchronized lockscreen, and modular control center.
             </p>
           </div>
 
@@ -2109,7 +1357,7 @@
               </div>
             </div>
 
-            <!-- Row 2: Stylish advanced widgets & HC+ lock-screen -->
+            <!-- Row 2: Stylish advanced widgets & HC lock-screen -->
             <div class="screenshot-card">
               <div class="screenshot-header">
                 <div class="screenshot-title">
@@ -2130,14 +1378,14 @@
             <div class="screenshot-card">
               <div class="screenshot-header">
                 <div class="screenshot-title">
-                  <span>HC+ lock-screen</span>
+                  <span>HC lock-screen</span>
                 </div>
                 <span class="screenshot-badge">Candylock</span>
               </div>
               <div class="screenshot-media">
                 <img 
                   src="https://github.com/user-attachments/assets/1da27cf8-3c9a-44bc-9e17-a350ae607a04" 
-                  alt="HC+ lock-screen" 
+                  alt="HC lock-screen" 
                   loading="lazy"
                   referrerpolicy="no-referrer"
                 />
@@ -2228,19 +1476,19 @@
         <div class="modal-content">
           <p><strong>Effective Date:</strong> 2026</p>
           <p>
-            HyprCandy+, HyprCandy Workspace and the static website hosted at <code>hypr-c-plus.vercel.app</code>
+            HyprCandy and the static website hosted at <code>hypr-c-plus.vercel.app</code>
             are committed to user privacy.
           </p>
           <h4>No Telemetry or Profiling</h4>
           <p>
-            The HyprCandy+ configuration integrates SearXNG for web searches to explicitly prevent tracking, ad
+            The HyprCandy configuration integrates SearXNG for web searches to explicitly prevent tracking, ad
             targeting, and user profiling. We do not collect, store, or sell any personal browsing data or
             desktop analytics.
           </p>
           <h4>Local Data Storage</h4>
           <p>
             All custom configurations, user wallpapers, and lock-screen preferences are stored strictly on your
-            local Arch Linux filesystem in <code>~/.config</code>.
+            local filesystem in <code>~/.config</code>.
           </p>
         </div>
       </div>
@@ -2254,20 +1502,11 @@
         </div>
         <div class="modal-content">
           <p><strong>Last Updated:</strong> 2026</p>
-          <h4>Personal Encryption Keys &amp; Data Ownership</h4>
-          <p>
-            The user retains full ownership of their personal encryption keys as no data is processed on HyprCandy's end aside from providing the BYOK user-interface access key and purchase emails used for updates on recent or upcoming changes.
-          </p>
-          <h4>Refund Policy - HyprCandy Workspace</h4>
-          <p>
-            Refunds for the agentic workspace are accepted if a user's account is shown to have no token usage
-            upon refund request.
-          </p>
           <h4>License</h4>
           <p>
-            HyprCandy+ is provided "as-is", without warranties of any kind, express or implied. By downloading,
-            cloning, or installing the dotfiles and AUR packages, you acknowledge that you are responsible for
-            managing your Arch Linux package dependencies and desktop compositor configurations.
+            HyprCandy is provided "as-is", without warranties of any kind, express or implied. By downloading
+            or installing the ISO image and configurations, you acknowledge that you are responsible for
+            managing your CachyOS / Arch Linux system and desktop compositor configurations.
           </p>
           <h4>Community Conduct</h4>
           <p>
@@ -2278,19 +1517,19 @@
       </div>
     </div>
 
-    <!-- Vercel-Style Deep Black Footer with Copyright, Privacy, and Terms -->
+    <!-- Deep Black Footer with Copyright, Privacy, and Terms -->
     <footer>
       <div class="container">
         <div class="footer-top">
           <div class="footer-brand">
-            <div class="brand-icon-wrap" style="width: 26px; height: 26px;" title="HyprCandy+">
-              <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAwIDEwMDAiIHdpZHRoPSIxMDAlIiBoZWlnaHQ9IjEwMCUiPgogIDxkZWZzPgogICAgPGZpbHRlciBpZD0idGVhcmRyb3BTaGFkb3ciIHg9Ii0yMCUiIHk9Ii0yMCUiIHdpZHRoPSIxNDAlIiBoZWlnaHQ9IjE0MCUiPgogICAgICA8ZmVEcm9wU2hhZG93IGR4PSIwIiBkeT0iNiIgc3RkRGV2aWF0aW9uPSIxMCIgZmxvb2QtY29sb3I9IiM0YTNiNjMiIGZsb29kLW9wYWNpdHk9IjAuMzUiIC8+CiAgICA8L2ZpbHRlcj4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iY2FuZHlUZWFyZHJvcCIgeDE9IjgyJSIgeTE9IjE4JSIgeDI9IjE4JSIgeTI9IjgyJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNkZmExOWIiIHN0b3Atb3BhY2l0eT0iMC44NSIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIzMCUiIHN0b3AtY29sb3I9IiNkNDllYTciIHN0b3Atb3BhY2l0eT0iMC44MCIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI2NSUiIHN0b3AtY29sb3I9IiNhYmEwZDMiIHN0b3Atb3BhY2l0eT0iMC44MCIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjOGM5N2NmIiBzdG9wLW9wYWNpdHk9IjAuODUiIC8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KICA8ZyBpZD0iY2FuZHktcmluZyI+CiAgICA8cGF0aCBkPSJNIDUwMC4wMCA4NS4wMCBDIDUwOS44OSA2MC42MSwgNTQ3LjEyIDQxLjkyLCA1NjAuNDcgMTguNzgiIHN0cm9rZT0iI2ZmMGExZSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA1NDAuNjggODcuMDAgQyA1NTIuOTEgNjMuNzAsIDU5MS43OSA0OC43NCwgNjA3LjM1IDI3LjAyIiBzdHJva2U9IiNmZjBhMmQiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNTgwLjk2IDkyLjk3IEMgNTk1LjQyIDcwLjk4LCA2MzUuNTggNTkuOTEsIDY1My4xOSAzOS44MiIgc3Ryb2tlPSIjZmYwYTNkIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDYyMC40NyAxMDIuODcgQyA2MzcuMDEgODIuNDAsIDY3OC4wNiA3NS4zMiwgNjk3LjU2IDU3LjA1IiBzdHJva2U9IiNmZjBhNGMiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNjU4LjgxIDExNi41OSBDIDY3Ny4yOCA5Ny44NCwgNzE4LjgzIDk0LjgyLCA3NDAuMDIgNzguNTUiIHN0cm9rZT0iI2ZmMGE1YiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA2OTUuNjMgMTM0LjAwIEMgNzE1Ljg1IDExNy4xNSwgNzU3LjQ5IDExOC4yMiwgNzgwLjE4IDEwNC4xMSIgc3Ryb2tlPSIjZmYwYTZiIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDczMC41NiAxNTQuOTQgQyA3NTIuMzQgMTQwLjE2LCA3OTMuNjcgMTQ1LjMwLCA4MTcuNjMgMTMzLjQ4IiBzdHJva2U9IiNmZjA4ODMiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNzYzLjI3IDE3OS4yMCBDIDc4Ni4zOSAxNjYuNjIsIDgyNy4wMyAxNzUuNzksIDg1Mi4wMyAxNjYuMzciIHN0cm9rZT0iI2ZmMDdhMiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA3OTMuNDUgMjA2LjU1IEMgODE3LjY5IDE5Ni4zMCwgODU3LjIzIDIwOS40MSwgODgzLjAzIDIwMi40OCIgc3Ryb2tlPSIjZmYwNWMwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDgyMC44MCAyMzYuNzMgQyA4NDUuOTMgMjI4LjkwLCA4ODMuOTkgMjQ1LjgyLCA5MTAuMzUgMjQxLjQ2IiBzdHJva2U9IiNmZjAzZGYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODQ1LjA2IDI2OS40NCBDIDg3MC44MyAyNjQuMTEsIDkwNy4wNiAyODQuNjgsIDkzMy43MiAyODIuOTMiIHN0cm9rZT0iI2ZmMDFmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4NjYuMDAgMzA0LjM3IEMgODkyLjE3IDMwMS42MCwgOTI2LjIwIDMyNS42MiwgOTUyLjkwIDMyNi40OCIgc3Ryb2tlPSIjZTAwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg4My40MSAzNDEuMTkgQyA5MDkuNzMgMzQwLjk5LCA5NDEuMjQgMzY4LjIzLCA5NjcuNzMgMzcxLjcxIiBzdHJva2U9IiNjNDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODk3LjEzIDM3OS41MyBDIDkyMy4zNCAzODEuOTIsIDk1Mi4wMyA0MTIuMTIsIDk3OC4wNSA0MTguMTgiIHN0cm9rZT0iI2E4MDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5MDcuMDMgNDE5LjA0IEMgOTMyLjg4IDQyMy45OCwgOTU4LjQ3IDQ1Ni44NSwgOTgzLjc3IDQ2NS40MyIgc3Ryb2tlPSIjOGMwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkxMy4wMCA0NTkuMzIgQyA5MzguMjQgNDY2Ljc3LCA5NjAuNDkgNTAxLjk5LCA5ODQuODMgNTEzLjAxIiBzdHJva2U9IiM3MDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gOTE1LjAwIDUwMC4wMCBDIDkzOS4zOSA1MDkuODksIDk1OC4wOCA1NDcuMTIsIDk4MS4yMiA1NjAuNDciIHN0cm9rZT0iIzU0MDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5MTMuMDAgNTQwLjY4IEMgOTM2LjMwIDU1Mi45MSwgOTUxLjI2IDU5MS43OSwgOTcyLjk4IDYwNy4zNSIgc3Ryb2tlPSIjMzkwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkwNy4wMyA1ODAuOTYgQyA5MjkuMDIgNTk1LjQyLCA5NDAuMDkgNjM1LjU4LCA5NjAuMTggNjUzLjE5IiBzdHJva2U9IiMxZDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODk3LjEzIDYyMC40NyBDIDkxNy42MCA2MzcuMDEsIDkyNC42OCA2NzguMDYsIDk0Mi45NSA2OTcuNTYiIHN0cm9rZT0iIzAxMDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4ODMuNDEgNjU4LjgxIEMgOTAyLjE2IDY3Ny4yOCwgOTA1LjE4IDcxOC44MywgOTIxLjQ1IDc0MC4wMiIgc3Ryb2tlPSIjMDAxYWZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg2Ni4wMCA2OTUuNjMgQyA4ODIuODUgNzE1Ljg1LCA4ODEuNzggNzU3LjQ5LCA4OTUuODkgNzgwLjE4IiBzdHJva2U9IiMwMDM2ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODQ1LjA2IDczMC41NiBDIDg1OS44NCA3NTIuMzQsIDg1NC43MCA3OTMuNjcsIDg2Ni41MiA4MTcuNjMiIHN0cm9rZT0iIzAwNGZmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4MjAuODAgNzYzLjI3IEMgODMzLjM4IDc4Ni4zOSwgODI0LjIxIDgyNy4wMywgODMzLjYzIDg1Mi4wMyIgc3Ryb2tlPSIjMDA2N2ZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDc5My40NSA3OTMuNDUgQyA4MDMuNzAgODE3LjY5LCA3OTAuNTkgODU3LjIzLCA3OTcuNTIgODgzLjAzIiBzdHJva2U9IiMwMDdmZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNzYzLjI3IDgyMC44MCBDIDc3MS4xMCA4NDUuOTMsIDc1NC4xOCA4ODMuOTksIDc1OC41NCA5MTAuMzUiIHN0cm9rZT0iIzAwOTdmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA3MzAuNTYgODQ1LjA2IEMgNzM1Ljg5IDg3MC44MywgNzE1LjMyIDkwNy4wNiwgNzE3LjA3IDkzMy43MiIgc3Ryb2tlPSIjMDBhZmZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDY5NS42MyA4NjYuMDAgQyA2OTguNDAgODkyLjE3LCA2NzQuMzggOTI2LjIwLCA2NzMuNTIgOTUyLjkwIiBzdHJva2U9IiMwMGM0ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNjU4LjgxIDg4My40MSBDIDY1OS4wMSA5MDkuNzMsIDYzMS43NyA5NDEuMjQsIDYyOC4yOSA5NjcuNzMiIHN0cm9rZT0iIzAwZDRmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA2MjAuNDcgODk3LjEzIEMgNjE4LjA4IDkyMy4zNCwgNTg3Ljg4IDk1Mi4wMywgNTgxLjgyIDk3OC4wNSIgc3Ryb2tlPSIjMDBlNGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDU4MC45NiA5MDcuMDMgQyA1NzYuMDIgOTMyLjg4LCA1NDMuMTUgOTU4LjQ3LCA1MzQuNTcgOTgzLjc3IiBzdHJva2U9IiMwMGY0ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNTQwLjY4IDkxMy4wMCBDIDUzMy4yMyA5MzguMjQsIDQ5OC4wMSA5NjAuNDksIDQ4Ni45OSA5ODQuODMiIHN0cm9rZT0iIzAwZmZmOSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA1MDAuMDAgOTE1LjAwIEMgNDkwLjExIDkzOS4zOSwgNDUyLjg4IDk1OC4wOCwgNDM5LjUzIDk4MS4yMiIgc3Ryb2tlPSIjMDBmZmU5IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDQ1OS4zMiA5MTMuMDAgQyA0NDcuMDkgOTM2LjMwLCA0MDguMjEgOTUxLjI2LCAzOTIuNjUgOTcyLjk4IiBzdHJva2U9IiMwMGZmY2QiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNDE5LjA0IDkwNy4wMyBDIDQwNC41OCA5MjkuMDIsIDM2NC40MiA5NDAuMDksIDM0Ni44MSA5NjAuMTgiIHN0cm9rZT0iIzAwZmZiMSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAzNzkuNTMgODk3LjEzIEMgMzYyLjk5IDkxNy42MCwgMzIxLjk0IDkyNC42OCwgMzAyLjQ0IDk0Mi45NSIgc3Ryb2tlPSIjMDBmZjk2IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDM0MS4xOSA4ODMuNDEgQyAzMjIuNzIgOTAyLjE2LCAyODEuMTcgOTA1LjE4LCAyNTkuOTggOTIxLjQ1IiBzdHJva2U9IiMwMGZmN2EiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMzA0LjM3IDg2Ni4wMCBDIDI4NC4xNSA4ODIuODUsIDI0Mi41MSA4ODEuNzgsIDIxOS44MiA4OTUuODkiIHN0cm9rZT0iIzAwZmY1ZSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAyNjkuNDQgODQ1LjA2IEMgMjQ3LjY2IDg1OS44NCwgMjA2LjMzIDg1NC43MCwgMTgyLjM3IDg2Ni41MiIgc3Ryb2tlPSIjMDBmZjNkIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDIzNi43MyA4MjAuODAgQyAyMTMuNjEgODMzLjM4LCAxNzIuOTcgODI0LjIxLCAxNDcuOTcgODMzLjYzIiBzdHJva2U9IiMwMGZmMTkiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMjA2LjU1IDc5My40NSBDIDE4Mi4zMSA4MDMuNzAsIDE0Mi43NyA3OTAuNTksIDExNi45NyA3OTcuNTIiIHN0cm9rZT0iIzBhZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxNzkuMjAgNzYzLjI3IEMgMTU0LjA3IDc3MS4xMCwgMTE2LjAxIDc1NC4xOCwgODkuNjUgNzU4LjU0IiBzdHJva2U9IiMyZWZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTU0Ljk0IDczMC41NiBDIDEyOS4xNyA3MzUuODksIDkyLjk0IDcxNS4zMiwgNjYuMjggNzE3LjA3IiBzdHJva2U9IiM1MmZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTM0LjAwIDY5NS42MyBDIDEwNy44MyA2OTguNDAsIDczLjgwIDY3NC4zOCwgNDcuMTAgNjczLjUyIiBzdHJva2U9IiM3M2ZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTE2LjU5IDY1OC44MSBDIDkwLjI3IDY1OS4wMSwgNTguNzYgNjMxLjc3LCAzMi4yNyA2MjguMjkiIHN0cm9rZT0iIzhmZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxMDIuODcgNjIwLjQ3IEMgNzYuNjYgNjE4LjA4LCA0Ny45NyA1ODcuODgsIDIxLjk1IDU4MS44MiIgc3Ryb2tlPSIjYWJmZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkyLjk3IDU4MC45NiBDIDY3LjEyIDU3Ni4wMiwgNDEuNTMgNTQzLjE1LCAxNi4yMyA1MzQuNTciIHN0cm9rZT0iI2M3ZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4Ny4wMCA1NDAuNjggQyA2MS43NiA1MzMuMjMsIDM5LjUxIDQ5OC4wMSwgMTUuMTcgNDg2Ljk5IiBzdHJva2U9IiNlM2ZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODUuMDAgNTAwLjAwIEMgNjAuNjEgNDkwLjExLCA0MS45MiA0NTIuODgsIDE4Ljc4IDQzOS41MyIgc3Ryb2tlPSIjZmZmZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg3LjAwIDQ1OS4zMiBDIDYzLjcwIDQ0Ny4wOSwgNDguNzQgNDA4LjIxLCAyNy4wMiAzOTIuNjUiIHN0cm9rZT0iI2ZmZjMwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5Mi45NyA0MTkuMDQgQyA3MC45OCA0MDQuNTgsIDU5LjkxIDM2NC40MiwgMzkuODIgMzQ2LjgxIiBzdHJva2U9IiNmZmU3MDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTAyLjg3IDM3OS41MyBDIDgyLjQwIDM2Mi45OSwgNzUuMzIgMzIxLjk0LCA1Ny4wNSAzMDIuNDQiIHN0cm9rZT0iI2ZmZGIwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxMTYuNTkgMzQxLjE5IEMgOTcuODQgMzIyLjcyLCA5NC44MiAyODEuMTcsIDc4LjU1IDI1OS45OCIgc3Ryb2tlPSIjZmZjZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDEzNC4wMCAzMDQuMzcgQyAxMTcuMTUgMjg0LjE1LCAxMTguMjIgMjQyLjUxLCAxMDQuMTEgMjE5LjgyIiBzdHJva2U9IiNmZmMzMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTU0Ljk0IDI2OS40NCBDIDE0MC4xNiAyNDcuNjYsIDE0NS4zMCAyMDYuMzMsIDEzMy40OCAxODIuMzciIHN0cm9rZT0iI2ZmYjQwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxNzkuMjAgMjM2LjczIEMgMTY2LjYyIDIxMy42MSwgMTc1Ljc5IDE3Mi45NywgMTY2LjM3IDE0Ny45NyIgc3Ryb2tlPSIjZmZhNDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDIwNi41NSAyMDYuNTUgQyAxOTYuMzAgMTgyLjMxLCAyMDkuNDEgMTQyLjc3LCAyMDIuNDggMTE2Ljk3IiBzdHJva2U9IiNmZjk0MDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMjM2LjczIDE3OS4yMCBDIDIyOC45MCAxNTQuMDcsIDI0NS44MiAxMTYuMDEsIDI0MS40NiA4OS42NSIgc3Ryb2tlPSIjZmY4NDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDI2OS40NCAxNTQuOTQgQyAyNjQuMTEgMTI5LjE3LCAyODQuNjggOTIuOTQsIDI4Mi45MyA2Ni4yOCIgc3Ryb2tlPSIjZmY3NDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDMwNC4zNyAxMzQuMDAgQyAzMDEuNjAgMTA3LjgzLCAzMjUuNjIgNzMuODAsIDMyNi40OCA0Ny4xMCIgc3Ryb2tlPSIjZmY2MjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDM0MS4xOSAxMTYuNTkgQyAzNDAuOTkgOTAuMjcsIDM2OC4yMyA1OC43NiwgMzcxLjcxIDMyLjI3IiBzdHJva2U9IiNmZjRjMDIiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMzc5LjUzIDEwMi44NyBDIDM4MS45MiA3Ni42NiwgNDEyLjEyIDQ3Ljk3LCA0MTguMTggMjEuOTUiIHN0cm9rZT0iI2ZmMzYwNCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA0MTkuMDQgOTIuOTcgQyA0MjMuOTggNjcuMTIsIDQ1Ni44NSA0MS41MywgNDY1LjQzIDE2LjIzIiBzdHJva2U9IiNmZjIwMDYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNDU5LjMyIDg3LjAwIEMgNDY2Ljc3IDYxLjc2LCA1MDEuOTkgMzkuNTEsIDUxMy4wMSAxNS4xNyIgc3Ryb2tlPSIjZmYwYTA4IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgPC9nPgogIDxnIGlkPSJjYW5keS10ZWFyZHJvcCIgZmlsdGVyPSJ1cmwoI3RlYXJkcm9wU2hhZG93KSI+CiAgICA8cGF0aCBkPSJNIDQ2OCAxMTUgTCA0MzUgMTc4IEMgMzY1IDI5NSwgMjEyIDQ3MCwgMjEyIDYwNSBDIDIxMiA3MzUsIDMzNSA4NDIsIDUwMCA4NDIgQyA2NjUgODQyLCA3ODggNzM1LCA3ODggNjA1IEMgNzg4IDQ3MCwgNjM1IDI5NSwgNTY1IDE3OCBMIDUzMiAxMTUgQyA1OTUgMjQwLCA3MTggNDI1LCA3MTggNjAwIEMgNzE4IDcwNSwgNjIwIDc3OCwgNTAwIDc3OCBDIDM4MCA3NzgsIDI4MiA3MDUsIDI4MiA2MDAgQyAyODIgNDI1LCA0MDUgMjQwLCA0NjggMTE1IFoiIGZpbGw9InVybCgjY2FuZHlUZWFyZHJvcCkiIC8+CiAgPC9nPgo8L3N2Zz4=" alt="HyprCandy+" width="22" height="22" class="brand-logo-img" referrerpolicy="no-referrer" />
+            <div class="brand-icon-wrap" style="width: 26px; height: 26px;" title="HyprCandy">
+              <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAwIDEwMDAiIHdpZHRoPSIxMDAlIiBoZWlnaHQ9IjEwMCUiPgogIDxkZWZzPgogICAgPGZpbHRlciBpZD0idGVhcmRyb3BTaGFkb3ciIHg9Ii0yMCUiIHk9Ii0yMCUiIHdpZHRoPSIxNDAlIiBoZWlnaHQ9IjE0MCUiPgogICAgICA8ZmVEcm9wU2hhZG93IGR4PSIwIiBkeT0iNiIgc3RkRGV2aWF0aW9uPSIxMCIgZmxvb2QtY29sb3I9IiM0YTNiNjMiIGZsb29kLW9wYWNpdHk9IjAuMzUiIC8+CiAgICA8L2ZpbHRlcj4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iY2FuZHlUZWFyZHJvcCIgeDE9IjgyJSIgeTE9IjE4JSIgeDI9IjE4JSIgeTI9IjgyJSI+CiAgICAgIDxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiNkZmExOWIiIHN0b3Atb3BhY2l0eT0iMC44NSIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIzMCUiIHN0b3AtY29sb3I9IiNkNDllYTciIHN0b3Atb3BhY2l0eT0iMC44MCIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSI2NSUiIHN0b3AtY29sb3I9IiNhYmEwZDMiIHN0b3Atb3BhY2l0eT0iMC44MCIgLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjOGM5N2NmIiBzdG9wLW9wYWNpdHk9IjAuODUiIC8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KICA8ZyBpZD0iY2FuZHktcmluZyI+CiAgICA8cGF0aCBkPSJNIDUwMC4wMCA4NS4wMCBDIDUwOS44OSA2MC42MSwgNTQ3LjEyIDQxLjkyLCA1NjAuNDcgMTguNzgiIHN0cm9rZT0iI2ZmMGExZSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA1NDAuNjggODcuMDAgQyA1NTIuOTEgNjMuNzAsIDU5MS43OSA0OC43NCwgNjA3LjM1IDI3LjAyIiBzdHJva2U9IiNmZjBhMmQiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNTgwLjk2IDkyLjk3IEMgNTk1LjQyIDcwLjk4LCA2MzUuNTggNTkuOTEsIDY1My4xOSAzOS44MiIgc3Ryb2tlPSIjZmYwYTNkIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDYyMC40NyAxMDIuODcgQyA2MzcuMDEgODIuNDAsIDY3OC4wNiA3NS4zMiwgNjk3LjU2IDU3LjA1IiBzdHJva2U9IiNmZjBhNGMiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNjU4LjgxIDExNi41OSBDIDY3Ny4yOCA5Ny44NCwgNzE4LjgzIDk0LjgyLCA3NDAuMDIgNzguNTUiIHN0cm9rZT0iI2ZmMGE1YiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA2OTUuNjMgMTM0LjAwIEMgNzE1Ljg1IDExNy4xNSwgNzU3LjQ5IDExOC4yMiwgNzgwLjE4IDEwNC4xMSIgc3Ryb2tlPSIjZmYwYTZiIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDczMC41NiAxNTQuOTQgQyA3NTIuMzQgMTQwLjE2LCA3OTMuNjcgMTQ1LjMwLCA4MTcuNjMgMTMzLjQ4IiBzdHJva2U9IiNmZjA4ODMiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNzYzLjI3IDE3OS4yMCBDIDc4Ni4zOSAxNjYuNjIsIDgyNy4wMyAxNzUuNzksIDg1Mi4wMyAxNjYuMzciIHN0cm9rZT0iI2ZmMDdhMiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA3OTMuNDUgMjA2LjU1IEMgODE3LjY5IDE5Ni4zMCwgODU3LjIzIDIwOS40MSwgODgzLjAzIDIwMi40OCIgc3Ryb2tlPSIjZmYwNWMwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDgyMC44MCAyMzYuNzMgQyA4NDUuOTMgMjI4LjkwLCA4ODMuOTkgMjQ1LjgyLCA5MTAuMzUgMjQxLjQ2IiBzdHJva2U9IiNmZjAzZGYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODQ1LjA2IDI2OS40NCBDIDg3MC44MyAyNjQuMTEsIDkwNy4wNiAyODQuNjgsIDkzMy43MiAyODIuOTMiIHN0cm9rZT0iI2ZmMDFmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4NjYuMDAgMzA0LjM3IEMgODkyLjE3IDMwMS42MCwgOTI2LjIwIDMyNS42MiwgOTUyLjkwIDMyNi40OCIgc3Ryb2tlPSIjZTAwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg4My40MSAzNDEuMTkgQyA5MDkuNzMgMzQwLjk5LCA5NDEuMjQgMzY4LjIzLCA5NjcuNzMgMzcxLjcxIiBzdHJva2U9IiNjNDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODk3LjEzIDM3OS41MyBDIDkyMy4zNCAzODEuOTIsIDk1Mi4wMyA0MTIuMTIsIDk3OC4wNSA0MTguMTgiIHN0cm9rZT0iI2E4MDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5MDcuMDMgNDE5LjA0IEMgOTMyLjg4IDQyMy45OCwgOTU4LjQ3IDQ1Ni44NSwgOTgzLjc3IDQ2NS40MyIgc3Ryb2tlPSIjOGMwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkxMy4wMCA0NTkuMzIgQyA5MzguMjQgNDY2Ljc3LCA5NjAuNDkgNTAxLjk5LCA5ODQuODMgNTEzLjAxIiBzdHJva2U9IiM3MDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gOTE1LjAwIDUwMC4wMCBDIDkzOS4zOSA1MDkuODksIDk1OC4wOCA1NDcuMTIsIDk4MS4yMiA1NjAuNDciIHN0cm9rZT0iIzU0MDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5MTMuMDAgNTQwLjY4IEMgOTM2LjMwIDU1Mi45MSwgOTUxLjI2IDU5MS43OSwgOTcyLjk4IDYwNy4zNSIgc3Ryb2tlPSIjMzkwMGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkwNy4wMyA1ODAuOTYgQyA5MjkuMDIgNTk1LjQyLCA5NDAuMDkgNjM1LjU4LCA5NjAuMTggNjUzLjE5IiBzdHJva2U9IiMxZDAwZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODk3LjEzIDYyMC40NyBDIDkxNy42MCA2MzcuMDEsIDkyNC42OCA2NzguMDYsIDk0Mi45NSA2OTcuNTYiIHN0cm9rZT0iIzAxMDBmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4ODMuNDEgNjU4LjgxIEMgOTAyLjE2IDY3Ny4yOCwgOTA1LjE4IDcxOC44MywgOTIxLjQ1IDc0MC4wMiIgc3Ryb2tlPSIjMDAxYWZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg2Ni4wMCA2OTUuNjMgQyA4ODIuODUgNzE1Ljg1LCA4ODEuNzggNzU3LjQ5LCA4OTUuODkgNzgwLjE4IiBzdHJva2U9IiMwMDM2ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODQ1LjA2IDczMC41NiBDIDg1OS44NCA3NTIuMzQsIDg1NC43MCA3OTMuNjcsIDg2Ni41MiA4MTcuNjMiIHN0cm9rZT0iIzAwNGZmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4MjAuODAgNzYzLjI3IEMgODMzLjM4IDc4Ni4zOSwgODI0LjIxIDgyNy4wMywgODMzLjYzIDg1Mi4wMyIgc3Ryb2tlPSIjMDA2N2ZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDc5My40NSA3OTMuNDUgQyA4MDMuNzAgODE3LjY5LCA3OTAuNTkgODU3LjIzLCA3OTcuNTIgODgzLjAzIiBzdHJva2U9IiMwMDdmZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNzYzLjI3IDgyMC44MCBDIDc3MS4xMCA4NDUuOTMsIDc1NC4xOCA4ODMuOTksIDc1OC41NCA5MTAuMzUiIHN0cm9rZT0iIzAwOTdmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA3MzAuNTYgODQ1LjA2IEMgNzM1Ljg5IDg3MC44MywgNzE1LjMyIDkwNy4wNiwgNzE3LjA3IDkzMy43MiIgc3Ryb2tlPSIjMDBhZmZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDY5NS42MyA4NjYuMDAgQyA2OTguNDAgODkyLjE3LCA2NzQuMzggOTI2LjIwLCA2NzMuNTIgOTUyLjkwIiBzdHJva2U9IiMwMGM0ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNjU4LjgxIDg4My40MSBDIDY1OS4wMSA5MDkuNzMsIDYzMS43NyA5NDEuMjQsIDYyOC4yOSA5NjcuNzMiIHN0cm9rZT0iIzAwZDRmZiIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA2MjAuNDcgODk3LjEzIEMgNjE4LjA4IDkyMy4zNCwgNTg3Ljg4IDk1Mi4wMywgNTgxLjgyIDk3OC4wNSIgc3Ryb2tlPSIjMDBlNGZmIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDU4MC45NiA5MDcuMDMgQyA1NzYuMDIgOTMyLjg4LCA1NDMuMTUgOTU4LjQ3LCA1MzQuNTcgOTgzLjc3IiBzdHJva2U9IiMwMGY0ZmYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNTQwLjY4IDkxMy4wMCBDIDUzMy4yMyA5MzguMjQsIDQ5OC4wMSA5NjAuNDksIDQ4Ni45OSA5ODQuODMiIHN0cm9rZT0iIzAwZmZmOSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA1MDAuMDAgOTE1LjAwIEMgNDkwLjExIDkzOS4zOSwgNDUyLjg4IDk1OC4wOCwgNDM5LjUzIDk4MS4yMiIgc3Ryb2tlPSIjMDBmZmU5IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDQ1OS4zMiA5MTMuMDAgQyA0NDcuMDkgOTM2LjMwLCA0MDguMjEgOTUxLjI2LCAzOTIuNjUgOTcyLjk4IiBzdHJva2U9IiMwMGZmY2QiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNDE5LjA0IDkwNy4wMyBDIDQwNC41OCA5MjkuMDIsIDM2NC40MiA5NDAuMDksIDM0Ni44MSA5NjAuMTgiIHN0cm9rZT0iIzAwZmZiMSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAzNzkuNTMgODk3LjEzIEMgMzYyLjk5IDkxNy42MCwgMzIxLjk0IDkyNC42OCwgMzAyLjQ0IDk0Mi45NSIgc3Ryb2tlPSIjMDBmZjk2IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDM0MS4xOSA4ODMuNDEgQyAzMjIuNzIgOTAyLjE2LCAyODEuMTcgOTA1LjE4LCAyNTkuOTggOTIxLjQ1IiBzdHJva2U9IiMwMGZmN2EiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMzA0LjM3IDg2Ni4wMCBDIDI4NC4xNSA4ODIuODUsIDI0Mi41MSA4ODEuNzgsIDIxOS44MiA4OTUuODkiIHN0cm9rZT0iIzAwZmY1ZSIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAyNjkuNDQgODQ1LjA2IEMgMjQ3LjY2IDg1OS44NCwgMjA2LjMzIDg1NC43MCwgMTgyLjM3IDg2Ni41MiIgc3Ryb2tlPSIjMDBmZjNkIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDIzNi43MyA4MjAuODAgQyAyMTMuNjEgODMzLjM4LCAxNzIuOTcgODI0LjIxLCAxNDcuOTcgODMzLjYzIiBzdHJva2U9IiMwMGZmMTkiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMjA2LjU1IDc5My40NSBDIDE4Mi4zMSA4MDMuNzAsIDE0Mi43NyA3OTAuNTksIDExNi45NyA3OTcuNTIiIHN0cm9rZT0iIzBhZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxNzkuMjAgNzYzLjI3IEMgMTU0LjA3IDc3MS4xMCwgMTE2LjAxIDc1NC4xOCwgODkuNjUgNzU4LjU0IiBzdHJva2U9IiMyZWZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTU0Ljk0IDczMC41NiBDIDEyOS4xNyA3MzUuODksIDkyLjk0IDcxNS4zMiwgNjYuMjggNzE3LjA3IiBzdHJva2U9IiM1MmZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTM0LjAwIDY5NS42MyBDIDEwNy44MyA2OTguNDAsIDczLjgwIDY3NC4zOCwgNDcuMTAgNjczLjUyIiBzdHJva2U9IiM3M2ZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTE2LjU5IDY1OC44MSBDIDkwLjI3IDY1OS4wMSwgNTguNzYgNjMxLjc3LCAzMi4yNyA2MjguMjkiIHN0cm9rZT0iIzhmZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxMDIuODcgNjIwLjQ3IEMgNzYuNjYgNjE4LjA4LCA0Ny45NyA1ODcuODgsIDIxLjk1IDU4MS44MiIgc3Ryb2tlPSIjYWJmZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDkyLjk3IDU4MC45NiBDIDY3LjEyIDU3Ni4wMiwgNDEuNTMgNTQzLjE1LCAxNi4yMyA1MzQuNTciIHN0cm9rZT0iI2M3ZmYwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA4Ny4wMCA1NDAuNjggQyA2MS43NiA1MzMuMjMsIDM5LjUxIDQ5OC4wMSwgMTUuMTcgNDg2Ljk5IiBzdHJva2U9IiNlM2ZmMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gODUuMDAgNTAwLjAwIEMgNjAuNjEgNDkwLjExLCA0MS45MiA0NTIuODgsIDE4Ljc4IDQzOS41MyIgc3Ryb2tlPSIjZmZmZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDg3LjAwIDQ1OS4zMiBDIDYzLjcwIDQ0Ny4wOSwgNDguNzQgNDA4LjIxLCAyNy4wMiAzOTIuNjUiIHN0cm9rZT0iI2ZmZjMwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA5Mi45NyA0MTkuMDQgQyA3MC45OCA0MDQuNTgsIDU5LjkxIDM2NC40MiwgMzkuODIgMzQ2LjgxIiBzdHJva2U9IiNmZmU3MDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTAyLjg3IDM3OS41MyBDIDgyLjQwIDM2Mi45OSwgNzUuMzIgMzIxLjk0LCA1Ny4wNSAzMDIuNDQiIHN0cm9rZT0iI2ZmZGIwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxMTYuNTkgMzQxLjE5IEMgOTcuODQgMzIyLjcyLCA5NC44MiAyODEuMTcsIDc4LjU1IDI1OS45OCIgc3Ryb2tlPSIjZmZjZjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDEzNC4wMCAzMDQuMzcgQyAxMTcuMTUgMjg0LjE1LCAxMTguMjIgMjQyLjUxLCAxMDQuMTEgMjE5LjgyIiBzdHJva2U9IiNmZmMzMDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMTU0Ljk0IDI2OS40NCBDIDE0MC4xNiAyNDcuNjYsIDE0NS4zMCAyMDYuMzMsIDEzMy40OCAxODIuMzciIHN0cm9rZT0iI2ZmYjQwMCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSAxNzkuMjAgMjM2LjczIEMgMTY2LjYyIDIxMy42MSwgMTc1Ljc5IDE3Mi45NywgMTY2LjM3IDE0Ny45NyIgc3Ryb2tlPSIjZmZhNDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDIwNi41NSAyMDYuNTUgQyAxOTYuMzAgMTgyLjMxLCAyMDkuNDEgMTQyLjc3LCAyMDIuNDggMTE2Ljk3IiBzdHJva2U9IiNmZjk0MDAiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMjM2LjczIDE3OS4yMCBDIDIyOC45MCAxNTQuMDcsIDI0NS44MiAxMTYuMDEsIDI0MS40NiA4OS42NSIgc3Ryb2tlPSIjZmY4NDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDI2OS40NCAxNTQuOTQgQyAyNjQuMTEgMTI5LjE3LCAyODQuNjggOTIuOTQsIDI4Mi45MyA2Ni4yOCIgc3Ryb2tlPSIjZmY3NDAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDMwNC4zNyAxMzQuMDAgQyAzMDEuNjAgMTA3LjgzLCAzMjUuNjIgNzMuODAsIDMyNi40OCA0Ny4xMCIgc3Ryb2tlPSIjZmY2MjAwIiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgICA8cGF0aCBkPSJNIDM0MS4xOSAxMTYuNTkgQyAzNDAuOTkgOTAuMjcsIDM2OC4yMyA1OC43NiwgMzcxLjcxIDMyLjI3IiBzdHJva2U9IiNmZjRjMDIiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gMzc5LjUzIDEwMi44NyBDIDM4MS45MiA3Ni42NiwgNDEyLjEyIDQ3Ljk3LCA0MTguMTggMjEuOTUiIHN0cm9rZT0iI2ZmMzYwNCIgc3Ryb2tlLXdpZHRoPSIyMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIiAvPgogICAgPHBhdGggZD0iTSA0MTkuMDQgOTIuOTcgQyA0MjMuOTggNjcuMTIsIDQ1Ni44NSA0MS41MywgNDY1LjQzIDE2LjIzIiBzdHJva2U9IiNmZjIwMDYiIHN0cm9rZS13aWR0aD0iMjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgLz4KICAgIDxwYXRoIGQ9Ik0gNDU5LjMyIDg3LjAwIEMgNDY2Ljc3IDYxLjc2LCA1MDEuOTkgMzkuNTEsIDUxMy4wMSAxNS4xNyIgc3Ryb2tlPSIjZmYwYTA4IiBzdHJva2Utd2lkdGg9IjIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiIC8+CiAgPC9nPgogIDxnIGlkPSJjYW5keS10ZWFyZHJvcCIgZmlsdGVyPSJ1cmwoI3RlYXJkcm9wU2hhZG93KSI+CiAgICA8cGF0aCBkPSJNIDQ2OCAxMTUgTCA0MzUgMTc4IEMgMzY1IDI5NSwgMjEyIDQ3MCwgMjEyIDYwNSBDIDIxMiA3MzUsIDMzNSA4NDIsIDUwMCA4NDIgQyA2NjUgODQyLCA3ODggNzM1LCA3ODggNjA1IEMgNzg4IDQ3MCwgNjM1IDI5NSwgNTY1IDE3OCBMIDUzMiAxMTUgQyA1OTUgMjQwLCA3MTggNDI1LCA3MTggNjAwIEMgNzE4IDcwNSwgNjIwIDc3OCwgNTAwIDc3OCBDIDM4MCA3NzgsIDI4MiA3MDUsIDI4MiA2MDAgQyAyODIgNDI1LCA0MDUgMjQwLCA0NjggMTE1IFoiIGZpbGw9InVybCgjY2FuZHlUZWFyZHJvcCkiIC8+CiAgPC9nPgo8L3N2Zz4=" alt="HyprCandy" width="22" height="22" class="brand-logo-img" referrerpolicy="no-referrer" />
             </div>
-            <span>HyprCandy+</span>
+            <span>HyprCandy</span>
           </div>
 
           <div class="footer-links">
-            <a href="mailto:contact@hyprcandy.slmail.me" class="footer-link-item footer-support-link" style="display: inline-flex; align-items: center; gap: 6px; color: #ededed;">
+            <a href="mailto:contact@hyprcandy.slmail.me" class="footer-link-item footer-support-link">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="2" y="4" width="20" height="16" rx="2"></rect>
                 <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
@@ -2319,17 +1558,47 @@
 
     <!-- Inlined Script for Modal Handling and Clipboard Commands -->
     <script>
-      function copySnippet(id) {
+      function copySnippet(id, btn) {
         const el = document.getElementById(id);
         if (!el) return;
-        const text = el.textContent || el.innerText;
-        navigator.clipboard.writeText(text.trim()).then(() => {
-          const orig = el.style.color;
-          el.style.color = '#10b981';
+        const text = (el.textContent || el.innerText || '').trim();
+
+        const showCopied = () => {
+          if (!btn) return;
+          const label = btn.querySelector('span');
+          const origLabel = label ? label.textContent : '';
+          btn.classList.add('is-copied');
+          if (label) label.textContent = 'Copied';
           setTimeout(() => {
-            el.style.color = orig;
+            btn.classList.remove('is-copied');
+            if (label) label.textContent = origLabel;
           }, 1500);
-        });
+        };
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(showCopied).catch(() => {
+            fallbackCopy(text);
+            showCopied();
+          });
+        } else {
+          fallbackCopy(text);
+          showCopied();
+        }
+      }
+
+      function fallbackCopy(text) {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+          document.execCommand('copy');
+        } finally {
+          document.body.removeChild(textarea);
+        }
       }
 
       function openModal(id) {
@@ -2352,71 +1621,8 @@
         }
       }
 
-      function toggleHeaderMenu(forceState) {
-        const btn = document.getElementById('headerMenuBtn');
-        const panel = document.getElementById('headerDropdownPanel');
-        if (!btn || !panel) return;
-        const isOpen = forceState !== undefined ? forceState : !panel.classList.contains('is-open');
-        if (isOpen) {
-          panel.classList.add('is-open');
-          btn.setAttribute('aria-expanded', 'true');
-          panel.setAttribute('aria-hidden', 'false');
-        } else {
-          panel.classList.remove('is-open');
-          btn.setAttribute('aria-expanded', 'false');
-          panel.setAttribute('aria-hidden', 'true');
-        }
-      }
-
-      function switchDropdownTab(tabName) {
-        const changelogTab = document.getElementById('tab-changelog');
-        const pluginsTab = document.getElementById('tab-plugins');
-        const changelogBtn = document.getElementById('tab-changelog-btn');
-        const pluginsBtn = document.getElementById('tab-plugins-btn');
-        if (!changelogTab || !pluginsTab || !changelogBtn || !pluginsBtn) return;
-
-        if (tabName === 'changelog') {
-          changelogTab.style.display = 'block';
-          pluginsTab.style.display = 'none';
-          changelogBtn.classList.add('active');
-          changelogBtn.setAttribute('aria-selected', 'true');
-          pluginsBtn.classList.remove('active');
-          pluginsBtn.setAttribute('aria-selected', 'false');
-        } else {
-          changelogTab.style.display = 'none';
-          pluginsTab.style.display = 'block';
-          pluginsBtn.classList.add('active');
-          pluginsBtn.setAttribute('aria-selected', 'true');
-          changelogBtn.classList.remove('active');
-          changelogBtn.setAttribute('aria-selected', 'false');
-        }
-      }
-
-      function toggleCollapsible(btn) {
-        const item = btn.closest('.collapsible-item');
-        if (!item) return;
-        const isOpen = item.classList.contains('is-open');
-        if (isOpen) {
-          item.classList.remove('is-open');
-          btn.setAttribute('aria-expanded', 'false');
-        } else {
-          item.classList.add('is-open');
-          btn.setAttribute('aria-expanded', 'true');
-        }
-      }
-
-      document.addEventListener('click', function(e) {
-        const panel = document.getElementById('headerDropdownPanel');
-        const btn = document.getElementById('headerMenuBtn');
-        if (!panel || !btn) return;
-        if (panel.classList.contains('is-open') && !panel.contains(e.target) && !btn.contains(e.target)) {
-          toggleHeaderMenu(false);
-        }
-      });
-
       document.addEventListener('keydown', function(e) {
         if (e.key === 'Escape') {
-          toggleHeaderMenu(false);
           document.querySelectorAll('.modal-backdrop.active').forEach(function(m) {
             m.classList.remove('active');
           });
