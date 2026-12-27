@@ -177,7 +177,7 @@ messagedialog > box > box {
 .navigation-sidebar:backdrop,
 placessidebar,
 placessidebar:backdrop {
-  background: alpha(@background, 0.10); }
+  background: alpha(@on_secondary, 1.00); }
 .sidebar-pane .top-bar, .sidebar-pane .top-bar headerbar,
 .sidebar .top-bar,
 .sidebar .top-bar headerbar,
@@ -185,4 +185,4 @@ placessidebar:backdrop {
 .navigation-sidebar .top-bar headerbar,
 placessidebar .top-bar,
 placessidebar .top-bar headerbar {
-  background: alpha(@background, 0.10); }
+  background: alpha(@on_secondary, 1.00); }
