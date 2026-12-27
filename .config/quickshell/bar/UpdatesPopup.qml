@@ -8,7 +8,7 @@ PanelWindow {
     id: win
     // ── Deferred-destroy animation pattern ──────────────────────────────
     property bool _stateVisible: UpdatesPopupState.visible
-    Timer { id: _updExitDelay; interval: 5; repeat: false }
+    Timer { id: _updExitDelay; interval: 220; repeat: false }
     visible: (_stateVisible || _updExitDelay.running) && !((Config.barMode === "fixed" && Config.fixedFusedPanels) && FusedPopups.fullscreen)
     color: "transparent"
     // Was unset, i.e. whatever layer PanelWindow defaults to. It publishes a
@@ -735,6 +735,7 @@ PanelWindow {
                     if (!_hcReColorProc.running)
                         _hcReColorProc.running = true
                 } else if (verdict === "sys-done") {
+                    UpdatesPopupState.close()
                     UpdatesPopupState.requestRescan()
                 } else {
                     UpdatesPopupState.requestRescan()
@@ -791,6 +792,7 @@ PanelWindow {
         onExited: {
             running = false
             UpdatesPopupState.clearHCState()
+            UpdatesPopupState.close()
             UpdatesPopupState.requestRescan()
         }
     }
