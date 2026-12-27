@@ -228,7 +228,7 @@ Item {
                             width:  diskIcon.width * 0.6
                             height: diskIcon.height * 0.85
                             radius: 10
-                            color:  Theme.cScrim; opacity: 0.1 
+                            color:  Theme.cSurface; opacity: 0.65
                         }
 
                         // nf-md-harddisk glyph (PUA — keep the \u{} escape)
