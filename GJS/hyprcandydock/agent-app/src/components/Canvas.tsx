@@ -1009,6 +1009,31 @@ export const Canvas: React.FC = () => {
                           if (pane.id) void storeActions.saveFile(pane.id);
                         });
                       } catch (_) {}
+                      // ── Context-menu Paste ──────────────────────────────────
+                      // Route through bridge.readFromClipboard() (wl-paste on
+                      // Wayland via the loopback server, with xclip/xsel and
+                      // navigator.clipboard fallbacks) because Qt WebEngine
+                      // lets execCommand('paste') return empty and can block
+                      // navigator.clipboard.readText() outside a native paste
+                      // event. Feed the text into Monaco's core paste handler
+                      // so auto-indent and multicursor stay intact.
+                      try {
+                        editor.addAction({
+                          id: 'editor.action.clipboardPasteAction',
+                          label: 'Paste',
+                          run: async () => {
+                            let text = '';
+                            try { text = await bridge.readFromClipboard(); }
+                            catch (_) {
+                              try { text = await navigator.clipboard.readText(); }
+                              catch (__) { try { document.execCommand('paste'); } catch (___) {} return; }
+                            }
+                            if (!text) return;
+                            editor.focus();
+                            editor.trigger('keyboard', 'paste', { text });
+                          },
+                        });
+                      } catch (_) {}
                       // Live syntax markers for languages without a Monaco worker
                       // (Lua via luaparse, QML structural check); JSON/CSS/HTML/TS
                       // are validated by their own workers.

@@ -674,6 +674,14 @@ Item {
                 if (t === 7 || t === 6 || t === 10) { permission.grant(); return }
                 if (t === 0) { permission.deny(); return }
                 const o = permission.origin
+                const host = o ? (o.host || "") : ""
+                // Clipboard read/write: auto-grant for TRUSTED LOCAL origins only
+                // (the agent-app + SearXNG loopback on 127.0.0.1/localhost), so the
+                // Monaco canvas context-menu Paste (navigator.clipboard.readText)
+                // resolves without a prompt. Remote sites still get the themed card,
+                // so a random webpage can never silently read the clipboard.
+                if (t === 9 && (host === "127.0.0.1" || host === "localhost"
+                        || host === "[::1]" || host === "::1")) { permission.grant(); return }
                 const origin = o ? (o.host || o.toString()) : ""
                 win._pendingPerms = win._pendingPerms.concat([
                     { permission: permission, label: win._permLabel(t), origin: origin }
@@ -1499,6 +1507,91 @@ Item {
             // After suspend/hibernate the hcproxy MITM sockets and the view's
             // in-flight connections are stale, so restored media tabs report
             // "connection lost" until a manual shield toggle forces a fresh load.
+            // ── GPU power-state watcher & auto-recovery ──────────────────
+            // Reads ONLY kernel PCI PM files (power_state / runtime_status),
+            // which never wake a suspended GPU. Works on single-GPU, iGPU-only,
+            // and hybrid AMD/Intel/NVIDIA hosts without tying startup to any
+            // specific GPU. When any GPU wakes from a sleep state (D3cold/D3hot/
+            // D1/D2/suspended) -> D0/active, visible WebEngine tab(s) reload
+            // immediately and hidden enabled tab(s) reload on next visit.
+            property var _gpuPowerStates: ({})
+            property bool _webNeedsGpuReload: false
+            property bool _agentNeedsGpuReload: false
+
+            function _isGpuAsleep(state) {
+                return state !== "" && state !== "D0" && state !== "active"
+            }
+
+            function _flushGpuReloads() {
+                if (!win.visible) return
+                if (win.tab === "websearch" && win.webEnabled && win._webNeedsGpuReload) {
+                    win._webNeedsGpuReload = false
+                    for (var k in win._views) {
+                        var v = win._views[k]
+                        if (v && v.visible) v.reload()
+                    }
+                    win.webRev++
+                }
+                if (win.tab === "agent" && win.wsEnabled && win._agentNeedsGpuReload) {
+                    win._agentNeedsGpuReload = false
+                    if (win.agentViewRef && win.agentReady) win.agentViewRef.reload()
+                }
+            }
+
+            function _onGpuWoke() {
+                if (win.webEnabled) win._webNeedsGpuReload = true
+                if (win.wsEnabled) win._agentNeedsGpuReload = true
+                win._flushGpuReloads()
+            }
+
+            Process {
+                id: gpuPowerWatchProc
+                running: false
+                command: ["bash", "-c",
+                    "for d in /sys/class/drm/card[0-9]*/device; do " +
+                    "[ -e \"$d\" ] || continue; " +
+                    "c=${d%/device}; c=${c##*/}; " +
+                    "ps=\"\"; [ -f \"$d/power_state\" ] && ps=$(<\"$d/power_state\"); " +
+                    "rs=\"\"; [ -f \"$d/power/runtime_status\" ] && rs=$(<\"$d/power/runtime_status\"); " +
+                    "printf '%s\\t%s\\t%s\\n' \"$c\" \"$ps\" \"$rs\"; " +
+                    "done"]
+                stdout: StdioCollector {
+                    onStreamFinished: {
+                        const prev = win._gpuPowerStates || ({})
+                        const next = ({})
+                        let woke = false
+                        const lines = text.split("\n")
+                        for (let i = 0; i < lines.length; i++) {
+                            const line = lines[i].trim()
+                            if (!line) continue
+                            const parts = line.split("\t")
+                            const card = parts[0] || ""
+                            const ps = parts[1] || ""
+                            const rs = parts[2] || ""
+                            const cur = ps !== "" ? ps : rs
+                            if (!card || !cur) continue
+                            next[card] = cur
+                            if (Object.prototype.hasOwnProperty.call(prev, card)) {
+                                if (win._isGpuAsleep(prev[card]) && !win._isGpuAsleep(cur))
+                                    woke = true
+                            }
+                        }
+                        win._gpuPowerStates = next
+                        if (woke) win._onGpuWoke()
+                    }
+                }
+                onExited: running = false
+            }
+
+            Timer {
+                id: gpuPowerPollTimer
+                interval: 3000
+                repeat: true
+                triggeredOnStart: true
+                running: win.visible && (win.webEnabled || win.wsEnabled)
+                onTriggered: if (!gpuPowerWatchProc.running) gpuPowerWatchProc.running = true
+            }
+
             // On the logind resume signal, restart the proxy and reload every live
             // view once (delayed so the network stack has come back first).
             Process {
@@ -1509,21 +1602,27 @@ Item {
                 id: sleepRecoveryTimer
                 interval: 1500
                 onTriggered: {
-                    if (!win.webEnabled) return
-                    if (win.proxyOptIn) hcproxyRestartProc.running = true
-                    for (var k in win._views) {
-                        var v = win._views[k]
-                        if (v) v.reload()
+                    if (win.webEnabled) {
+                        if (win.proxyOptIn) hcproxyRestartProc.running = true
+                        for (var k in win._views) {
+                            var v = win._views[k]
+                            if (v) v.reload()
+                        }
+                        win._webNeedsGpuReload = false
+                        win.webRev++
                     }
-                    win.webRev++
+                    if (win.wsEnabled && win.agentViewRef && win.agentReady) {
+                        win._agentNeedsGpuReload = false
+                        win.agentViewRef.reload()
+                    }
                 }
             }
             // gdbus monitor streams login1's PrepareForSleep; the argument is
-            // false on WAKE (true = about to suspend). Watcher runs only while
-            // websearch is enabled so it costs nothing when the tab is off.
+            // false on WAKE (true = about to suspend). Watcher runs while
+            // either WebEngine tab is enabled.
             Process {
                 id: sleepResumeWatch
-                running: win.webEnabled
+                running: win.webEnabled || win.wsEnabled
                 command: ["bash", "-c",
                     "gdbus monitor --system --dest org.freedesktop.login1 " +
                     "--object-path /org/freedesktop/login1 2>/dev/null"]
@@ -3393,6 +3492,7 @@ Item {
                 if (id === "websearch" && win.webEnabled) win.webEnsureUp()
                 if (id === "agent") win.agentEnsureUp()
                 win.syncWebSurface()
+                win._flushGpuReloads()
                 Qt.callLater(function() {
                     if (win.tab === "agent") { if (win.agentViewRef) win.agentViewRef.forceActiveFocus() }
                     else if (win.tab === "websearch") { if (win.activeView) win.activeView.forceActiveFocus() }
@@ -3464,6 +3564,9 @@ Item {
                     if (win.tab === "websearch" && win.webEnabled && win._webResolved) win.webEnsureUp()
                     if (win.tab === "agent" && win._wsResolved) win.agentEnsureUp()
                     win.syncWebSurface()
+                    if ((win.webEnabled || win.wsEnabled) && !gpuPowerWatchProc.running)
+                        gpuPowerWatchProc.running = true
+                    win._flushGpuReloads()
                     Qt.callLater(function() {
                         if (win.tab === "agent") { if (win.agentViewRef) win.agentViewRef.forceActiveFocus() }
                         else if (win.tab === "websearch") { if (win.activeView) win.activeView.forceActiveFocus() }
@@ -6365,6 +6468,20 @@ Item {
                                                 // source this view last EXECUTED; drives
                                                 // _applyUserScripts' reload decision.
                                                 property string _hcAppliedSrc: ""
+                                                property int _crashCount: 0
+                                                Timer {
+                                                    id: tabCrashReload
+                                                    interval: 800
+                                                    repeat: false
+                                                    onTriggered: tabView.reload()
+                                                }
+                                                onRenderProcessTerminated: function(status, code) {
+                                                    if (status === WebEngineView.NormalTerminationStatus) return
+                                                    if (tabView._crashCount >= 3) return
+                                                    tabView._crashCount++
+                                                    console.warn("websearch renderer terminated (status=" + status + ", code=" + code + ") — reloading")
+                                                    tabCrashReload.restart()
+                                                }
                                                 // DIAGNOSTIC sink for [HCMMEDIA] payloads
                                                 // emitted by win.webMediaErrorProbe. Each
                                                 // real media error appends one line to
@@ -6525,10 +6642,27 @@ Item {
                                                 // the Loader recreates the view, so a genuine
                                                 // re-enable still gates on server health.
                                                 property bool _onApp: false
+                                                property int _crashCount: 0
+                                                Timer {
+                                                    id: agentCrashReload
+                                                    interval: 800
+                                                    repeat: false
+                                                    onTriggered: agentView.reload()
+                                                }
+                                                onRenderProcessTerminated: function(status, code) {
+                                                    if (status === WebEngineView.NormalTerminationStatus) return
+                                                    if (agentView._crashCount >= 3) return
+                                                    agentView._crashCount++
+                                                    console.warn("agent renderer terminated (status=" + status + ", code=" + code + ") — reloading")
+                                                    agentCrashReload.restart()
+                                                }
                                                 url: (win.agentReady || agentView._onApp) ? win.agentUrl : "about:blank"
                                                 onUrlChanged: if (win.agentReady) agentView._onApp = true
                                                 backgroundColor: "transparent"
                                                 settings.javascriptEnabled: true
+                                                settings.javascriptCanAccessClipboard: true
+                                                settings.javascriptCanPaste: true
+                                                onPermissionRequested: function (permission) { win._handlePermission(permission) }
                                                 // New-tab launches from the workspace's web
                                                 // preview (target=_blank / window.open inside
                                                 // the credentialless iframe) become real

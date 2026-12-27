@@ -232,9 +232,28 @@ Item {
             " done;" +
             " done;" +
             // ── NVIDIA ──
-            "command -v nvidia-smi >/dev/null 2>&1 &&" +
-            " nvidia-smi --query-gpu=utilization.gpu,temperature.gpu,clocks.current.graphics,clocks.max.graphics,name --format=csv,noheader,nounits 2>/dev/null" +
-            " | while IFS=, read pct temp ccur cmax name; do printf 'NVIDIA:%s:%s:%s:%s:%s\\n' \"${pct// /}\" \"${temp// /}\" \"${ccur// /}\" \"${cmax// /}\" \"${name# }\"; done;" +
+            // nvidia-smi forces a sleeping dGPU into D0 (full wake + power draw
+            // on every poll), so gate it exactly like btop: scan the PCI bus for
+            // an NVIDIA vendor (0x10de) whose power_state is D0. Reading
+            // vendor/power_state is served by the kernel PCI PM core and NEVER
+            // wakes the device. Card present but asleep -> emit NVIDIASUSP and
+            // QML shows the cached identity with 0 stats.
+            " _nvfound=0; _nvwake=0;" +
+            " for _pd in /sys/bus/pci/devices/*/; do" +
+            "   [ -f \"${_pd}vendor\" ] || continue;" +
+            "   _v=$(<\"${_pd}vendor\");" +
+            "   [ \"$_v\" = \"0x10de\" ] || continue;" +
+            "   _nvfound=1;" +
+            "   _ps=\"\"; [ -f \"${_pd}power_state\" ] && _ps=$(<\"${_pd}power_state\");" +
+            "   [ \"$_ps\" = \"D0\" ] && _nvwake=1 && break;" +
+            " done;" +
+            " if [ \"$_nvwake\" = 1 ]; then" +
+            "   command -v nvidia-smi >/dev/null 2>&1 &&" +
+            "   nvidia-smi --query-gpu=utilization.gpu,temperature.gpu,clocks.current.graphics,clocks.max.graphics,name --format=csv,noheader,nounits 2>/dev/null" +
+            "   | while IFS=, read pct temp ccur cmax name; do printf 'NVIDIA:%s:%s:%s:%s:%s\\n' \"${pct// /}\" \"${temp// /}\" \"${ccur// /}\" \"${cmax// /}\" \"${name# }\"; done;" +
+            " elif [ \"$_nvfound\" = 1 ]; then" +
+            "   printf 'NVIDIASUSP\\n';" +
+            " fi;" +
             // ── AMD / Intel: uevent discovery (builtin reads, no forks) ──
             // Separator § (never appears in lspci GPU names or driver names).
             // DRIVER + PCI_SLOT_NAME come from one uevent read (replaces the
@@ -249,29 +268,44 @@ Item {
             " while IFS='=' read -r k v; do" +
             "   case \"$k\" in DRIVER) drv=$v;; PCI_SLOT_NAME) pci=$v;; esac;" +
             " done < \"$_d/uevent\";" +
-            " case \"$drv\" in amdgpu|radeon|i915|xe|asahi) ;; *) continue ;; esac;" +
+            " case \"$drv\" in amdgpu|radeon|i915|xe|asahi|nouveau) ;; *) continue ;; esac;" +
             " pname=\"\"; [ -f \"$_d/product_name\" ] && pname=$(<\"$_d/product_name\");" +
-            // Runtime-PM gate: reading busy/hwmon/VRAM on a suspended dGPU
-            // runtime-resumes it (power + util spike every poll). runtime_status
-            // is safe to read; when suspended emit zeros + susp=1 and let QML
-            // reuse the cached VRAM/temp from the last awake cycle.
+            // Real engine-busy capability (universal, read-based): drivers that
+            // expose gpu_busy_percent (amdgpu/radeon/nouveau) yield a true util %;
+            // i915/xe, Apple asahi and legacy/unknown parts do not, so their dial
+            // leads with the clock. Stat-only — never wakes the device and stays
+            // valid while the board is suspended, so an asleep dGPU still reads 0%.
+            " hb=0; [ -f \"$_d/gpu_busy_percent\" ] && hb=1;" +
+            // Power-state gate (btop's technique, applied to every vendor):
+            // reading busy/hwmon/VRAM on a sleeping GPU runtime-resumes it
+            // (power + util spike every poll, keeping a dGPU out of D3cold).
+            // power_state is served by the kernel PCI PM core and is safe to
+            // read; runtime_status is the secondary RPM hint (absent on some
+            // drivers/kernels). If either says asleep, emit zeros + susp=1 and
+            // let QML reuse the cached VRAM/temp from the last awake cycle.
+            " ps=\"\"; [ -f \"$_d/power_state\" ] && ps=$(<\"$_d/power_state\");" +
             " st=\"\"; [ -f \"$_d/power/runtime_status\" ] && st=$(<\"$_d/power/runtime_status\");" +
             " busy=0; vu=\"\"; vt=\"\"; gtemp=0; gw=0; gfreq=0; gfmax=0; susp=0;" +
-            " if [ \"$st\" = suspended ]; then susp=1; else" +
-            // Utilization, vendor-generic: any driver exposing gpu_busy_percent
-            // (amdgpu incl. APUs, radeon, nouveau) wins; EOPNOTSUPP -> 0 (btop).
-            // i915/xe expose no busy file: frequency ratio (actual busy freq
-            // preferred over requested cur). VRAM is NOT a utilization proxy.
+            " if { [ -n \"$ps\" ] && [ \"$ps\" != \"D0\" ]; } || [ \"$st\" = suspended ]; then susp=1; else" +
+            // Utilization: only drivers exposing gpu_busy_percent yield a real
+            // engine-load figure (amdgpu incl. APUs, radeon, nouveau); NVIDIA uses
+            // nvidia-smi above. i915/xe expose NO busy file and have no root-free
+            // load source — their engine busy lives behind the i915 perf PMU (which
+            // perf_event_open rejects at perf_event_paranoid=2), RC6 residency never
+            // engages while a compositor keeps the iGPU awake (so it reads ~100%),
+            // and RPS boosts gt_act independently of load. So busy stays 0 and QML
+            // leads the iGPU dial with the real clock instead of a fabricated %.
             "   busy=\"\"; [ -f \"$_d/gpu_busy_percent\" ] && busy=$(<\"$_d/gpu_busy_percent\" 2>/dev/null);" +
-            "   if [ -z \"$busy\" ]; then" +
-            "     ca=\"\"; cm=\"\";" +
-            "     [ -f \"/sys/class/drm/$card/gt_act_freq_mhz\" ] && ca=$(<\"/sys/class/drm/$card/gt_act_freq_mhz\");" +
-            "     [ -z \"$ca\" ] && [ -f \"/sys/class/drm/$card/gt_cur_freq_mhz\" ] && ca=$(<\"/sys/class/drm/$card/gt_cur_freq_mhz\");" +
-            "     [ -f \"/sys/class/drm/$card/gt_max_freq_mhz\" ] && cm=$(<\"/sys/class/drm/$card/gt_max_freq_mhz\");" +
-            "     [ -n \"$ca\" ] && [ -n \"$cm\" ] && [ \"$cm\" -gt 0 ] 2>/dev/null && busy=$(( ca * 100 / cm ));" +
-            "   fi;" +
             "   [ -z \"$busy\" ] && busy=0;" +
             "   [ \"$busy\" -gt 100 ] 2>/dev/null && busy=100;" +
+            // i915/xe live clock read EVERY tick (the iGPU is always D0, so a gt_*
+            // read never wakes anything) — it is the dial's headline metric. The
+            // hwmon/devfreq clock reads below stay cadence-gated for discrete/ARM.
+            "   case \"$drv\" in i915|xe)" +
+            "     [ -f \"/sys/class/drm/$card/gt_act_freq_mhz\" ] && gfreq=$(<\"/sys/class/drm/$card/gt_act_freq_mhz\");" +
+            "     [ \"$gfreq\" -eq 0 ] 2>/dev/null && [ -f \"/sys/class/drm/$card/gt_cur_freq_mhz\" ] && gfreq=$(<\"/sys/class/drm/$card/gt_cur_freq_mhz\");" +
+            "     [ -f \"/sys/class/drm/$card/gt_max_freq_mhz\" ] && gfmax=$(<\"/sys/class/drm/$card/gt_max_freq_mhz\");" +
+            "     ;; esac;" +
             "   [ -f \"$_d/mem_info_vram_total\" ] && vt=$(<\"$_d/mem_info_vram_total\");" +
             "   [ -f \"$_d/mem_info_vram_used\" ] && vu=$(<\"$_d/mem_info_vram_used\");" +
             // Temperature: prefer labelled edge then junction across ALL
@@ -301,10 +335,8 @@ Item {
             "   done;" +
             "   [ \"$gjunc\" -ne 0 ] && gtemp=$gjunc;" +
             "   [ \"$gedge\" -ne 0 ] && gtemp=$gedge;" +
-            // i915/xe expose the live clock at the card level (gt_*), not hwmon.
-            "   [ -f \"/sys/class/drm/$card/gt_act_freq_mhz\" ] && gfreq=$(<\"/sys/class/drm/$card/gt_act_freq_mhz\");" +
-            "   [ \"$gfreq\" -eq 0 ] 2>/dev/null && [ -f \"/sys/class/drm/$card/gt_cur_freq_mhz\" ] && gfreq=$(<\"/sys/class/drm/$card/gt_cur_freq_mhz\");" +
-            "   [ -f \"/sys/class/drm/$card/gt_max_freq_mhz\" ] && gfmax=$(<\"/sys/class/drm/$card/gt_max_freq_mhz\");" +
+            // i915/xe clock is read every tick ABOVE (outside the cadence gate),
+            // so it is intentionally NOT re-read here.
             // devfreq fallback: Apple (asahi/Metal) and most ARM GPUs expose the
             // live clock under the device's devfreq node (Hz) rather than gt_*
             // or hwmon freq1, so a third generic source keeps the clock sector
@@ -319,11 +351,13 @@ Item {
             "   fi;" +
             "   fi;" +
             " fi;" +
-            // Emit: drv§pname§busy§gtemp§vu§vt§gw§pci§susp§gfreq§gfmax. Clock is
-            // read cadence-gated with temp/power (a freq read can wake a
+            // Emit: drv§pname§busy§gtemp§vu§vt§gw§pci§susp§gfreq§gfmax§hasBusy.
+            // Clock is read cadence-gated with temp/power (a freq read can wake a
             // suspended board); vendors without an exposed clock emit 0 and the
-            // dial simply drops that sector (data-gated, universal).
-            " printf 'GPUBUSY:%s§%s§%s§%s§%s§%s§%s§%s§%s§%s§%s\\n' \"$drv\" \"$pname\" \"$busy\" \"$gtemp\" \"$vu\" \"$vt\" \"$gw\" \"$pci\" \"$susp\" \"$gfreq\" \"$gfmax\";" +
+            // dial simply drops that sector (data-gated, universal). hasBusy=1 only
+            // when the driver exposes gpu_busy_percent, so QML knows a 0 is a real
+            // idle rather than an absent metric (those dials lead with MHz).
+            " printf 'GPUBUSY:%s§%s§%s§%s§%s§%s§%s§%s§%s§%s§%s§%s\\n' \"$drv\" \"$pname\" \"$busy\" \"$gtemp\" \"$vu\" \"$vt\" \"$gw\" \"$pci\" \"$susp\" \"$gfreq\" \"$gfmax\" \"$hb\";" +
             " done",
             "sh", sysProc._hw
         ]
@@ -399,6 +433,16 @@ Item {
                 continue
             }
 
+            // ── NVIDIA asleep (dGPU in D3, nvidia-smi skipped so it can sleep):
+            // render the card with cached identity + 0 utilisation so the dial
+            // stays stable without ever forcing a wake read. ──
+            if (l === "NVIDIASUSP") {
+                const st = _gpuStatic["_nvidia"] || (_gpuStatic["_nvidia"] = {})
+                gpus.push({ name: st.name || "NVIDIA", pct: 0, temp: st.temp || 0, type: "nvidia", isIgpu: false,
+                            vramUsed: 0, vramTotal: 0, watts: 0, freq: st.freq || 0, freqMax: st.freqMax || 0, hasBusy: true })
+                continue
+            }
+
             // ── NVIDIA (format: NVIDIA:pct:temp:curClock:maxClock:name) ──
             if (l.startsWith("NVIDIA:")) {
                 const parts = l.slice(7).split(":")
@@ -409,19 +453,25 @@ Item {
                 // name may contain colons — rejoin the tail after the numerics
                 const name = parts.slice(4).join(":")
                               .replace(/NVIDIA\s*GeForce\s*/i, "").replace(/\s+\(.*\)$/, "").trim().slice(0, 14)
+                // Cache identity + last awake temp/clock for the NVIDIASUSP tick.
+                const st = _gpuStatic["_nvidia"] || (_gpuStatic["_nvidia"] = {})
+                if (name) st.name = name
+                if (temp > 0) st.temp = temp
+                if (ccur > 0) { st.freq = ccur; st.freqMax = cmax }
                 gpus.push({ name: name || "NVIDIA", pct: Math.max(0, pct), temp, type: "nvidia", isIgpu: false,
-                            vramUsed: 0, vramTotal: 0, watts: 0, freq: ccur, freqMax: cmax })
+                            vramUsed: 0, vramTotal: 0, watts: 0, freq: ccur, freqMax: cmax, hasBusy: true })
                 continue
             }
 
-            // ── AMD/Intel (GPUBUSY:drv§pname§busy§gtemp§vu§vt§gw§pci§susp§gfreq§gfmax) ──
+            // ── AMD/Intel/other DRM (GPUBUSY:drv§pname§busy§gtemp§vu§vt§gw§pci§susp§gfreq§gfmax§hasBusy) ──
             if (l.startsWith("GPUBUSY:")) {
                 const inner = l.slice(8)  // strip "GPUBUSY:"
                 const p     = inner.split("§")
-                if (p.length < 11) continue
+                if (p.length < 12) continue
                 const drv  = p[0] || ""
                 const key  = p[7] || drv
                 const susp = p[8] === "1"
+                const hasBusy = p[11] === "1"
                 const st   = _gpuStatic[key] || (_gpuStatic[key] = {})
                 // Static identity: sysfs product_name, else a ONE-SHOT lspci
                 // resolve cached per PCI address (never re-run per tick).
@@ -475,7 +525,7 @@ Item {
                     st.vu = vu; st.vt = vt
                 }
                 gpus.push({ name, pct, temp, type: drv, isIgpu: _isIgpu(drv, cleanedName),
-                            vramUsed: vu, vramTotal: vt, watts, freq, freqMax })
+                            vramUsed: vu, vramTotal: vt, watts, freq, freqMax, hasBusy })
                 continue
             }
         }
@@ -855,7 +905,7 @@ Item {
             // arc rather than vanishing the way a zero denominator would.
             const clockFrac = gpu.freq > 0
                 ? Math.min(1, gpu.freq / (gpu.freqMax > 0 ? gpu.freqMax : 2000)) : 0
-            const vendor = gpu.type === "nvidia" ? "NVIDIA"
+            const vendor = (gpu.type === "nvidia" || gpu.type === "nouveau") ? "NVIDIA"
                 : (gpu.type === "i915" || gpu.type === "xe") ? "Intel"
                 : (gpu.type === "amdgpu" || gpu.type === "radeon") ? "AMD"
                 : gpu.type === "asahi" ? "Apple"
@@ -867,33 +917,44 @@ Item {
             // _fill1, clock _fill2, temp _fill3=cWc6). Clock sits above temp so the
             // frequency arc reads before the thermal arc. Temp past the critical
             // mark keeps its error override regardless of position.
-            const ser = [{ v: (gpu.pct || 0) / 100 }]
-            if (gpu.vramTotal > 0) ser.push({ v: scope._step(vramFrac) })
-            if (clockFrac > 0) ser.push({ v: scope._step(clockFrac) })
-            if (gpu.temp > 0)
-                ser.push({ v: Math.min(gpu.temp, 110) / 110, hot: gpu.temp >= 90 })
-            for (let s = 0; s < ser.length; s++)
-                ser[s].c = ser[s].hot ? Theme.cErr : scope._fill(s)
-            // Digits: util is the primary; the three support lines surface the
-            // rest, stacked so no single wide string has to shrink into the arc.
-            // Line 2 is the size metric — VRAM on a discrete board, else the
-            // clock (so an integrated GPU reads its MHz there). Line 3 carries
-            // the clock when VRAM owns line 2. Line 4 stacks temp then power.
-            // (The widget folds lines 3+4 back onto one row — see DonutGauge.)
             const freqTxt = gpu.freq > 0 ? Math.round(gpu.freq) + "MHz" : ""
             const wattTxt = gpu.watts > 0 ? gpu.watts.toFixed(1) + "W" : ""
             const vramTxt = gpu.vramTotal > 0
                 ? scope._fmtVram(gpu.vramUsed, gpu.vramTotal) : ""
             const tempTxt = gpu.temp > 0 ? gpu.temp + "°" : ""
+            const tempPow = [tempTxt, wattTxt]
+                .filter(function(s) { return s !== "" }).join(" ")
+            // Universal, read-based: a GPU whose system read yielded a real
+            // engine-busy source (gpu_busy_percent, or NVIDIA via nvidia-smi)
+            // shows a util %; everything else — Intel i915/xe, Apple asahi,
+            // legacy/unknown parts with no busy node — has no root-free load
+            // figure, so lead the dial with the REAL clock instead: headline =
+            // live MHz, single arc = clock position (a frequency ratio and RC6
+            // both read high on a compositor-driven iGPU, so neither is honest).
+            const noUtil = gpu.hasBusy !== true
+            let ser, valStr, sub, sub2, sub3
+            if (noUtil) {
+                ser = [{ v: clockFrac > 0 ? scope._step(clockFrac) : 0 }]
+                valStr = freqTxt || "--"
+                sub = tempPow; sub2 = ""; sub3 = ""
+            } else {
+                ser = [{ v: (gpu.pct || 0) / 100 }]
+                if (gpu.vramTotal > 0) ser.push({ v: scope._step(vramFrac) })
+                if (clockFrac > 0) ser.push({ v: scope._step(clockFrac) })
+                if (gpu.temp > 0)
+                    ser.push({ v: Math.min(gpu.temp, 110) / 110, hot: gpu.temp >= 90 })
+                valStr = (gpu.pct || 0) + "%"
+                sub = vramTxt || freqTxt
+                sub2 = (vramTxt && freqTxt) ? freqTxt : ""
+                sub3 = tempPow
+            }
+            for (let s = 0; s < ser.length; s++)
+                ser[s].c = ser[s].hot ? Theme.cErr : scope._fill(s)
             list.push({
                 key: "gpu" + i,
                 glyph: gpu.isIgpu ? "󱤓" : "󰢮",
                 label: (gpu.isIgpu ? "iGPU " : "dGPU ") + vendor,
-                valStr: (gpu.pct || 0) + "%",
-                sub: vramTxt || freqTxt,
-                sub2: (vramTxt && freqTxt) ? freqTxt : "",
-                sub3: [tempTxt, wattTxt]
-                    .filter(function(s) { return s !== "" }).join(" "),
+                valStr: valStr, sub: sub, sub2: sub2, sub3: sub3,
                 n: ser.length,
                 s1: ser[0].v, c1: ser[0].c,
                 s2: ser[1] ? ser[1].v : 0, c2: ser[1] ? ser[1].c : Theme.cInversePrimary,
