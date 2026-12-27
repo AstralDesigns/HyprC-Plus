@@ -221,45 +221,8 @@ ShellRoot {
     }
     UpdatesPopup {}
 
-    // ── qt6ct icon_theme watcher — full DesktopLayer kill+restart ──────────
-    // Only restarts when icon_theme value actually changes, not on every
-    // qt6ct.conf write (e.g. wallpaper/color changes also touch this file).
-    property bool   _desktopActive:   true
-    property string _lastIconTheme:   ""
-
-    FileView {
-        id: qt6ctWatch
-        path: StandardPaths.writableLocation(StandardPaths.HomeLocation).toString().replace(/^file:\/\//, "") + "/.config/qt6ct/qt6ct.conf"
-        watchChanges: true
-        onFileChanged: reload()
-        onLoaded: {
-            const match = text().match(/^icon_theme\s*=\s*(.+)$/m)
-            const theme = match ? match[1].trim() : ""
-            if (theme === "" || theme === root._lastIconTheme) return
-            root._lastIconTheme = theme
-            _desktopHide.restart()
-        }
-        Component.onCompleted: {
-            // Seed _lastIconTheme at startup so the first read never triggers a restart
-            reload()
-        }
-    }
-
-    Timer {
-        id: _desktopHide
-        interval: 3000
-        repeat:   false
-        onTriggered: {
-            root._desktopActive = false
-            _desktopRestartTimer.restart()
-        }
-    }
-    Timer {
-        id: _desktopRestartTimer
-        interval: 300
-        repeat:   false
-        onTriggered: root._desktopActive = true
-    }
+    // Live icon-theme updates are handled in place by IconThemeState (no window
+    // teardown/relaunch for DesktopLayer or DockWindow).
 
     // ── Wallpaper color watcher — reload SysTray for QT native menu colors ── 
     // pywal writes ~/.cache/wal/colors-hyprland.conf on every wallpaper change.
@@ -281,21 +244,17 @@ ShellRoot {
         onTriggered: root._sysTrayActive = true
     }
 
-    // Wrapped in a Loader so _desktopActive can fully destroy+recreate it
-    // on icon_theme changes. DesktopLayer internally gates PanelWindow.visible
-    // on Config.desktopVisible, so the "Show Icons" toggle still works fine.
+    // Kept mounted across icon theme changes — IconThemeState refreshes icon
+    // paths in place without tearing down DesktopLayer or DockWindow.
     Loader {
-        active: root._desktopActive
+        active: true
         source: "DesktopLayer.qml"
     }
 
     // ── qs dock (GJS hyprcandydock port) — one instance per screen ────────
-    // Shares _desktopActive with DesktopLayer: destroyed + recreated whenever
-    // qt6ct icon_theme changes, so Quickshell.iconPath re-resolves against the
-    // new theme (otherwise the dock keeps stale paths from boot).
     Loader {
         id: dockLoader
-        active: DockState.visible && root._desktopActive
+        active: DockState.visible
         sourceComponent: Variants {
             model: Quickshell.screens
             DockWindow {
@@ -476,7 +435,7 @@ ShellRoot {
         readonly property string dockDebug: {
             const variants = dockLoader.item
             const inst = variants && variants.instances ? variants.instances : []
-            let s = `dockVisible=${DockState.visible} desktopActive=${root._desktopActive}`
+            let s = `dockVisible=${DockState.visible} iconTheme=${IconThemeState.theme} iconEpoch=${IconThemeState.epoch}`
                   + ` focusedMonitor=${Hyprland.focusedMonitor?.id} instances=${inst.length}`
             for (let i = 0; i < inst.length; i++) {
                 const d = inst[i]

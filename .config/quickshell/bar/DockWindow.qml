@@ -710,10 +710,24 @@ PanelWindow {
             const stripped = id.replace(/-(gtk3?|adwaita|qt5?|scratchpad|browser)$/, "")
             if (stripped && stripped !== id) cands.push(stripped, stripped.toLowerCase())
         }
+        const _iconEpoch = IconThemeState.epoch
+        const _iconRev = IconThemeState.revision
+        const _liveLookup = (_iconEpoch > 0)
         for (const c of cands) {
             if (!c) continue
+            if (_liveLookup) {
+                const tp = IconThemeState.iconPath(c)
+                if (tp) return tp
+            }
             const p = Quickshell.iconPath(c, true)
-            if (p) return p
+            if (p && !_liveLookup) return p
+        }
+        if (_liveLookup) {
+            for (const c of cands) {
+                if (!c) continue
+                const p = Quickshell.iconPath(c, true)
+                if (p) return p
+            }
         }
         // PinnedAppsState may cache an early failed lookup — rerun the
         // tiered matcher live (last resort, linear scan) before giving up.
@@ -723,6 +737,10 @@ PanelWindow {
             const ei = String((e2 && e2.icon) || "")
             if (ei.startsWith("/")) return ei
             if (ei) {
+                if (_liveLookup) {
+                    const tp = IconThemeState.iconPath(ei)
+                    if (tp) return tp
+                }
                 const p = Quickshell.iconPath(ei, true)
                 if (p) return p
                 const pp = dock._pixmapIcons[ei.toLowerCase()]
@@ -745,6 +763,10 @@ PanelWindow {
             const f = sm[key]
             if (!f) continue
             if (f.startsWith("/")) return f
+            if (_liveLookup) {
+                const tp = IconThemeState.iconPath(f)
+                if (tp) return tp
+            }
             const p = Quickshell.iconPath(f, true)
             if (p) return p
             const pp = pm[f.toLowerCase()]

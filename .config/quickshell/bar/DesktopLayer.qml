@@ -341,6 +341,23 @@ Item {
                         }
 
                         readonly property string _iconSrc: {
+                            // Subscribe to live icon-theme changes so icons swap
+                            // in place without destroying DesktopLayer.
+                            const _ep = IconThemeState.epoch
+                            const _rev = IconThemeState.revision
+                            if (_ep > 0) {
+                                const themed = IconThemeState.iconPath(_icon)
+                                if (themed) return themed
+                                // If the resolver gave us a theme name (not an
+                                // absolute file path), resolve it under the new
+                                // theme too.
+                                if (_resolvedIcon && !_resolvedIcon.startsWith("/") &&
+                                    !_resolvedIcon.startsWith("file://") &&
+                                    !_resolvedIcon.startsWith("image://")) {
+                                    const rThemed = IconThemeState.iconPath(_resolvedIcon)
+                                    if (rThemed) return rThemed
+                                }
+                            }
                             const r = _resolvedIcon
                             if (r !== "") {
                                 if (r.startsWith("file://") || r.startsWith("image://"))

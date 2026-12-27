@@ -25,6 +25,7 @@ singleton WeatherPopupState 1.0 WeatherPopupState.qml
 singleton SystemMonitorPopupState 1.0 SystemMonitorPopupState.qml
 singleton DisplayState 1.0 DisplayState.qml
 singleton DistroState 1.0 DistroState.qml
+singleton IconThemeState 1.0 IconThemeState.qml
 DistroIconView 1.0 DistroIconView.qml
 Bar 1.0 Bar.qml
 CalendarPopup 1.0 CalendarPopup.qml

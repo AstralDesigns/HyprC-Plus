@@ -66,56 +66,15 @@ import Quickshell.Io
 ShellRoot {
     id: root
 
-    // ── qt6ct icon_theme watcher — kill+restart on theme change ────────────
-    // Mirror of bar/shell.qml: only restarts when icon_theme actually changes,
-    // not on every qt6ct.conf write, so app icons re-resolve via
-    // Quickshell.iconPath against the new theme. The reload briefly reboots
-    // the web view — acceptable, same trade-off as the dock.
-    property bool   _desktopActive:   true
-    property string _lastIconTheme:   ""
-
-    FileView {
-        id: qt6ctWatch
-        path: StandardPaths.writableLocation(StandardPaths.HomeLocation).toString().replace(/^file:\/\//, "") + "/.config/qt6ct/qt6ct.conf"
-        watchChanges: true
-        onFileChanged: reload()
-        onLoaded: {
-            const match = text().match(/^icon_theme\s*=\s*(.+)$/m)
-            const theme = match ? match[1].trim() : ""
-            if (theme === "" || theme === root._lastIconTheme) return
-            root._lastIconTheme = theme
-            _desktopHide.restart()
-        }
-        Component.onCompleted: {
-            // Seed _lastIconTheme at startup so the first read never triggers a restart
-            reload()
-        }
-    }
-
-    Timer {
-        id: _desktopHide
-        interval: 3000
-        repeat:   false
-        onTriggered: {
-            root._desktopActive = false
-            _desktopRestartTimer.restart()
-        }
-    }
-    Timer {
-        id: _desktopRestartTimer
-        interval: 300
-        repeat:   false
-        onTriggered: root._desktopActive = true
-    }
-
     // ── The launcher window ────────────────────────────────────────────────
-    // Persistent across hide/show (gated on _desktopActive, not on launcher
-    // visibility): the single shared WebEngineView stays alive so web-search
-    // and agent pages keep running instead of reloading. Backend warm-up is
-    // deferred to the window's first show (see LauncherWindow), so an
-    // always-loaded window never starts docker/uvicorn while shut.
+    // Persistent across hide/show AND icon-theme changes: IconThemeState
+    // refreshes app icon paths in place so the single shared WebEngineView
+    // stays alive without tearing down or reloading web-search/agent pages.
+    // Backend warm-up is deferred to the window's first show (see
+    // LauncherWindow), so an always-loaded window never starts docker/uvicorn
+    // while shut.
     // Same-directory source: this file lives in bar/, so the component dir
     // of LauncherWindow.qml is bar/ itself — singletons via bar/qmldir and
     // Config.barDir script paths resolve unchanged.
-    Loader { id: launcherLoader; active: root._desktopActive; source: "LauncherWindow.qml" }
+    Loader { id: launcherLoader; active: true; source: "LauncherWindow.qml" }
 }

@@ -2573,6 +2573,15 @@ Item {
             }
 
             function iconSource(rec) {
+                // Subscribe to live icon-theme changes so app/favorite icons
+                // refresh in place without tearing down LauncherWindow or its
+                // persistent WebEngineView.
+                const _iconEpoch = IconThemeState.epoch
+                const _iconRev = IconThemeState.revision
+                if (_iconEpoch > 0) {
+                    const tp = IconThemeState.iconPath(rec.icon)
+                    if (tp) return tp
+                }
                 // check=true overload (dock parity): returns the resolved path only
                 // when it maps to a real theme icon / existing file. The previous
                 // fallback-string form handed broken absolute Icon= paths (HP Scan's
