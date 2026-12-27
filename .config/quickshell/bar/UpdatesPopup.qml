@@ -735,7 +735,6 @@ PanelWindow {
                     if (!_hcReColorProc.running)
                         _hcReColorProc.running = true
                 } else if (verdict === "sys-done") {
-                    UpdatesPopupState.close()
                     UpdatesPopupState.requestRescan()
                 } else {
                     UpdatesPopupState.requestRescan()
@@ -792,7 +791,6 @@ PanelWindow {
         onExited: {
             running = false
             UpdatesPopupState.clearHCState()
-            UpdatesPopupState.close()
             UpdatesPopupState.requestRescan()
         }
     }
