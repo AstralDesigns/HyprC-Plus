@@ -290,7 +290,14 @@ Item {
                     Item {
                         id: progTrackItem
                         visible: !notif.isPrompt && notif.urgency < 2
-                        anchors { bottom: parent.bottom; left: parent.left; right: parent.right }
+                        // Inset by the card radius so the 3px bar always lands on the
+                        // FLAT part of the bottom border. In GPU mode the delegate's
+                        // rounded layer mask (toastRoundMaskEffect) clips the corners;
+                        // that mask is disabled under software rendering, so without
+                        // this inset the bar's ends poked straight past the rounded
+                        // card border. Rounded ends keep it visually inside the frame.
+                        anchors { bottom: parent.bottom; left: parent.left; right: parent.right
+                                  leftMargin: toastDelegate._radius; rightMargin: toastDelegate._radius }
                         height: 3
                         z: 10
                         clip: true
