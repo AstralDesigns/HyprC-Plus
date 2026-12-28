@@ -111,6 +111,64 @@ PanelWindow {
     readonly property bool _hcBusy: _updateRunning || _postUpdateCheckProc.running || _hcProxySetupProc.running || _hcStateClearProc.running || _hcReColorProc.running || _hcSentinelCheckProc.running
     readonly property bool _updateBusy: _hcBusy
 
+    // ── hc-hyprbars background resync on a Hyprland upgrade ─────────────────
+    // hc-hyprbars.so links Hyprland's internal C++ ABI, so a Hyprland package bump
+    // invalidates it and the bar must be rebuilt. Detection compares the *installed*
+    // Hyprland version (package DB, falling back to the installed headers), never
+    // `hyprctl version`: the running compositor keeps reporting its old commit until
+    // restart, so only the package side reveals an upgrade the session hasn't picked
+    // up yet. The pre-update version is stashed to a file when the updater kitty is
+    // launched (it survives the Quickshell hot-reload Candy_Update.sh's rsync
+    // triggers) and read+removed exactly once on completion, so an HC-only run
+    // (version unchanged) is a silent no-op and one update can never double-fire.
+    //
+    // We only ever run build.sh (plain compile) — never --install/--uninstall against
+    // the live session, which has crashed Hyprland into safe mode twice on 0.57.2. The
+    // rebuilt .so lands on disk for the *next* login, hence the "safe to restart"
+    // completion notification. HC_HYPRBARS_SKIP_CONFIG=1 + nice mirror the systemd
+    // sync unit so a personal config can never veto the rebuild and a compile on a
+    // laptop never steals CPU from the user; flock shares the lock with that unit.
+    readonly property string _hlVerFp:
+        "pacman -Q hyprland 2>/dev/null || pkg-config --modversion hyprland 2>/dev/null || hyprctl version 2>/dev/null | head -1"
+    // Only used on the hc-ok path: gates the resync until cleanup+notify AND recolor
+    // have both finished (the sync must not race the rest of the HC update tail).
+    property bool _hbCleanupDone: false
+    property bool _hbRecolorDone: false
+    property bool _hbSyncFired: false
+
+    function _stashHlVersion() {
+        Quickshell.execDetached(["bash", "-c",
+            "mkdir -p \"$HOME/.config/hyprcandy\"; " +
+            "V=\"$(" + win._hlVerFp + ")\"; " +
+            "[ -n \"$V\" ] && printf '%s' \"$V\" > \"$HOME/.config/hyprcandy/.hc-hyprbar-syncref\""])
+    }
+
+    // Self-contained + detached so a Quickshell reload mid-compile can't kill it, and
+    // the notifications fire from inside the script because nothing here outlives it.
+    function _syncHyprbarsIfUpgraded() {
+        Quickshell.execDetached(["bash", "-c",
+            "REF=\"$HOME/.config/hyprcandy/.hc-hyprbar-syncref\"; " +
+            "OLD=\"$(cat \"$REF\" 2>/dev/null)\"; rm -f \"$REF\"; " +
+            "NOW=\"$(" + win._hlVerFp + ")\"; " +
+            "[ -n \"$OLD\" ] && [ \"$OLD\" != \"$NOW\" ] || exit 0; " +
+            "D=\"$HOME/.config/quickshell/bar/hc-hyprbars\"; [ -f \"$D/build.sh\" ] || exit 0; " +
+            "export HC_HYPRBARS_SKIP_CONFIG=1; " +
+            "notify-send \"Hyprland version change\" \"Syncing HC window bars...\"; " +
+            "L=\"${XDG_RUNTIME_DIR:-/tmp}/hc-hyprbars-sync.lock\"; " +
+            "if flock \"$L\" nice -n 15 bash \"$D/build.sh\" > /tmp/hc-hyprbars-sync.log 2>&1; then " +
+            "notify-send \"HC window bars synced\" \"Hyprland was updated — safe to restart to load the new bars.\"; " +
+            "else notify-send \"HC window bars sync failed\" \"See /tmp/hc-hyprbars-sync.log\"; fi"])
+    }
+
+    // hc-ok tail: fire the resync once cleanup+notify AND recolor are both done, at
+    // most once (the _hbSyncFired latch plus the ref-file removal guard reloads).
+    function _maybeSyncHyprbarsAfterHc() {
+        if (win._hbCleanupDone && win._hbRecolorDone && !win._hbSyncFired) {
+            win._hbSyncFired = true
+            win._syncHyprbarsIfUpgraded()
+        }
+    }
+
     // Launch OS and/or HC updates inside a single detached kitty terminal so a
     // Quickshell hot-reload triggered by Candy_Update.sh's rsync can never kill
     // the active updater mid-run (which used to fire an older notify.sh before
@@ -175,6 +233,9 @@ PanelWindow {
                 "rm -f \"" + sentHc + "\" \"" + sentAg + "\" \"" + okHc + "\"; fi"
         }
 
+        // Snapshot the installed Hyprland version before the updater can change it,
+        // so completion can tell a real Hyprland upgrade from an HC-only run.
+        win._stashHlVersion()
         _updateRunning = true
         _launchGraceTicks = 2
         Quickshell.execDetached([
@@ -730,15 +791,25 @@ PanelWindow {
             onStreamFinished: {
                 const verdict = text.trim()
                 if (verdict === "hc-ok") {
+                    // Defer the resync to the end of the HC tail (cleanup+recolor).
+                    win._hbCleanupDone = false
+                    win._hbRecolorDone = false
+                    win._hbSyncFired = false
                     if (!_hcProxySetupProc.running && !_hcStateClearProc.running)
                         _hcProxySetupProc.running = true
                     if (!_hcReColorProc.running)
                         _hcReColorProc.running = true
-                } else if (verdict === "sys-done") {
-                    UpdatesPopupState.close()
-                    UpdatesPopupState.requestRescan()
                 } else {
-                    UpdatesPopupState.requestRescan()
+                    // sys-done / hc-fail: kitty is already closed and no HC chain runs,
+                    // so resync straight away. _syncHyprbarsIfUpgraded self-gates on the
+                    // stored version bump, so a no-upgrade or HC-only run is a no-op.
+                    win._syncHyprbarsIfUpgraded()
+                    if (verdict === "sys-done") {
+                        UpdatesPopupState.close()
+                        UpdatesPopupState.requestRescan()
+                    } else {
+                        UpdatesPopupState.requestRescan()
+                    }
                 }
             }
         }
@@ -794,6 +865,9 @@ PanelWindow {
             UpdatesPopupState.clearHCState()
             UpdatesPopupState.close()
             UpdatesPopupState.requestRescan()
+            // cleanup+notify done — resync only once recolor finishes too.
+            win._hbCleanupDone = true
+            win._maybeSyncHyprbarsAfterHc()
         }
     }
 
@@ -804,6 +878,11 @@ PanelWindow {
         id: _hcReColorProc
         command: [Quickshell.env("HOME") + "/.config/hyprcandy/hooks/wallpaper_integration.sh"]
         running: false
-        onExited: running = false
+        onExited: {
+            running = false
+            // recolor done — resync only once the cleanup/notify tail finishes too.
+            win._hbRecolorDone = true
+            win._maybeSyncHyprbarsAfterHc()
+        }
     }
 }
