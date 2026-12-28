@@ -823,9 +823,31 @@ check_config() {
 # updater run can decide whether the (slow) compile is actually owed. The ABI
 # guard inside pluginInit is the authority at load time; this is only the cheap
 # pre-check that keeps Candy_Update.sh from re-running a compiler every update.
+#
+# Field #2 (the Hyprland commit) is read from the *installed* binary, not the live
+# session. A rebuild triggered right after a package upgrade but before the next
+# login would otherwise stamp the still-running compositor's old commit, disagreeing
+# with the new headers g++ actually compiled against (field #1 already comes from the
+# installed pkg-config) and forcing a second, identical rebuild once the new session
+# starts. installed_commit() keeps the stamp honest in that window, so --need is
+# stable across the restart.
+installed_commit() {
+    local bin c
+    for bin in "$(command -v Hyprland 2>/dev/null)" /usr/bin/Hyprland /usr/local/bin/Hyprland; do
+        [ -n "$bin" ] && [ -x "$bin" ] || continue
+        # --version short-circuits to the same banner hyprctl prints, no session needed.
+        # timeout so a --version that ever regressed into starting a compositor can't
+        # hang or spawn a nested session from an update run.
+        c="$(timeout 5 "$bin" --version 2>/dev/null | head -1 | grep -oE 'commit [0-9a-f]+' | awk '{print $2}')"
+        [ -n "$c" ] && { printf '%s' "$c"; return 0; }
+    done
+    # No runnable binary: fall back to the live session (best effort, unchanged shape).
+    hyprctl version 2>/dev/null | head -1 | grep -oE 'commit [0-9a-f]+' | awk '{print $2}'
+}
+
 current_stamp() {
     printf '%s|%s|%s\n' "$(pkg-config --modversion hyprland 2>/dev/null)" \
-        "$(hyprctl version 2>/dev/null | head -1 | grep -oE 'commit [0-9a-f]+' | awk '{print $2}')" \
+        "$(installed_commit)" \
         "$(cat "$SRC"/*.cpp "$SRC"/*.hpp 2>/dev/null | sha256sum | cut -c1-12)"
 }
 
