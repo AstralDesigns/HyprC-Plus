@@ -1877,13 +1877,11 @@ export const ModelManager: FC = () => {
   if (!store.modelManagerOpen) return null;
 
   const statusSubtitle =
-    store.activeBackendCategory === 'local'
-      ? `Local · Ollama (${store.byokProvider === 'ollama' && store.byokModel ? store.byokModel : 'active'})`
-      : store.inferenceMode === 'byok' && store.byokProvider
-        ? `BYOK · ${BYOK_PROVIDERS.find(p => p.id === store.byokProvider)?.name ?? store.byokProvider} active`
-        : store.inferenceMode === 'cloud'
-          ? `Cloud Gateway · ${store.activeModel || 'active'}`
-          : 'Configure your inference backend';
+    store.inferenceMode === 'byok' && store.byokProvider && store.byokProvider !== 'ollama'
+      ? `BYOK · ${BYOK_PROVIDERS.find(p => p.id === store.byokProvider)?.name ?? store.byokProvider} active`
+      : store.inferenceMode === 'cloud'
+        ? `Cloud Gateway · ${store.activeModel || 'active'}`
+        : 'Configure your inference backend';
 
   return (
     <div
@@ -1968,26 +1966,13 @@ export const ModelManager: FC = () => {
         </div>
 
         {/* Sub-header navigation row */}
-        <div style={{ padding: '12px 20px 0' }}>
-          {showSettings ? (
-            /* Settings Subtabs (Local / Cloud) */
+        {showSettings && (
+          <div style={{ padding: '12px 20px 0' }}>
+            {/* Settings Subtabs (Cloud / Workspace — Local Ollama hidden) */}
             <div style={{
               display: 'flex', gap: '4px', padding: '4px', borderRadius: '9999px',
               background: 'rgba(0,0,0,0.22)', border: '1px solid var(--border-subtle)',
             }}>
-              <button
-                type="button"
-                onClick={() => setSettingsTab('ollama')}
-                style={{
-                  flex: 1, padding: '7px 0', borderRadius: '9999px', border: 'none', cursor: 'pointer',
-                  background: settingsTab === 'ollama' ? PRIMARY : 'transparent',
-                  color: settingsTab === 'ollama' ? ON_PRIMARY : PRIMARY,
-                  fontSize: '12px', fontWeight: 700,
-                  transition: 'all .18s ease',
-                }}
-              >
-                Local Settings (Ollama)
-              </button>
               <button
                 type="button"
                 onClick={() => setSettingsTab('openrouter')}
@@ -2015,48 +2000,13 @@ export const ModelManager: FC = () => {
                 Workspace
               </button>
             </div>
-          ) : (
-            /* Main Local / Cloud Toggle */
-            <div style={{
-              display: 'flex', gap: '4px', padding: '4px', borderRadius: '9999px',
-              background: 'rgba(0,0,0,0.22)', border: '1px solid var(--border-subtle)',
-            }}>
-              <button
-                type="button"
-                onClick={() => setStore({ activeBackendCategory: 'local' })}
-                style={{
-                  flex: 1, padding: '7px 0', borderRadius: '9999px', border: 'none', cursor: 'pointer',
-                  background: store.activeBackendCategory === 'local' ? PRIMARY : 'transparent',
-                  color: store.activeBackendCategory === 'local' ? ON_PRIMARY : PRIMARY,
-                  fontSize: '12px', fontWeight: 700, letterSpacing: '.01em',
-                  transition: 'all .18s cubic-bezier(0.16, 1, 0.3, 1)',
-                }}
-              >
-                Local (Ollama)
-              </button>
-              <button
-                type="button"
-                onClick={() => setStore({ activeBackendCategory: 'cloud' })}
-                style={{
-                  flex: 1, padding: '7px 0', borderRadius: '9999px', border: 'none', cursor: 'pointer',
-                  background: store.activeBackendCategory === 'cloud' ? PRIMARY : 'transparent',
-                  color: store.activeBackendCategory === 'cloud' ? ON_PRIMARY : PRIMARY,
-                  fontSize: '12px', fontWeight: 700, letterSpacing: '.01em',
-                  transition: 'all .18s cubic-bezier(0.16, 1, 0.3, 1)',
-                }}
-              >
-                Cloud (OpenRouter)
-              </button>
-            </div>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* Content body */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px' }}>
           {showSettings ? (
-            <AISettingsPanel tab={settingsTab} />
-          ) : store.activeBackendCategory === 'local' ? (
-            <OllamaModelView mode={subTab} />
+            <AISettingsPanel tab={settingsTab === 'ollama' ? 'openrouter' : settingsTab} />
           ) : (
             subTab === 'completions' ? <CompletionsTab /> : <CloudTab />
           )}

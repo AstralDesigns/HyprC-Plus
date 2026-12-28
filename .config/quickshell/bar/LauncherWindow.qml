@@ -1507,20 +1507,16 @@ Item {
             // After suspend/hibernate the hcproxy MITM sockets and the view's
             // in-flight connections are stale, so restored media tabs report
             // "connection lost" until a manual shield toggle forces a fresh load.
-            // ── GPU power-state watcher & auto-recovery ──────────────────
-            // Reads ONLY kernel PCI PM files (power_state / runtime_status),
-            // which never wake a suspended GPU. Works on single-GPU, iGPU-only,
-            // and hybrid AMD/Intel/NVIDIA hosts without tying startup to any
-            // specific GPU. When any GPU wakes from a sleep state (D3cold/D3hot/
-            // D1/D2/suspended) -> D0/active, visible WebEngine tab(s) reload
-            // immediately and hidden enabled tab(s) reload on next visit.
-            property var _gpuPowerStates: ({})
+            // ── Bar-reload sync watcher ──────────────────────────────────
+            // Whenever bar/shell.qml starts or reloads, it writes a new epoch
+            // token to ${XDG_RUNTIME_DIR:-/tmp}/hyprcandy-bar-reload-epoch.
+            // Reload the visible WebEngine tab immediately and mark any hidden
+            // enabled tab to reload on its next visit.
+            readonly property string _barReloadPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/hyprcandy-bar-reload-epoch"
+            property string _lastBarReloadToken: ""
+            property bool _barReloadSeeded: false
             property bool _webNeedsGpuReload: false
             property bool _agentNeedsGpuReload: false
-
-            function _isGpuAsleep(state) {
-                return state !== "" && state !== "D0" && state !== "active"
-            }
 
             function _flushGpuReloads() {
                 if (!win.visible) return
@@ -1538,58 +1534,31 @@ Item {
                 }
             }
 
-            function _onGpuWoke() {
+            function _onBarReloaded() {
                 if (win.webEnabled) win._webNeedsGpuReload = true
                 if (win.wsEnabled) win._agentNeedsGpuReload = true
                 win._flushGpuReloads()
             }
 
-            Process {
-                id: gpuPowerWatchProc
-                running: false
-                command: ["bash", "-c",
-                    "for d in /sys/class/drm/card[0-9]*/device; do " +
-                    "[ -e \"$d\" ] || continue; " +
-                    "c=${d%/device}; c=${c##*/}; " +
-                    "ps=\"\"; [ -f \"$d/power_state\" ] && ps=$(<\"$d/power_state\"); " +
-                    "rs=\"\"; [ -f \"$d/power/runtime_status\" ] && rs=$(<\"$d/power/runtime_status\"); " +
-                    "printf '%s\\t%s\\t%s\\n' \"$c\" \"$ps\" \"$rs\"; " +
-                    "done"]
-                stdout: StdioCollector {
-                    onStreamFinished: {
-                        const prev = win._gpuPowerStates || ({})
-                        const next = ({})
-                        let woke = false
-                        const lines = text.split("\n")
-                        for (let i = 0; i < lines.length; i++) {
-                            const line = lines[i].trim()
-                            if (!line) continue
-                            const parts = line.split("\t")
-                            const card = parts[0] || ""
-                            const ps = parts[1] || ""
-                            const rs = parts[2] || ""
-                            const cur = ps !== "" ? ps : rs
-                            if (!card || !cur) continue
-                            next[card] = cur
-                            if (Object.prototype.hasOwnProperty.call(prev, card)) {
-                                if (win._isGpuAsleep(prev[card]) && !win._isGpuAsleep(cur))
-                                    woke = true
-                            }
-                        }
-                        win._gpuPowerStates = next
-                        if (woke) win._onGpuWoke()
+            FileView {
+                id: barReloadWatch
+                path: win._barReloadPath
+                watchChanges: true
+                printErrors: false
+                onFileChanged: reload()
+                onLoaded: {
+                    const tok = text().trim()
+                    if (!tok) return
+                    if (!win._barReloadSeeded) {
+                        win._barReloadSeeded = true
+                        win._lastBarReloadToken = tok
+                        return
                     }
+                    if (tok === win._lastBarReloadToken) return
+                    win._lastBarReloadToken = tok
+                    win._onBarReloaded()
                 }
-                onExited: running = false
-            }
-
-            Timer {
-                id: gpuPowerPollTimer
-                interval: 3000
-                repeat: true
-                triggeredOnStart: true
-                running: win.visible && (win.webEnabled || win.wsEnabled)
-                onTriggered: if (!gpuPowerWatchProc.running) gpuPowerWatchProc.running = true
+                Component.onCompleted: reload()
             }
 
             // On the logind resume signal, restart the proxy and reload every live
@@ -3564,8 +3533,6 @@ Item {
                     if (win.tab === "websearch" && win.webEnabled && win._webResolved) win.webEnsureUp()
                     if (win.tab === "agent" && win._wsResolved) win.agentEnsureUp()
                     win.syncWebSurface()
-                    if ((win.webEnabled || win.wsEnabled) && !gpuPowerWatchProc.running)
-                        gpuPowerWatchProc.running = true
                     win._flushGpuReloads()
                     Qt.callLater(function() {
                         if (win.tab === "agent") { if (win.agentViewRef) win.agentViewRef.forceActiveFocus() }

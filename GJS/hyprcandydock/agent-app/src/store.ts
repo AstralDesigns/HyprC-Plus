@@ -772,10 +772,10 @@ function sanitizePersisted(defaultState: AppState, defSession: Session, parsed: 
     completionsModel: typeof parsed.completionsModel === 'string' ? parsed.completionsModel : '',
     inlineCompletionsEnabled: typeof parsed.inlineCompletionsEnabled === 'boolean' ? parsed.inlineCompletionsEnabled : false,
     jumpSuggestionsEnabled: typeof parsed.jumpSuggestionsEnabled === 'boolean' ? parsed.jumpSuggestionsEnabled : false,
-    activeBackendCategory: parsed.activeBackendCategory === 'local' ? 'local' : 'cloud',
+    activeBackendCategory: 'cloud',
     ollamaModel: typeof parsed.ollamaModel === 'string' && parsed.ollamaModel ? parsed.ollamaModel : 'qwen2.5-coder:7b',
     ollamaCompletionsModel: typeof parsed.ollamaCompletionsModel === 'string' && parsed.ollamaCompletionsModel ? parsed.ollamaCompletionsModel : 'qwen2.5-coder:7b',
-    ollamaAutoStart: typeof parsed.ollamaAutoStart === 'boolean' ? parsed.ollamaAutoStart : false,
+    ollamaAutoStart: false,
     ollamaStatus: null,
     // Pulls are transient and tied to live runtime task ids; a fresh session (or
     // a runtime restart) always starts with none in flight.

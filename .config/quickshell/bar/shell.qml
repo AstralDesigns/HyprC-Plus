@@ -24,7 +24,7 @@
 // Chromium compositor; the web content's GL path is governed only by the
 // --use-gl/--use-angle flags (absent here = Chromium's own default). Kept at
 // opengl (no spaces -- "KEY = val" would set a malformed var and do nothing).
-//@ pragma Env QT_QUICK_BACKEND=opengl
+//@ pragma Env QT_QUICK_BACKEND=vulkan
 // //@ pragma Env QSG_RHI_BACKEND=vulkan
 //
 // Flags: gpu-rasterization + ignore-gpu-blocklist keep the hardware path;
@@ -143,6 +143,10 @@ ShellRoot {
         // bar reloads never double-launch and no pgrep guard is needed.
         Quickshell.execDetached(["qs", "-n", "-p",
             Quickshell.env("HOME") + "/.config/quickshell/bar/launcher-shell.qml"])
+        // Signal the detached launcher to refresh its WebEngine tab(s) whenever
+        // the bar starts or reloads.
+        Quickshell.execDetached(["bash", "-c",
+            "printf '%s\\n' \"$(date +%s%N)\" > \"${XDG_RUNTIME_DIR:-/tmp}/hyprcandy-bar-reload-epoch\""])
     }
 
     // ── Cava hot-reload via /tmp/qs-cava-size ─────────────────────────────
