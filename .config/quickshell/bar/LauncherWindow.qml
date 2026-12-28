@@ -364,19 +364,29 @@ Item {
             // created only AFTER win.webProfile is set (agentView via a gated
             // Loader, tab views via _ensureView). All views share this ONE profile
             // -- a second in-process WebEngineProfile aborts this build.
-            WebEngineProfilePrototype {
-                id: webProfileProto
-                storageName: "hyprcandy-launcher"
-                persistentStoragePath: Config.home + "/.local/share/hyprcandy/webengine"
-                cachePath: Config.home + "/.cache/hyprcandy/webengine"
-                httpCacheType: WebEngineProfile.DiskHttpCache
-                persistentCookiesPolicy: WebEngineProfile.ForcePersistentCookies
-                // Bound the on-disk HTTP cache so it cannot grow without limit;
-                // Qt prunes toward this ceiling automatically. 128 MiB is ample
-                // for SearXNG + a handful of sites and keeps the cache small.
-                httpCacheMaximumSize: 128 * 1024 * 1024
+            // Held in an inert Component so QtWebEngine/Chromium does NOT boot at
+            // process start. An inline prototype initialises the engine during
+            // component creation -- ~5s of the ~8s hidden boot, 3 zygotes even on
+            // the app-grid tab -- which made the FIRST toggle slow even when the
+            // user never opens a web tab. createObject() runs it lazily inside
+            // _ensureWebProfile(), so Chromium only spins up the first time the
+            // websearch/agent tab is actually opened (matches the design intent).
+            Component {
+                id: webProfileProtoComp
+                WebEngineProfilePrototype {
+                    storageName: "hyprcandy-launcher"
+                    persistentStoragePath: Config.home + "/.local/share/hyprcandy/webengine"
+                    cachePath: Config.home + "/.cache/hyprcandy/webengine"
+                    httpCacheType: WebEngineProfile.DiskHttpCache
+                    persistentCookiesPolicy: WebEngineProfile.ForcePersistentCookies
+                    // Bound the on-disk HTTP cache so it cannot grow without limit;
+                    // Qt prunes toward this ceiling automatically. 128 MiB is ample
+                    // for SearXNG + a handful of sites and keeps the cache small.
+                    httpCacheMaximumSize: 128 * 1024 * 1024
+                }
             }
             property WebEngineProfile webProfile: null
+            property var _webProfileProto: null
             // ── Downloads · web-notifications · history · permissions ───────
             // The prototype is creation-time config only and exposes no signals;
             // hook them on the LIVE instance instead.
@@ -738,7 +748,13 @@ Item {
             // largest thread + memory saving available on this design.
             function _ensureWebProfile() {
                 if (!win.webProfile) {
-                    win.webProfile = webProfileProto.instance()
+                    // Instantiate the (previously inline) prototype now, at first
+                    // real use, so the engine boots here rather than at process
+                    // start. Post-init createObject()+instance() is the crash-free
+                    // path (instance() during component init SIGSEGVs this build).
+                    if (!win._webProfileProto)
+                        win._webProfileProto = webProfileProtoComp.createObject(win)
+                    win.webProfile = win._webProfileProto.instance()
                     // Match the navigator-layer Chrome/140 spoof at the HTTP layer
                     // too, so servers that gate on the request UA (WhatsApp, many
                     // web apps) see a real desktop Chrome rather than the

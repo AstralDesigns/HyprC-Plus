@@ -259,13 +259,13 @@ Item {
                     }
 
                     // Inner floating panel — OnSecondary 0.50 / 0.80 on hover.
-                    // 8px clearance all around; left side measures from the
-                    // urgency bar (6px wide) outward, radius fixed at 12.
+                    // Uniform 8px clearance all around (the left-side urgency
+                    // accent bar was removed), radius fixed at 12.
                     Rectangle {
                         anchors {
                             left: parent.left; right: parent.right
                             top: parent.top;   bottom: parent.bottom
-                            leftMargin: 10    // 6px urgency bar + 2px gap
+                            leftMargin: 8
                             rightMargin: 8
                             topMargin: 8
                             bottomMargin: 8
@@ -276,15 +276,8 @@ Item {
                         Behavior on color { ColorAnimation { duration:100 } }
                     }
 
-                    // Urgency accent bar
-                    Rectangle { x:0;y:0;width:6; height:parent.height-parent._radius
-                        color: notif.urgency>=2?Theme.cErr : notif.category==="bt"?Theme.cPrimaryContainer
-                            : notif.category==="media.playing"?Qt.rgba(Theme.cPrimary.r, Theme.cPrimaryContainer.g, Theme.cPrimaryContainer.b,1)
-                            : Qt.rgba(Theme.cInversePrimary.r, Theme.cPrimaryContainer.g, Theme.cPrimaryContainer.b,1) }
-                    Rectangle { x:0;width:6;radius:3; y:parent.height-parent._radius*2; height:parent._radius*2
-                        color: notif.urgency>=2?Theme.cErr : notif.category==="bt"?Theme.cPrimary
-                            : notif.category==="media.playing"?Qt.rgba(Theme.cPrimary.r, Theme.cPrimaryContainer.g, Theme.cPrimaryContainer.b,1)
-                            : Qt.rgba(Theme.cInversePrimary.r, Theme.cPrimaryContainer.g, Theme.cPrimaryContainer.b,1) }
+                    // (Left-side urgency accent bar removed — urgency is still
+                    // conveyed by the card border color and the icon backdrop.)
 
                     // Progress bar — smooth continuous drain (matches lockscreen toasts)
                     Item {

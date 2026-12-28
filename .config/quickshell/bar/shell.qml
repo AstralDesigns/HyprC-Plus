@@ -24,7 +24,7 @@
 // Chromium compositor; the web content's GL path is governed only by the
 // --use-gl/--use-angle flags (absent here = Chromium's own default). Kept at
 // opengl (no spaces -- "KEY = val" would set a malformed var and do nothing).
-//@ pragma Env QT_QUICK_BACKEND=software
+//@ pragma Env QT_QUICK_BACKEND=opengl
 // //@ pragma Env QSG_RHI_BACKEND=vulkan
 //
 // Flags: gpu-rasterization + ignore-gpu-blocklist keep the hardware path;
@@ -138,17 +138,31 @@ ShellRoot {
         // Resolve distro identity + brand logo once at boot so the ControlCenter
         // bar button, dock start badge and System tab render without a flash.
         DistroState.refresh()
-        // Restart the detached launcher process (bar/launcher-shell.qml)
-        // whenever the bar starts or reloads so WebEngine surfaces stay fresh.
-        // Atomically reset the sync file first so both bar and the restarted
-        // launcher agree on visible:false and inotify always has a live file
-        // to watch from startup. The [.] prevents pkill from matching itself.
+        // Ensure the detached launcher process (bar/launcher-shell.qml) is up at
+        // session start and after every bar reload, WITHOUT forcing a reboot on a
+        // plain reload. Booting the launcher costs ~6-8s (quickshell indexes the
+        // whole bar/ QML tree + enumerates desktop entries), so the old kill-and-
+        // restart-every-time made the FIRST toggle after any reload wait that long.
+        // Now: reset the sync file to visible:false (atomic, so both processes agree
+        // and inotify always has a live file), then -- if a launcher is already
+        // running AND its own sources (launcher-shell.qml / LauncherWindow.qml) are
+        // not newer than its start time -- leave it alive for an instant toggle.
+        // Only when it is absent, or those sources changed since it booted, do we
+        // force-kill (TERM then KILL, waiting until the slate is clean so a lingering
+        // old instance can't make the respawn no-op) and start exactly one fresh.
         Quickshell.execDetached(["bash", "-c",
             "S=\"${XDG_RUNTIME_DIR:-/tmp}/hyprcandy-launcher-sync.json\"; " +
             "printf '{\"visible\":false,\"activeTab\":\"launcher\",\"lastTab\":\"launcher\",\"iconMode\":\"emoji\"}' > \"$S.tmp\" && mv -f \"$S.tmp\" \"$S\"; " +
-            "pkill -f 'quickshell/bar/launcher-shell[.]qml' >/dev/null 2>&1 || true; " +
-            "for _ in $(seq 1 30); do pgrep -f 'quickshell/bar/launcher-shell[.]qml' >/dev/null || break; sleep 0.1; done; " +
-            "exec qs -n -p \"$HOME/.config/quickshell/bar/launcher-shell.qml\""])
+            "P='quickshell/bar/launcher-shell[.]qml'; " +
+            "L=\"$HOME/.config/quickshell/bar/launcher-shell.qml\"; " +
+            "W=\"$HOME/.config/quickshell/bar/LauncherWindow.qml\"; " +
+            "PID=\"$(pgrep -f \"$P\" | head -1)\"; " +
+            "if [ -n \"$PID\" ] && [ ! \"$L\" -nt \"/proc/$PID\" ] && [ ! \"$W\" -nt \"/proc/$PID\" ]; then exit 0; fi; " +
+            "pkill -f \"$P\" >/dev/null 2>&1 || true; " +
+            "for _ in $(seq 1 30); do pgrep -f \"$P\" >/dev/null || break; sleep 0.1; done; " +
+            "pkill -9 -f \"$P\" >/dev/null 2>&1 || true; " +
+            "for _ in $(seq 1 20); do pgrep -f \"$P\" >/dev/null || break; sleep 0.1; done; " +
+            "exec qs -p \"$L\""])
     }
 
     // ── Cava hot-reload via /tmp/qs-cava-size ─────────────────────────────
