@@ -1507,59 +1507,7 @@ Item {
             // After suspend/hibernate the hcproxy MITM sockets and the view's
             // in-flight connections are stale, so restored media tabs report
             // "connection lost" until a manual shield toggle forces a fresh load.
-            // ── Bar-reload sync watcher ──────────────────────────────────
-            // Whenever bar/shell.qml starts or reloads, it writes a new epoch
-            // token to ${XDG_RUNTIME_DIR:-/tmp}/hyprcandy-bar-reload-epoch.
-            // Reload the visible WebEngine tab immediately and mark any hidden
-            // enabled tab to reload on its next visit.
-            readonly property string _barReloadPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/hyprcandy-bar-reload-epoch"
-            property string _lastBarReloadToken: ""
-            property bool _barReloadSeeded: false
-            property bool _webNeedsGpuReload: false
-            property bool _agentNeedsGpuReload: false
-
-            function _flushGpuReloads() {
-                if (!win.visible) return
-                if (win.tab === "websearch" && win.webEnabled && win._webNeedsGpuReload) {
-                    win._webNeedsGpuReload = false
-                    for (var k in win._views) {
-                        var v = win._views[k]
-                        if (v && v.visible) v.reload()
-                    }
-                    win.webRev++
-                }
-                if (win.tab === "agent" && win.wsEnabled && win._agentNeedsGpuReload) {
-                    win._agentNeedsGpuReload = false
-                    if (win.agentViewRef && win.agentReady) win.agentViewRef.reload()
-                }
-            }
-
-            function _onBarReloaded() {
-                if (win.webEnabled) win._webNeedsGpuReload = true
-                if (win.wsEnabled) win._agentNeedsGpuReload = true
-                win._flushGpuReloads()
-            }
-
-            FileView {
-                id: barReloadWatch
-                path: win._barReloadPath
-                watchChanges: true
-                printErrors: false
-                onFileChanged: reload()
-                onLoaded: {
-                    const tok = text().trim()
-                    if (!tok) return
-                    if (!win._barReloadSeeded) {
-                        win._barReloadSeeded = true
-                        win._lastBarReloadToken = tok
-                        return
-                    }
-                    if (tok === win._lastBarReloadToken) return
-                    win._lastBarReloadToken = tok
-                    win._onBarReloaded()
-                }
-                Component.onCompleted: reload()
-            }
+            // Bar restarts/reloads now restart launcher-shell.qml directly.
 
             // On the logind resume signal, restart the proxy and reload every live
             // view once (delayed so the network stack has come back first).
@@ -1577,11 +1525,9 @@ Item {
                             var v = win._views[k]
                             if (v) v.reload()
                         }
-                        win._webNeedsGpuReload = false
                         win.webRev++
                     }
                     if (win.wsEnabled && win.agentViewRef && win.agentReady) {
-                        win._agentNeedsGpuReload = false
                         win.agentViewRef.reload()
                     }
                 }
@@ -3461,7 +3407,6 @@ Item {
                 if (id === "websearch" && win.webEnabled) win.webEnsureUp()
                 if (id === "agent") win.agentEnsureUp()
                 win.syncWebSurface()
-                win._flushGpuReloads()
                 Qt.callLater(function() {
                     if (win.tab === "agent") { if (win.agentViewRef) win.agentViewRef.forceActiveFocus() }
                     else if (win.tab === "websearch") { if (win.activeView) win.activeView.forceActiveFocus() }
@@ -3533,7 +3478,6 @@ Item {
                     if (win.tab === "websearch" && win.webEnabled && win._webResolved) win.webEnsureUp()
                     if (win.tab === "agent" && win._wsResolved) win.agentEnsureUp()
                     win.syncWebSurface()
-                    win._flushGpuReloads()
                     Qt.callLater(function() {
                         if (win.tab === "agent") { if (win.agentViewRef) win.agentViewRef.forceActiveFocus() }
                         else if (win.tab === "websearch") { if (win.activeView) win.activeView.forceActiveFocus() }

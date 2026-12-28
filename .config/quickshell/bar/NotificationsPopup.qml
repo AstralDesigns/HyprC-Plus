@@ -34,7 +34,7 @@ Item {
         Timer { id: _holdTimer; interval: 260; repeat: false
             onTriggered: toastWindow._holdH = 0
         }
-        visible: _hasToasts || _toastExitDelay.running
+        visible: !NotificationsState.historyVisible && (_hasToasts || _toastExitDelay.running)
         // ── Fixed-size surface (history-panel pattern) ─────────────────────
         // Resizing a mapped layer surface makes the compositor scale the
         // stale buffer into the new size for a frame — survivors visibly
@@ -215,20 +215,29 @@ Item {
                     Timer { id: swipeExitTimer; interval:240; repeat:false
                         onTriggered: NotificationsState.dismissNotification(notif.id) }
 
-                    layer.enabled: true
-                    layer.effect: MultiEffect {
-                        maskEnabled:true; maskSource:toastRoundMask
-                        maskThresholdMin:0.5; maskSpreadAtMin:1.0
+                    layer.enabled: !toastDelegate._sw
+                    layer.effect: toastDelegate._sw ? null : toastRoundMaskEffect
+                    readonly property bool _sw: GraphicsInfo.api === GraphicsInfo.Software
+                    Component {
+                        id: toastRoundMaskEffect
+                        MultiEffect {
+                            maskEnabled:true; maskSource:toastRoundMask
+                            maskThresholdMin:0.5; maskSpreadAtMin:1.0
+                        }
                     }
                     Rectangle {
                         id: toastRoundMask; anchors.fill:parent; radius:parent._radius
-                        color:"white"; opacity:0; layer.enabled:true
+                        color:"white"; opacity:0; layer.enabled:!toastDelegate._sw
                     }
 
-                    // Blurred backdrop
+                    // Blurred backdrop (GPU-only — static translucent card rect shows underneath on software)
                     Item {
-                        anchors.fill:parent; layer.enabled:true
-                        layer.effect: MultiEffect { blurEnabled:true; blur:0.0; blurMax:48 }
+                        anchors.fill:parent; visible:!toastDelegate._sw; layer.enabled:!toastDelegate._sw
+                        layer.effect: toastDelegate._sw ? null : toastBlurEffect
+                        Component {
+                            id: toastBlurEffect
+                            MultiEffect { blurEnabled:true; blur:0.0; blurMax:48 }
+                        }
                         Rectangle {
                             x:-parent.x; y:-parent.y; width:toastWindow.width; height:toastWindow.height
                             color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, 0.10)
@@ -347,15 +356,62 @@ Item {
                                 // Icon image
                                 Item { id:toastIcImgWrap
                                     anchors { fill:parent; margins: notif.category==="media.playing" ? 0 : 4 }
-                                    visible: toastIcImg.status===Image.Ready
-                                    layer.enabled: notif.category==="media.playing"
-                                    layer.effect: MultiEffect { maskEnabled:true; maskSource:toastArtMask; maskThresholdMin:0.5; maskSpreadAtMin:1.0 }
-                                    Rectangle { id:toastArtMask; anchors.fill:parent; radius:width/2; color:"white"; opacity:0; layer.enabled:true }
+                                    readonly property string _imgUrl: notif.iconPath ? "file://"+notif.iconPath : ""
+                                    readonly property bool _useSwMedia: toastDelegate._sw && notif.category==="media.playing"
+                                    visible: _useSwMedia ? (_imgUrl !== "" && swToastArtCanvas._ready) : (toastIcImg.status===Image.Ready)
+                                    layer.enabled: !toastDelegate._sw && notif.category==="media.playing"
+                                    layer.effect: (toastDelegate._sw || notif.category!=="media.playing") ? null : toastArtMaskEffect
+                                    Component {
+                                        id: toastArtMaskEffect
+                                        MultiEffect { maskEnabled:true; maskSource:toastArtMask; maskThresholdMin:0.5; maskSpreadAtMin:1.0 }
+                                    }
+                                    Rectangle { id:toastArtMask; anchors.fill:parent; radius:99; color:"white"; opacity:0; layer.enabled:!toastDelegate._sw }
                                     Image { id:toastIcImg; anchors.fill:parent
-                                        source: notif.iconPath ? "file://"+notif.iconPath : ""
-                                        fillMode:Image.PreserveAspectCrop; smooth:true; mipmap:true; cache:false } }
+                                        source: toastIcImgWrap._imgUrl
+                                        visible: !toastIcImgWrap._useSwMedia
+                                        fillMode:Image.PreserveAspectCrop; smooth:true; mipmap:true; cache:true }
+                                    Canvas {
+                                        id: swToastArtCanvas
+                                        anchors.fill: parent
+                                        visible: toastIcImgWrap._useSwMedia && toastIcImgWrap._imgUrl !== ""
+                                        property string _src: ""
+                                        property bool _ready: false
+                                        function _sync() {
+                                            const u = toastIcImgWrap._imgUrl
+                                            if (!toastIcImgWrap._useSwMedia || !u) { _src = ""; _ready = false; return }
+                                            if (_src !== u) {
+                                                _src = u
+                                                _ready = isImageLoaded(u)
+                                                if (!_ready) loadImage(u)
+                                            } else if (!_ready && isImageLoaded(u)) {
+                                                _ready = true
+                                            }
+                                            if (_ready) Qt.callLater(requestPaint)
+                                        }
+                                        Component.onCompleted: _sync()
+                                        onVisibleChanged: _sync()
+                                        onWidthChanged: _sync()
+                                        onImageLoaded: {
+                                            if (_src && isImageLoaded(_src)) {
+                                                _ready = true
+                                                Qt.callLater(requestPaint)
+                                            }
+                                        }
+                                        Connections {
+                                            target: toastIcImgWrap
+                                            function on_ImgUrlChanged() { swToastArtCanvas._sync() }
+                                        }
+                                        onPaint: {
+                                            const ctx = getContext("2d")
+                                            ctx.reset()
+                                            if (!_src || !isImageLoaded(_src) || width <= 0 || height <= 0) return
+                                            const r = Math.min(width, height, 198) / 2
+                                            ctx.beginPath(); ctx.arc(width/2, height/2, r, 0, Math.PI*2); ctx.closePath(); ctx.clip()
+                                            ctx.drawImage(_src, 0, 0, width, height)
+                                        }
+                                    } }
                                 // Fallback glyph
-                                Text { anchors.centerIn:parent; visible:!toastIcImg.visible
+                                Text { anchors.centerIn:parent; visible:!toastIcImgWrap.visible
                                     text: NotificationsState.iconGlyph(notif)
                                     font.pixelSize: notif.category==="media.playing" ? 22 : 17
                                     font.family: Config.fontFamily
@@ -406,9 +462,13 @@ Item {
                             Layout.fillWidth:true; Layout.preferredHeight:Math.min(implicitHeight,180)
                             source: notif.iconPath?"file://"+notif.iconPath:""
                             fillMode:Image.PreserveAspectFit; smooth:true; mipmap:true
-                            layer.enabled:true
-                            layer.effect: MultiEffect { maskEnabled:true; maskSource:thumbMask; maskThresholdMin:0.5; maskSpreadAtMin:1.0 }
-                            Rectangle { id:thumbMask; anchors.fill:parent; radius:8; color:"white"; opacity:0; layer.enabled:true }
+                            layer.enabled:!toastDelegate._sw
+                            layer.effect:toastDelegate._sw ? null : toastThumbMaskEffect
+                            Component {
+                                id: toastThumbMaskEffect
+                                MultiEffect { maskEnabled:true; maskSource:thumbMask; maskThresholdMin:0.5; maskSpreadAtMin:1.0 }
+                            }
+                            Rectangle { id:thumbMask; anchors.fill:parent; radius:8; color:"white"; opacity:0; layer.enabled:!toastDelegate._sw }
                         }
 
                         // BT Pair Confirm
@@ -795,11 +855,12 @@ Item {
             // turns it into the texture MultiEffect samples.
             Rectangle {
                 id: histFlickMask
+                readonly property bool _sw: GraphicsInfo.api === GraphicsInfo.Software
                 anchors.fill: histFlickable
                 radius: histFlickable._cardRadius
                 color: "white"
                 opacity: 0
-                layer.enabled: true
+                layer.enabled: !_sw
             }
 
             Flickable {
@@ -826,10 +887,14 @@ Item {
                 // a layer mask instead — the same idiom the toast cards above use.
                 // Without it a card passing out of view got sliced with a hard 90°
                 // corner against the panel's own rounded frame.
-                layer.enabled: true
-                layer.effect: MultiEffect {
-                    maskEnabled: true; maskSource: histFlickMask
-                    maskThresholdMin: 0.5; maskSpreadAtMin: 1.0
+                layer.enabled: !histFlickMask._sw
+                layer.effect: histFlickMask._sw ? null : histFlickMaskEffect
+                Component {
+                    id: histFlickMaskEffect
+                    MultiEffect {
+                        maskEnabled: true; maskSource: histFlickMask
+                        maskThresholdMin: 0.5; maskSpreadAtMin: 1.0
+                    }
                 }
                 ScrollBar.vertical: ScrollBar {
                     // Only consider the panel "full" once its Behavior-animated height
@@ -990,15 +1055,68 @@ Item {
                                 RowLayout { Layout.fillWidth: true; spacing: 8
                                     Rectangle { width: 6; height: 6; radius: 3; Layout.alignment: Qt.AlignVCenter
                                         color: notif.urgency>=2 ? Theme.cErr : notif.category==="bt" ? Theme.cPrimary : Qt.rgba(Theme.cOnSurfVar.r,Theme.cOnSurfVar.g,Theme.cOnSurfVar.b,0.5) }
-                                    Item { width: 20; height: 20
+                                    Item { id: hcIcWrap; width: 20; height: 20
+                                        readonly property string _imgUrl: { const ic = notif.icon || ""; if (ic.startsWith("/") || ic.startsWith("file://")) return ""; return notif.iconPath ? "file://" + notif.iconPath : "" }
+                                        readonly property bool _useSwMedia: histFlickMask._sw && notif.category === "media.playing"
                                         Image { id: hcIcImg
                                             anchors { fill: parent; margins: notif.category==="media.playing" ? 0 : 1 }
-                                            source: { const ic = notif.icon || ""; if (ic.startsWith("/") || ic.startsWith("file://")) return ""; return notif.iconPath ? "file://" + notif.iconPath : "" }
-                                            fillMode: notif.category==="media.playing" ? Image.PreserveAspectCrop : Image.PreserveAspectFit; smooth: true; mipmap: true; visible: status === Image.Ready; cache: false
-                                            layer.enabled: notif.category === "media.playing"
-                                            layer.effect: MultiEffect { maskEnabled: true; maskSource: hcArtMask; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
-                                            Rectangle { id: hcArtMask; anchors.fill: parent; radius: width / 2; color: "white"; opacity: 0; layer.enabled: true } }
-                                        Text { anchors.centerIn: parent; visible: !hcIcImg.visible; text: NotificationsState.iconGlyph(notif); font.pixelSize: 12; font.family: Config.fontFamily; color: notif.urgency>=2 ? Theme.cErr : Theme.cOnSurfVar }
+                                            source: hcIcWrap._imgUrl
+                                            fillMode: notif.category==="media.playing" ? Image.PreserveAspectCrop : Image.PreserveAspectFit; smooth: true; mipmap: true; visible: !hcIcWrap._useSwMedia && status === Image.Ready; cache: true
+                                            layer.enabled: !histFlickMask._sw && notif.category === "media.playing"
+                                            layer.effect: (histFlickMask._sw || notif.category !== "media.playing") ? null : hcArtMaskEffect
+                                            Component {
+                                                id: hcArtMaskEffect
+                                                MultiEffect { maskEnabled: true; maskSource: hcArtMask; maskThresholdMin: 0.5; maskSpreadAtMin: 1.0 }
+                                            }
+                                            Rectangle { id: hcArtMask; anchors.fill: parent; radius: 99; color: "white"; opacity: 0; layer.enabled: !histFlickMask._sw } }
+                                        Canvas {
+                                            id: swHcArtCanvas
+                                            anchors.fill: parent
+                                            visible: hcIcWrap._useSwMedia && hcIcWrap._imgUrl !== ""
+                                            property string _src: ""
+                                            property bool _ready: false
+                                            function _sync() {
+                                                const u = hcIcWrap._imgUrl
+                                                if (!hcIcWrap._useSwMedia || !u) { _src = ""; _ready = false; return }
+                                                if (_src !== u) {
+                                                    _src = u
+                                                    _ready = isImageLoaded(u)
+                                                    if (!_ready) loadImage(u)
+                                                } else if (!_ready && isImageLoaded(u)) {
+                                                    _ready = true
+                                                }
+                                                if (_ready) Qt.callLater(requestPaint)
+                                            }
+                                            Component.onCompleted: _sync()
+                                            onAvailableChanged: if (available) _sync()
+                                            onVisibleChanged: if (visible) _sync()
+                                            onWidthChanged: _sync()
+                                            Connections {
+                                                target: historyWindow
+                                                function onVisibleChanged() {
+                                                    if (historyWindow.visible) swHcArtCanvas._sync()
+                                                }
+                                            }
+                                            onImageLoaded: {
+                                                if (_src && isImageLoaded(_src)) {
+                                                    _ready = true
+                                                    Qt.callLater(requestPaint)
+                                                }
+                                            }
+                                            Connections {
+                                                target: hcIcWrap
+                                                function on_ImgUrlChanged() { swHcArtCanvas._sync() }
+                                            }
+                                            onPaint: {
+                                                const ctx = getContext("2d")
+                                                ctx.reset()
+                                                if (!_src || !isImageLoaded(_src) || width <= 0 || height <= 0) return
+                                                const r = Math.min(width, height, 198) / 2
+                                                ctx.beginPath(); ctx.arc(width/2, height/2, r, 0, Math.PI*2); ctx.closePath(); ctx.clip()
+                                                ctx.drawImage(_src, 0, 0, width, height)
+                                            }
+                                        }
+                                        Text { anchors.centerIn: parent; visible: hcIcWrap._useSwMedia ? (hcIcWrap._imgUrl === "" || !swHcArtCanvas._ready) : !hcIcImg.visible; text: NotificationsState.iconGlyph(notif); font.pixelSize: 12; font.family: Config.fontFamily; color: notif.urgency>=2 ? Theme.cErr : Theme.cOnSurfVar }
                                     }
                                     ColumnLayout { Layout.fillWidth: true; spacing: 0
                                         RowLayout { Text { Layout.fillWidth: true; text: notif.summary || notif.appName || "Notification"; color: Config.wsPersistentColor; font.pixelSize: 11; font.weight: Font.Medium; elide: Text.ElideRight }
@@ -1070,8 +1188,9 @@ Item {
                                         visible:_isFp&&notif.category!=="media.playing"&&status===Image.Ready
                                         Layout.fillWidth:true;Layout.preferredHeight:Math.min(implicitHeight,160)
                                         source:notif.iconPath?"file://"+notif.iconPath:"";fillMode:Image.PreserveAspectFit;smooth:true;mipmap:true
-                                        layer.enabled:true;layer.effect:MultiEffect{maskEnabled:true;maskSource:hcThumbMask;maskThresholdMin:0.5;maskSpreadAtMin:1.0}
-                                        Rectangle{id:hcThumbMask;anchors.fill:parent;radius:6;color:"white";opacity:0;layer.enabled:true}}
+                                        layer.enabled:!histFlickMask._sw;layer.effect:histFlickMask._sw ? null : hcThumbMaskEffect
+                                        Component{id:hcThumbMaskEffect;MultiEffect{maskEnabled:true;maskSource:hcThumbMask;maskThresholdMin:0.5;maskSpreadAtMin:1.0}}
+                                        Rectangle{id:hcThumbMask;anchors.fill:parent;radius:6;color:"white";opacity:0;layer.enabled:!histFlickMask._sw}}
                                     Text{visible:(notif.body||"")!=="";Layout.fillWidth:true;text:notif.body||"";color:Theme.cOnSurfVar;font.pixelSize:10;wrapMode:Text.WordWrap;leftPadding:14}
                                     Flow{visible:(notif.actions||[]).length>0 && histCard._choice===null;Layout.fillWidth:true;spacing:5;leftPadding:14
                                         Repeater{model:notif.actions||[];delegate:Rectangle{required property var modelData;visible:modelData.key!=="default";height:22;implicitWidth:haL.implicitWidth+12;radius:6

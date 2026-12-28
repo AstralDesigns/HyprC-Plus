@@ -207,7 +207,7 @@ Item {
 
         // Toast queue — replace same-group non-prompt (bump count)
         // Toast queue — suppress when DnD is active (prompts + critical always show)
-        if ((!ns.dndEnabled || n.isPrompt || n.urgency >= 2) && !ns._mediaPopupOpen) {
+        if ((!ns.dndEnabled || n.isPrompt || n.urgency >= 2) && !ns._mediaPopupOpen && !ns.historyVisible) {
             const q = ns.notifications.slice()
             const ei = q.findIndex(function(x) { return x.groupKey === n.groupKey && !x.isPrompt })
             if (ei >= 0 && !n.isPrompt) {

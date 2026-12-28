@@ -24,7 +24,7 @@
 // Chromium compositor; the web content's GL path is governed only by the
 // --use-gl/--use-angle flags (absent here = Chromium's own default). Kept at
 // opengl (no spaces -- "KEY = val" would set a malformed var and do nothing).
-//@ pragma Env QT_QUICK_BACKEND=vulkan
+//@ pragma Env QT_QUICK_BACKEND=software
 // //@ pragma Env QSG_RHI_BACKEND=vulkan
 //
 // Flags: gpu-rasterization + ignore-gpu-blocklist keep the hardware path;
@@ -138,15 +138,17 @@ ShellRoot {
         // Resolve distro identity + brand logo once at boot so the ControlCenter
         // bar button, dock start badge and System tab render without a flash.
         DistroState.refresh()
-        // Autostart the detached launcher process (bar/launcher-shell.qml via
-        // qs -p). -n (no-duplicate) makes a second launch exit immediately, so
-        // bar reloads never double-launch and no pgrep guard is needed.
-        Quickshell.execDetached(["qs", "-n", "-p",
-            Quickshell.env("HOME") + "/.config/quickshell/bar/launcher-shell.qml"])
-        // Signal the detached launcher to refresh its WebEngine tab(s) whenever
-        // the bar starts or reloads.
+        // Restart the detached launcher process (bar/launcher-shell.qml)
+        // whenever the bar starts or reloads so WebEngine surfaces stay fresh.
+        // Atomically reset the sync file first so both bar and the restarted
+        // launcher agree on visible:false and inotify always has a live file
+        // to watch from startup. The [.] prevents pkill from matching itself.
         Quickshell.execDetached(["bash", "-c",
-            "printf '%s\\n' \"$(date +%s%N)\" > \"${XDG_RUNTIME_DIR:-/tmp}/hyprcandy-bar-reload-epoch\""])
+            "S=\"${XDG_RUNTIME_DIR:-/tmp}/hyprcandy-launcher-sync.json\"; " +
+            "printf '{\"visible\":false,\"activeTab\":\"launcher\",\"lastTab\":\"launcher\",\"iconMode\":\"emoji\"}' > \"$S.tmp\" && mv -f \"$S.tmp\" \"$S\"; " +
+            "pkill -f 'quickshell/bar/launcher-shell[.]qml' >/dev/null 2>&1 || true; " +
+            "for _ in $(seq 1 30); do pgrep -f 'quickshell/bar/launcher-shell[.]qml' >/dev/null || break; sleep 0.1; done; " +
+            "exec qs -n -p \"$HOME/.config/quickshell/bar/launcher-shell.qml\""])
     }
 
     // ── Cava hot-reload via /tmp/qs-cava-size ─────────────────────────────

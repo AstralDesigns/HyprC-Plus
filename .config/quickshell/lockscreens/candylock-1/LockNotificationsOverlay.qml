@@ -60,6 +60,7 @@ Item {
 
     z: 15
 
+    onHistoryVisibleChanged: if (historyVisible) overlay.notifications = []
     function toggleHistory() { overlay.historyVisible = !overlay.historyVisible }
     function toggleDnd()     { overlay.dndEnabled = !overlay.dndEnabled }
     function dismissNotification(id) {
@@ -145,7 +146,7 @@ Item {
         const isMedia = n.category === "media.playing"
         const mediaKey = isMedia ? ((n.appName || "") + "|" + (n.summary || "") + "|" + (n.body || "")) : ""
 
-        if (!overlay.dndEnabled || n.isPrompt || n.urgency >= 2) {
+        if ((!overlay.dndEnabled || n.isPrompt || n.urgency >= 2) && !overlay.historyVisible) {
             const shouldToast = !isMedia || (mediaKey !== overlay._lastMediaToastKey)
             if (shouldToast) {
                 if (isMedia) {

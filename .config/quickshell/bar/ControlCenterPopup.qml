@@ -2426,7 +2426,7 @@ PanelWindow {
                                             Layout.fillWidth: true
                                             spacing: 6
                                             Repeater {
-                                                model: Object.keys(Config.cavaStyleMap).concat(Object.keys(Config.cavaPaintMap))
+                                                model: Object.keys(Config.cavaPaintMap)
                                                 delegate: Item {
                                                     required property string modelData
                                                     required property int    index
@@ -2450,25 +2450,11 @@ PanelWindow {
                                                                           Theme.cOnSecondary.b, 0.45)
                                                             Behavior on color { ColorAnimation { duration: 120 } }
 
-                                                            // ascii preset -> glyph-ramp preview
-                                                            Text {
-                                                                anchors.centerIn: parent
-                                                                visible: !Config.cavaPaintMap[modelData]
-                                                                text: Config.cavaStyleMap[modelData] || ""
-                                                                font.family: Config.fontFamily
-                                                                font.pixelSize: 11
-                                                                color: Config.cavaStyle === modelData
-                                                                    ? _cavaCol
-                                                                    : Qt.rgba(_cavaCol.r, _cavaCol.g,
-                                                                              _cavaCol.b, 0.55)
-                                                                Behavior on color { ColorAnimation { duration: 120 } }
-                                                            }
-
                                                             // paint preset -> live Canvas thumbnail
                                                             Canvas {
                                                                 anchors.fill: parent
                                                                 anchors.margins: 5
-                                                                visible: !!Config.cavaPaintMap[modelData]
+                                                                visible: true
                                                                 property color pen: Config.cavaStyle === modelData
                                                                     ? _cavaCol
                                                                     : Qt.rgba(_cavaCol.r, _cavaCol.g,

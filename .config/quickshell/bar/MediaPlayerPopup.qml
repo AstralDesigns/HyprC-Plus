@@ -333,7 +333,7 @@ Item {
         id: cavaProc
         property string _cfgPath: "/tmp/qs-mp-widget-cava.ini"
         command: {
-            const bars  = 64
+            const bars  = 24
             const maxR  = 7
             const lines = [
                 "[general]", "bars = " + bars, "framerate = 15", "",
@@ -582,16 +582,21 @@ Item {
         Behavior on height { enabled: mediaCardMask._fused; NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
         clip: true
 
-        layer.enabled: true
-        layer.effect: MultiEffect {
-            maskEnabled:      true
-            maskSource:       mediaCardMask
-            maskThresholdMin: 0.5
-            maskSpreadAtMin:  1.0
+        layer.enabled: !mediaCardMask._sw
+        layer.effect: mediaCardMask._sw ? null : mediaCardMaskEffect
+        Component {
+            id: mediaCardMaskEffect
+            MultiEffect {
+                maskEnabled:      true
+                maskSource:       mediaCardMask
+                maskThresholdMin: 0.5
+                maskSpreadAtMin:  1.0
+            }
         }
 
         Rectangle {
             id: mediaCardMask
+            readonly property bool _sw: GraphicsInfo.api === GraphicsInfo.Software
             anchors.fill: parent
             readonly property bool _fused: popupMode && Config.barMode === "fixed" && Config.fixedFusedPanels
             topLeftRadius:     _fused ? 0 : 20
@@ -600,7 +605,7 @@ Item {
             bottomRightRadius: (_fused && Config.barPosition === "bottom") ? Config.shellInnerRadius : 20
             color: "white"
             opacity: 0
-            layer.enabled: true
+            layer.enabled: !_sw
         }
 
         // Base card background
@@ -626,18 +631,23 @@ Item {
 
         // Blurred album art background + 0.15 InversePrimary tint (margins 12, radius 16)
         Item {
+            id: bgArtWrap
             anchors.fill: parent
             anchors.margins: 12
             visible: bgArtImg.status === Image.Ready && root.mediaArtUrl !== ""
             opacity: visible ? 1.0 : 0.0
             Behavior on opacity { NumberAnimation { duration: 300 } }
 
-            layer.enabled: true
-            layer.effect: MultiEffect {
-                maskEnabled:      true
-                maskSource:       innerArtMask
-                maskThresholdMin: 0.5
-                maskSpreadAtMin:  1.0
+            layer.enabled: !mediaCardMask._sw
+            layer.effect: mediaCardMask._sw ? null : innerArtMaskEffect
+            Component {
+                id: innerArtMaskEffect
+                MultiEffect {
+                    maskEnabled:      true
+                    maskSource:       innerArtMask
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin:  1.0
+                }
             }
 
             Rectangle {
@@ -646,16 +656,20 @@ Item {
                 radius: 16
                 color: "white"
                 opacity: 0
-                layer.enabled: true
+                layer.enabled: !mediaCardMask._sw
             }
 
             Item {
                 anchors.fill: parent
-                layer.enabled: bgArtImg.visible
-                layer.effect: MultiEffect {
-                    blurEnabled: true
-                    blur: 0.35
-                    blurMax: 32
+                layer.enabled: bgArtImg.visible && !mediaCardMask._sw
+                layer.effect: mediaCardMask._sw ? null : bgArtBlurEffect
+                Component {
+                    id: bgArtBlurEffect
+                    MultiEffect {
+                        blurEnabled: true
+                        blur: 0.35
+                        blurMax: 32
+                    }
                 }
 
                 Image {
@@ -673,13 +687,62 @@ Item {
                     // doesn't cost a full-res decode + texture upload.
                     sourceSize: Qt.size(512, 512)
                     visible: root.mediaArtUrl !== ""
+                    opacity: mediaCardMask._sw ? 0.0 : 1.0
+                }
+            }
+
+            // Software-renderer rounded static backdrop thumbnail (both popup & widget)
+            Canvas {
+                id: swBgArtCanvas
+                anchors.fill: parent
+                visible: mediaCardMask._sw && bgArtImg.status === Image.Ready && root.mediaArtUrl !== ""
+                function _repaint() {
+                    if (visible) Qt.callLater(requestPaint)
+                }
+                onVisibleChanged: _repaint()
+                onWidthChanged: _repaint()
+                onHeightChanged: _repaint()
+                Connections {
+                    target: bgArtImg
+                    function onStatusChanged() { swBgArtCanvas._repaint() }
+                    function onSourceChanged() { swBgArtCanvas._repaint() }
+                }
+                Connections {
+                    target: root
+                    function onMediaArtUrlChanged() { swBgArtCanvas._repaint() }
+                }
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.reset()
+                    if (bgArtImg.status !== Image.Ready || width <= 0 || height <= 0) return
+                    const r = Math.min(16, width / 2, height / 2)
+                    ctx.beginPath()
+                    ctx.moveTo(r, 0)
+                    ctx.lineTo(width - r, 0)
+                    ctx.quadraticCurveTo(width, 0, width, r)
+                    ctx.lineTo(width, height - r)
+                    ctx.quadraticCurveTo(width, height, width - r, height)
+                    ctx.lineTo(r, height)
+                    ctx.quadraticCurveTo(0, height, 0, height - r)
+                    ctx.lineTo(0, r)
+                    ctx.quadraticCurveTo(0, 0, r, 0)
+                    ctx.closePath()
+                    ctx.clip()
+                    // PreserveAspectCrop math
+                    const iw = bgArtImg.sourceSize.width || bgArtImg.implicitWidth || width
+                    const ih = bgArtImg.sourceSize.height || bgArtImg.implicitHeight || height
+                    const scale = Math.max(width / iw, height / ih)
+                    const dw = iw * scale
+                    const dh = ih * scale
+                    ctx.globalAlpha = 0.42
+                    ctx.drawImage(bgArtImg, (width - dw) / 2, (height - dh) / 2, dw, dh)
                 }
             }
 
             Rectangle {
                 anchors.fill: parent
                 radius: 16
-                visible: !mediaCardMask._fused
+                //visible: !mediaCardMask._fused
                 color: Qt.rgba(Theme.cInversePrimary.r, Theme.cInversePrimary.g, Theme.cInversePrimary.b, 0.3)
             }
         }
@@ -964,7 +1027,10 @@ Item {
                     anchors.fill: parent
                     visible: root._anyPlaying
                     property var _bars:     []
-                    property int _barCount: 64
+                    property int _barCount: 24
+
+                    onVisibleChanged: if (visible) requestPaint()
+                    onWidthChanged: if (visible) requestPaint()
 
                     Connections {
                         target: scope
@@ -994,10 +1060,9 @@ Item {
                             const barH  = 2 + amp * (maxBarH - 2)
                             ctx.beginPath()
                             ctx.strokeStyle = Qt.rgba(
-                                Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b,
-                                0.40 + amp * 1.00).toString()
-                            ctx.lineWidth = 1.5
-                            ctx.lineCap   = "round"
+                                Theme.cWc9.r, Theme.cWc9.g, Theme.cWc9.b, 1.0).toString()
+                            ctx.lineWidth = 5.5
+                            ctx.lineCap   = "butt"
                             ctx.moveTo(cx + Math.cos(angle) * innerR,
                                        cy + Math.sin(angle) * innerR)
                             ctx.lineTo(cx + Math.cos(angle) * (innerR + barH),
@@ -1013,7 +1078,7 @@ Item {
                     width: 92; height: 92; radius: 99
                     color: Theme.cSurfHi
                     antialiasing: true
-                    layer.enabled: true
+                    layer.enabled: !mediaCardMask._sw
                     layer.smooth:  true
                     // Phase-synced with the bar island disc and the pinned
                     // widget: all read the single MediaPlayerState spin driver
@@ -1028,7 +1093,7 @@ Item {
                         radius: 46
                         color: "white"
                         opacity: 0
-                        layer.enabled: true
+                        layer.enabled: !mediaCardMask._sw
                     }
 
                     Image {
@@ -1036,30 +1101,95 @@ Item {
                         anchors.fill: parent
                         // Mask lives on the STATIC image, not the rotating disc:
                         // a layer.effect on the RotationAnimator target freezes it.
-                        layer.enabled: true
-                        layer.effect: MultiEffect {
-                            maskEnabled:      true
-                            maskSource:       discMask
-                            maskThresholdMin: 0.5
-                            maskSpreadAtMin:  1.0
+                        layer.enabled: !mediaCardMask._sw
+                        layer.effect: mediaCardMask._sw ? null : popupArtMaskEffect
+                        Component {
+                            id: popupArtMaskEffect
+                            MultiEffect {
+                                maskEnabled:      true
+                                maskSource:       discMask
+                                maskThresholdMin: 0.5
+                                maskSpreadAtMin:  1.0
+                            }
                         }
                         // Decode the ORIGINAL art natively at 2x the 92px disc
                         // (Qt image loading, no magick/curl). sourceSize + mipmap
                         // keep the rotating disc sharp; caching the texture means
                         // hide/reshow reuses it instead of re-decoding softer.
-                        source: {
+                        readonly property string _resolvedUrl: {
                             const u = root.mediaArtUrl || ""
                             if (!u) return ""
                             if (u.startsWith("/") || u.startsWith("file://")) return u.startsWith("file://") ? u : "file://" + u
                             return u
                         }
+                        source: _resolvedUrl
                         sourceSize: Qt.size(184, 184)
                         fillMode: Image.PreserveAspectCrop
                         smooth: true; mipmap: true
-                        visible: root.mediaArtUrl !== "" && status === Image.Ready
+                        visible: !mediaCardMask._sw && root.mediaArtUrl !== "" && status === Image.Ready
+                    }
+                    // Software-renderer circular album art fallback (loads directly via Canvas.loadImage
+                    // so it never depends on a hidden/opacity-0 Image item). Keep visible while an
+                    // art URL is present so Qt initializes the Canvas backend and fires onImageLoaded.
+                    Canvas {
+                        id: swPopupArtCanvas
+                        anchors.fill: parent
+                        visible: mediaCardMask._sw && artImg._resolvedUrl !== ""
+                        property string _src: ""
+                        property bool _ready: false
+                        function _sync() {
+                            const u = artImg._resolvedUrl
+                            if (!mediaCardMask._sw || !u) { _src = ""; _ready = false; return }
+                            if (_src !== u) {
+                                _src = u
+                                _ready = isImageLoaded(u)
+                                if (!_ready) loadImage(u)
+                            } else if (!_ready && isImageLoaded(u)) {
+                                _ready = true
+                            }
+                            if (_ready) Qt.callLater(requestPaint)
+                        }
+                        Component.onCompleted: _sync()
+                        onAvailableChanged: if (available) _sync()
+                        onVisibleChanged: if (visible) _sync()
+                        onWidthChanged: _sync()
+                        onHeightChanged: _sync()
+                        Connections {
+                            target: mediaCard
+                            function onVisibleChanged() {
+                                if (mediaCard.visible) swPopupArtCanvas._sync()
+                            }
+                        }
+                        Connections {
+                            target: root
+                            function onPopupVisibleChanged() {
+                                if (root.popupVisible) swPopupArtCanvas._sync()
+                            }
+                        }
+                        onImageLoaded: {
+                            if (_src && isImageLoaded(_src)) {
+                                _ready = true
+                                Qt.callLater(requestPaint)
+                            }
+                        }
+                        Connections {
+                            target: artImg
+                            function on_ResolvedUrlChanged() { swPopupArtCanvas._sync() }
+                        }
+                        onPaint: {
+                            const ctx = getContext("2d")
+                            ctx.reset()
+                            if (!_src || !isImageLoaded(_src) || width <= 0 || height <= 0) return
+                            const r = Math.min(width, height) / 2
+                            ctx.beginPath()
+                            ctx.arc(width / 2, height / 2, r, 0, Math.PI * 2)
+                            ctx.closePath()
+                            ctx.clip()
+                            ctx.drawImage(_src, 0, 0, width, height)
+                        }
                     }
                     Text {
-                        anchors.centerIn: parent; visible: !artImg.visible
+                        anchors.centerIn: parent; visible: mediaCardMask._sw ? (artImg._resolvedUrl === "" || !swPopupArtCanvas._ready) : !artImg.visible
                         text: "󰫔"; font.pixelSize:90; font.family:"Symbols Nerd Font Mono"
                         color: Theme.cScrim; opacity: 1.0
                     }

@@ -130,6 +130,7 @@ QtObject {
         path: root._syncPath
         watchChanges: true
         printErrors: false
+        Component.onCompleted: reload()
         onFileChanged: reload()
         onLoaded: {
             var s = null
@@ -148,7 +149,7 @@ QtObject {
 
     property Process _syncWriter: Process {
         command: ["python3", "-c",
-            "import sys; open(sys.argv[1],'w').write(sys.argv[2])",
+            "import sys,os; t=sys.argv[1]+'.tmp'; open(t,'w').write(sys.argv[2]); os.replace(t,sys.argv[1])",
             root._syncPath, root._syncWriter._content]
         property string _content: ""
     }
@@ -157,6 +158,7 @@ QtObject {
         _syncWriter._content = JSON.stringify({
             visible: visible, activeTab: activeTab, lastTab: lastTab, iconMode: iconMode
         })
+        _syncWriter.running = false
         _syncWriter.running = true
     }
 }

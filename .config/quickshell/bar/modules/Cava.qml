@@ -30,6 +30,10 @@ Item {
         return _sizer.advanceWidth
     }
     implicitHeight: Config.moduleHeight
+    // Prevent ASCII glyphs (which use _sizer.height + negative bottomMargin)
+    // from bleeding outside the module pill borders under software clipping.
+    clip: true
+    readonly property bool _sw: GraphicsInfo.api === GraphicsInfo.Software
 
     Behavior on implicitWidth { NumberAnimation { duration: 200; easing.type: Easing.InOutQuad } }
 
@@ -213,49 +217,56 @@ Item {
     Item {
         id: cavaLabelRoot
         visible: !Config.cavaIsPaint
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: -Math.round(_sizer.descent * 0.5)
-        height: _sizer.height
+        anchors.fill: parent
+        anchors.margins: 2
+        z: -1
+        clip: true
 
-        layer.enabled: true
-        layer.effect: MultiEffect {
-            maskEnabled: true
-            maskSource: cavaPaintMask
-            maskThresholdMin: 0.5
-            maskSpreadAtMin: 1.0
+        layer.enabled: !root._sw
+        layer.effect: root._sw ? null : cavaLabelMaskEffect
+        Component {
+            id: cavaLabelMaskEffect
+            MultiEffect {
+                maskEnabled: true
+                maskSource: cavaPaintMask
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
+            }
         }
 
         Text {
             id: cavaTop
             anchors.top: parent.top
-            width: parent.width
+            anchors.left: parent.left
+            anchors.right: parent.right
             height: parent.height * Config.cavaGradientSplit
             clip: true
-            text: cavaProc.running ? root._text : _sizer.text
+            text: (cavaProc.running && root._text !== "") ? root._text : _sizer.text
             topPadding: Config.cavaStyle === "bars" ? -2 : 0
             color: root._colorTop
             font.family:        Config.fontFamily
             font.pixelSize:     root._asciiGlyphSize
             font.letterSpacing: Config.cavaBarSpacing
             horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignBottom
             Behavior on color { ColorAnimation { duration: 300 } }
         }
 
         Text {
             id: cavaBot
             anchors.bottom: parent.bottom
-            width:  parent.width
+            anchors.left: parent.left
+            anchors.right: parent.right
             height: parent.height * (1.0 - Config.cavaGradientSplit)
             clip:   true
-            text:   cavaProc.running ? root._text : _sizer.text
+            text:   (cavaProc.running && root._text !== "") ? root._text : _sizer.text
             topPadding: -(parent.height * Config.cavaGradientSplit) + (Config.cavaStyle === "bars" ? -2 : 0)
             color: Config.cavaGradientEnabled ? root._colorBot : root._colorTop
             font.family:        Config.fontFamily
             font.pixelSize:     root._asciiGlyphSize
             font.letterSpacing: Config.cavaBarSpacing
             horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignTop
             Behavior on color { ColorAnimation { duration: 300 } }
         }
 
@@ -277,7 +288,7 @@ Item {
         radius: Config.islandRadius
         color: "white"
         opacity: 0
-        layer.enabled: true
+        layer.enabled: !root._sw
     }
 
     Canvas {
@@ -285,12 +296,17 @@ Item {
         anchors.fill: parent
         visible: Config.cavaIsPaint
         renderStrategy: Canvas.Immediate
-        layer.enabled: visible
-        layer.effect: MultiEffect {
-            maskEnabled: true
-            maskSource: cavaPaintMask
-            maskThresholdMin: 0.5
-            maskSpreadAtMin: 1.0
+        clip: true
+        layer.enabled: visible && !root._sw
+        layer.effect: root._sw ? null : cavaCanvasMaskEffect
+        Component {
+            id: cavaCanvasMaskEffect
+            MultiEffect {
+                maskEnabled: true
+                maskSource: cavaPaintMask
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
+            }
         }
 
         onVisibleChanged: if (visible) requestPaint()
@@ -314,6 +330,21 @@ Item {
             if (!visible) return
             const ctx = getContext("2d")
             ctx.reset()
+            if (root._sw && Config.islandRadius > 0) {
+                const r = Math.min(Config.islandRadius, width / 2, height / 2)
+                ctx.beginPath()
+                ctx.moveTo(r, 0)
+                ctx.lineTo(width - r, 0)
+                ctx.quadraticCurveTo(width, 0, width, r)
+                ctx.lineTo(width, height - r)
+                ctx.quadraticCurveTo(width, height, width - r, height)
+                ctx.lineTo(r, height)
+                ctx.quadraticCurveTo(0, height, 0, height - r)
+                ctx.lineTo(0, r)
+                ctx.quadraticCurveTo(0, 0, r, 0)
+                ctx.closePath()
+                ctx.clip()
+            }
             // The right module mirrors its band data (cava reverse=1), so the
             // horizontal colour ramp must mirror too: end-colour leads and
             // the start-colour trails, keeping both modules symmetric about

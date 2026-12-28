@@ -904,7 +904,7 @@ ShellRoot {
     Process {
         id: lockCavaProc
         command: {
-            const bars = 64
+            const bars = 24
             const maxR = 7
             const cfgPath = "/tmp/qs-lock-cava.ini"
             const lines = [
@@ -1926,7 +1926,7 @@ ShellRoot {
                                             anchors.fill: parent
                                             visible: root._anyPlaying
                                             property var _bars: []
-                                            property int _barCount: 64
+                                            property int _barCount: 24
 
                                             // Watch the root bridge property
                                             Connections {
@@ -1956,9 +1956,9 @@ ShellRoot {
                                                     const angle = (i / _barCount) * Math.PI * 2 - Math.PI / 2
                                                     const barH  = 2 + amp * (maxBarH - 2)   // 2px baseline above disc
                                                     ctx.beginPath()
-                                                    ctx.strokeStyle = Qt.rgba(root.cPrimary.r, root.cPrimary.g, root.cPrimary.b, 0.40 + amp * 1.00)
-                                                    ctx.lineWidth = 1.5
-                                                    ctx.lineCap   = "round"
+                                                    ctx.strokeStyle = Qt.rgba(root.cWc9.r, root.cWc9.g, root.cWc9.b, 1.0).toString()
+                                                    ctx.lineWidth = 5.5
+                                                    ctx.lineCap   = "butt"
                                                     ctx.moveTo(cx + Math.cos(angle) * innerR,            cy + Math.sin(angle) * innerR)
                                                     ctx.lineTo(cx + Math.cos(angle) * (innerR + barH),   cy + Math.sin(angle) * (innerR + barH))
                                                     ctx.stroke()

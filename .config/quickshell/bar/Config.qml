@@ -526,13 +526,9 @@ QtObject {
     //  glyph is picked per band, so the string must grow monotonically in
     //  density/height. Paint presets are drawn live by bar/scripts/cavapaint.js.
     property string cavaStyle
-    readonly property var cavaStyleMap: ({
-        "+mirror.": "⠂⠃⠇⡇⣇⣧⣷⣿",
-        "-mirror.": "⠂⠂⠃⠃⡃⡇⡇⣇",
-        "blocks": "░░▒▒▓▓██",
-        "-dots": "⡀⡄⡆⡇⣇⣧⣷⣿",
-        "+dots": "⣀⣀⣄⣤⣦⣶⣷⣿"
-    })
+    // ASCII presets removed — only Canvas paint styles remain. Kept as an empty
+    // map for backwards compatibility with any external QML readers.
+    readonly property var cavaStyleMap: ({})
     //  Canvas paint styles - keys are the picker labels, values the onPaint
     //  id handled by cavapaint.js. All drawn live from the same per-band
     //  signal: envelope, silhouette, bars and a dot-matrix.
@@ -1088,7 +1084,7 @@ QtObject {
         v = _settings.value("cavaBarSpacing");
         cavaBarSpacing = v;
         v = _settings.value("cavaStyle");
-        cavaStyle = v;
+        cavaStyle = (v && typeof cavaPaintMap[v] !== "undefined") ? v : "mirror";
         v = _settings.value("cavaWaveThickness");
         cavaWaveThickness = v;
         v = _settings.value("cavaWaveSmooth");
