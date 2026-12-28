@@ -144,25 +144,26 @@ ShellRoot {
         // whole bar/ QML tree + enumerates desktop entries), so the old kill-and-
         // restart-every-time made the FIRST toggle after any reload wait that long.
         // Now: reset the sync file to visible:false (atomic, so both processes agree
-        // and inotify always has a live file), then -- if a launcher is already
-        // running AND its own sources (launcher-shell.qml / LauncherWindow.qml) are
-        // not newer than its start time -- leave it alive for an instant toggle.
+        // and inotify always has a live file), then -- if a launcher `qs` process is
+        // already running AND its own sources (launcher-shell.qml / LauncherWindow.qml)
+        // are not newer than its start time -- leave it alive for an instant toggle.
+        // Note: match ONLY `qs` processes (never bare `pgrep -f`), otherwise `pgrep`
+        // self-matches this `bash -c` wrapper and exits early without launching!
         // Only when it is absent, or those sources changed since it booted, do we
-        // force-kill (TERM then KILL, waiting until the slate is clean so a lingering
-        // old instance can't make the respawn no-op) and start exactly one fresh.
+        // force-kill (TERM then KILL, waiting until the slate is clean) and start fresh.
         Quickshell.execDetached(["bash", "-c",
             "S=\"${XDG_RUNTIME_DIR:-/tmp}/hyprcandy-launcher-sync.json\"; " +
             "printf '{\"visible\":false,\"activeTab\":\"launcher\",\"lastTab\":\"launcher\",\"iconMode\":\"emoji\"}' > \"$S.tmp\" && mv -f \"$S.tmp\" \"$S\"; " +
-            "P='quickshell/bar/launcher-shell[.]qml'; " +
             "L=\"$HOME/.config/quickshell/bar/launcher-shell.qml\"; " +
             "W=\"$HOME/.config/quickshell/bar/LauncherWindow.qml\"; " +
-            "PID=\"$(pgrep -f \"$P\" | head -1)\"; " +
+            "find_launcher() { for p in $(pgrep -x qs 2>/dev/null); do [ -r \"/proc/$p/cmdline\" ] && tr '\\0' ' ' < \"/proc/$p/cmdline\" | grep -q 'launcher-shell\\.qml' && echo \"$p\"; done; }; " +
+            "PID=\"$(find_launcher | head -1)\"; " +
             "if [ -n \"$PID\" ] && [ ! \"$L\" -nt \"/proc/$PID\" ] && [ ! \"$W\" -nt \"/proc/$PID\" ]; then exit 0; fi; " +
-            "pkill -f \"$P\" >/dev/null 2>&1 || true; " +
-            "for _ in $(seq 1 30); do pgrep -f \"$P\" >/dev/null || break; sleep 0.1; done; " +
-            "pkill -9 -f \"$P\" >/dev/null 2>&1 || true; " +
-            "for _ in $(seq 1 20); do pgrep -f \"$P\" >/dev/null || break; sleep 0.1; done; " +
-            "exec qs -p \"$L\""])
+            "for p in $(find_launcher); do kill \"$p\" 2>/dev/null || true; done; " +
+            "for _ in $(seq 1 30); do [ -z \"$(find_launcher)\" ] && break; sleep 0.1; done; " +
+            "for p in $(find_launcher); do kill -9 \"$p\" 2>/dev/null || true; done; " +
+            "for _ in $(seq 1 20); do [ -z \"$(find_launcher)\" ] && break; sleep 0.1; done; " +
+            "exec qs -n -p \"$L\""])
     }
 
     // ── Cava hot-reload via /tmp/qs-cava-size ─────────────────────────────

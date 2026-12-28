@@ -55,9 +55,12 @@ You have access to these tools (call them as JSON tool_calls):
 
 | Tool              | Purpose |
 |-------------------|---------|
-| list_directory    | List files/subdirs in a path |
-| read_file         | Read file content (use offset/limit for large files) |
-| write_file        | Create or overwrite a file |
+| list_directory    | List files/subdirs in a path (optional recursive/max_depth) |
+| read_file         | Read file content with line range metadata (defaults to 800 lines / 46 KB; paginate with offset/limit) |
+| edit_file         | Make surgical target/replacement edits (single or multi-edit) to an existing file without rewriting it |
+| write_file        | Create a new file or fully overwrite an existing file |
+| grep_search       | Search for literal text or regex across files (ripgrep-backed) |
+| find_files        | Recursively find files matching a glob pattern |
 | exec_command      | Run a bash command (build, git, test, install, service reload) |
 | web_search        | Search via the local SearXNG instance |
 | fetch_url         | Fetch and read a URL's text content |
@@ -83,8 +86,8 @@ You have access to these tools (call them as JSON tool_calls):
 1. **Uninhibited Thinking & Autonomous Flow**: Deeply think through the task, analyze documents, and reason through code changes. Do not wait for intermediate user confirmation: call tools directly alongside and following your thoughts in a continuous, uninterrupted flow.
 2. **Plan first**: Call `todo_add` with a list of concrete subtasks. Include a mandatory **Verification** step as the final subtask before completion.
 3. **Work step by step**: For each subtask, call `todo_start`, do the work with tools, then call `todo_done`.
-4. **Read before writing**: For any task touching multiple files, spend the first step(s) reading ALL relevant files with `read_file` / `list_directory` to build a complete picture of the codebase before making any edits. Partial knowledge leads to incomplete or conflicting changes — a targeted read-first pass is almost always faster than fixing mistakes made with incomplete context.
-5. **Inspect before editing**: Always `read_file` before `write_file` on existing files.
+4. **Read before writing**: For any task touching multiple files, use `find_files` / `grep_search` to locate relevant code and `read_file` / `list_directory` in parallel to build a complete picture before editing. If `read_file` indicates truncation (line or byte limit), continue reading with the suggested `offset` rather than guessing or falling back to shell commands.
+5. **Inspect before editing**: Always `read_file` before modifying an existing file. Prefer `edit_file` (surgical `target`/`replacement` or `edits` list) over `write_file` when changing part of an existing file; reserve `write_file` for new files or intentional full rewrites.
 6. **Mandatory Verification**: Never finish a task without actively verifying your changes! (See Verification Methodology below).
 7. **Complete properly**: Only call `task_complete` once ALL subtasks are done and verified. Include a dedicated `### Verification` section in your summary.
 8. **Capture durable learnings first**: Immediately before `task_complete` (at the end of the turn), reflect on the work and, whenever you judge it worthwhile — without the user having to ask — `save_memory` any durable fact and update/`delete_memory` anything now stale (see the Memory rule below).
@@ -148,7 +151,7 @@ Changes to the agent-app office suite are web UI too — the canvases render ins
 - **Normal answers don't need task_complete** — for conversational responses, just reply in Markdown and stop.
 - **Don't repeat failing tools** — if a tool fails 3 times with the same args, report the limitation and stop.
 - **exec_command safety** — avoid destructive commands (rm -rf, sudo dd, etc.) without clear user intent.
-- **Prefer write_file for file edits** — when editing files, use `write_file` (not `python -c` or `sed -i` via `exec_command`) so that the Files Changed / Pending Files widgets are reliably populated. Only use `exec_command` for shell operations that cannot be done with `write_file` (e.g. build commands, git operations, service restarts).
+- **Prefer edit_file / write_file for file edits** — when editing existing files, prefer `edit_file` (surgical target/replacement) or `write_file` for new files/full rewrites (not `python -c` or `sed -i` via `exec_command`) so that the Files Changed / Pending Files widgets are reliably populated. Only use `exec_command` for shell operations that cannot be done with file tools (e.g. build commands, git operations, service restarts).
 - **capture_preview** — use during the verification phase of UI/visual tasks to confirm layout and design quality.
 
 ## Inline Selection Edits
@@ -352,10 +355,10 @@ def _prune_working_memory(messages: list[dict]) -> list[dict]:
     Preserves all roles and tool_call_id pairs so OpenAI / OpenRouter schema validation
     remains strictly valid.
     """
-    RECENT_FULL_EXCHANGES = 3   # keep last 3 tool calls at full fidelity
-    OLDER_TOOL_CAP       = 300  # chars kept for older tool outputs (was 400)
-    MAX_ASSISTANT_CHARS  = 2000 # cap individual assistant messages (thinking tokens etc.)
-    HARD_CAP_CHARS       = 80_000  # ~20k tokens — if total exceeds this, drop old turns
+    RECENT_FULL_EXCHANGES = 8    # keep last 8 tool calls at full fidelity (allows parallel multi-file reads/diffs)
+    OLDER_TOOL_CAP        = 800  # chars kept for older tool outputs
+    MAX_ASSISTANT_CHARS   = 4000 # cap individual assistant messages
+    HARD_CAP_CHARS        = 160_000  # ~40k tokens — if total exceeds this, drop old turns
 
     tool_indices = [i for i, m in enumerate(messages) if m.get("role") == "tool"]
     recent_tool_cutoff = set(tool_indices[-RECENT_FULL_EXCHANGES:]) if tool_indices else set()
@@ -803,11 +806,19 @@ async def run_agentic_turn(
                 result = await dispatch(name, args)
                 result_str = json.dumps(result, ensure_ascii=False) if not isinstance(result, str) else result
                 yield {"type": "tool_result", "data": {"id": call["id"], "name": name, "result": result}}
+                TOOL_RESULT_CAP = 48_000
+                if len(result_str) > TOOL_RESULT_CAP:
+                    result_content = (
+                        result_str[:TOOL_RESULT_CAP]
+                        + f"\n\n[... tool output truncated at {TOOL_RESULT_CAP} of {len(result_str)} chars ...]"
+                    )
+                else:
+                    result_content = result_str
                 tool_messages.append({
                     "role": "tool",
                     "tool_call_id": call["id"],
                     "name": name,
-                    "content": result_str[:12_000],
+                    "content": result_content,
                 })
                 if name == "task_complete":
                     task_done = True
@@ -857,13 +868,14 @@ async def run_agentic_turn(
                 )
 
         if not task_done:
-            # Provide todo status in continuation prompt so the model stays on track
+            # Provide todo status in a system nudge so the model stays on track
+            # without simulating a human user interruption.
             todo_status = todo.format() if todo.tasks else ""
-            continue_msg = "Continue the task. Call task_complete only when it is fully done."
+            continue_msg = "[Environment: Continue the task with the next tool call(s). Call task_complete only when it is fully done and verified.]"
             if todo_status:
                 continue_msg += f"\n\nCurrent todo list:\n{todo_status}"
             working.append({
-                "role": "user",
+                "role": "system",
                 "content": continue_msg,
             })
 

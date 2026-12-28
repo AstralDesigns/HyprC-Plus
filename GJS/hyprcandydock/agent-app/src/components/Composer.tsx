@@ -466,6 +466,16 @@ export const Composer: React.FC = () => {
     };
     storeActions.addMessage(store.activeSessionId, userMsg);
 
+    // Snapshot explicit attachments BEFORE clearing UI chips so runConversation
+    // receives them in project_context (fixes Header tab / Sidebar / Composer chips
+    // being wiped before agent-engine reads store.contextFiles/contextImages).
+    const snapshotFiles = allAttachments
+      .filter((a) => a.kind === 'text')
+      .map((a) => ({ path: a.path, name: a.name }));
+    const snapshotImages = allAttachments
+      .filter((a) => a.kind === 'image')
+      .map((a) => ({ path: a.path }));
+
     // Immediately clear staged attachments & context UI upon prompt send so next prompt starts fresh
     setAttachments([]);
     setStore({ contextFiles: [], contextImages: [] });
@@ -484,18 +494,25 @@ export const Composer: React.FC = () => {
       const attachmentContext = (await Promise.all(allAttachments
         .filter((attachment) => attachment.kind === 'text')
         .map(async (attachment) => {
-          const raw = await bridge.readFile(attachment.path);
-          const isTruncated = raw.length > 20000;
-          const content = isTruncated
-            ? raw.slice(0, 20000) + `\n\n[... Note: Attached file "${attachment.name}" is truncated at 20,000 characters to conserve context budget. If you need the rest or full content, use tool: read_file("${attachment.path}", offset, limit) ...]`
-            : raw;
-          return `\n\n[Attached file: ${attachment.name} (full path: ${attachment.path})]\n${content}\n[End attached file]`;
+          try {
+            const raw = await bridge.readFile(attachment.path);
+            const isTruncated = raw.length > 20000;
+            const content = isTruncated
+              ? raw.slice(0, 20000) + `\n\n[... Note: Attached file "${attachment.name}" is truncated at 20,000 characters to conserve context budget. If you need the rest or full content, use tool: read_file("${attachment.path}", offset, limit) ...]`
+              : raw;
+            return `\n\n[Attached file: ${attachment.name} (full path: ${attachment.path})]\n${content}\n[End attached file]`;
+          } catch (err: any) {
+            console.warn('[Composer] Could not read attached file:', attachment.path, err);
+            return `\n\n[Attached file: ${attachment.name} (full path: ${attachment.path}) — could not inline contents; use read_file("${attachment.path}") to inspect.]`;
+          }
         }))).join('');
       const priorHistory = currentSession.messages.map(m => ({ role: m.role, content: m.content }));
       await agentEngine.runConversation(
         store.activeSessionId,
         prompt + attachmentContext,
-        priorHistory
+        priorHistory,
+        undefined,
+        { files: snapshotFiles, images: snapshotImages }
       );
     } catch (e: any) {
       console.error('Inference error:', e);

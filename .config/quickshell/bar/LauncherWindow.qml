@@ -2409,7 +2409,10 @@ Item {
             }
 
             function ensureRuntimeBackend() {
-                if (win.runtimeStarted) return
+                // Guard against overlapping health-check / spawn calls only;
+                // never latch forever so a killed or crashed uvicorn revives
+                // cleanly on the next launcher/agent show.
+                if (runtimeHealthProc.running || runtimeSpawnProc.running) return
                 win.runtimeStarted = true
                 runtimeHealthProc._cb = function(ok) {
                     if (ok) return
@@ -2418,16 +2421,6 @@ Item {
                 }
                 runtimeHealthProc.running = false
                 runtimeHealthProc.running = true
-            }
-
-            Process {
-                id: ollamaStartProc
-                command: [Config.home + "/.config/quickshell/bar/scripts/ollama-service.sh", "start"]
-            }
-
-            Process {
-                id: ollamaStopProc
-                command: [Config.home + "/.config/quickshell/bar/scripts/ollama-service.sh", "stop"]
             }
 
             // ON branch of the toggle: reveal the workspace, warm the runtime and
@@ -2442,8 +2435,6 @@ Item {
                 win.agentMissing = false
                 win.agentEnsureUp()
                 win.ensureRuntimeBackend()
-                ollamaStartProc.running = false
-                ollamaStartProc.running = true
                 win.switchTab("agent")
             }
 
@@ -2463,8 +2454,6 @@ Item {
                     win.agentReady = false
                     win.agentStarting = false
                     win._webClearCache()
-                    ollamaStopProc.running = false
-                    ollamaStopProc.running = true
                     win._maybeTeardownWebEngine()
                     win.switchTab("launcher")
                 }
@@ -3477,6 +3466,9 @@ Item {
                         wsInitProbe.restart()
                         webInitProbe.restart()
                     }
+                    // If wsStateFile already resolved while hidden, warm uvicorn
+                    // on show (health-checked, no-op when already running).
+                    if (win.wsEnabled && win._wsResolved) win.ensureRuntimeBackend()
                     // Keyboard focus comes from the tab-gated mode (Exclusive for
                     // non-web tabs grabs the keyboard on map) plus the
                     // forceActiveFocus() calls below; there is no layershell

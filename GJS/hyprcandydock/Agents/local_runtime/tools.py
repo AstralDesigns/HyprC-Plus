@@ -191,11 +191,13 @@ TOOLS_SCHEMA = [
         "type": "function",
         "function": {
             "name": "list_directory",
-            "description": "List files and subdirectories inside a given directory.",
+            "description": "List files and subdirectories inside a given directory. Optionally recurse with max_depth.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "Directory path to list."}
+                    "path": {"type": "string", "description": "Directory path to list."},
+                    "recursive": {"type": "boolean", "description": "List subdirectories recursively (optional, default false)."},
+                    "max_depth": {"type": "integer", "description": "Max recursion depth when recursive=true (optional, default 2)."},
                 },
                 "required": ["path"],
             },
@@ -205,15 +207,78 @@ TOOLS_SCHEMA = [
         "type": "function",
         "function": {
             "name": "read_file",
-            "description": "Read the text content of a file. Use offset/limit for large files.",
+            "description": "Read the text content of a file with line range metadata. Defaults to up to 800 lines or 46,080 bytes per call; use offset/limit to paginate larger files.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "path": {"type": "string", "description": "Absolute or relative file path."},
-                    "offset": {"type": "integer", "description": "1-based line number to start from (optional)."},
-                    "limit": {"type": "integer", "description": "Max lines to read from offset (optional)."},
+                    "offset": {"type": "integer", "description": "1-based line number to start from (optional, default 1)."},
+                    "limit": {"type": "integer", "description": "Max lines to read from offset (optional, default 800)."},
                 },
                 "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_file",
+            "description": "Make targeted surgical edits to an existing file without rewriting the whole file. Provide either (target, replacement) for one edit, or edits=[{target, replacement}, ...] for multiple non-overlapping edits atomically.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Absolute or relative path to the existing file."},
+                    "target": {"type": "string", "description": "Exact existing text to replace (must match verbatim, including whitespace)."},
+                    "replacement": {"type": "string", "description": "New text to replace target with."},
+                    "edits": {
+                        "type": "array",
+                        "description": "Optional list of {target, replacement} pairs to apply atomically in one call.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "target": {"type": "string"},
+                                "replacement": {"type": "string"},
+                            },
+                            "required": ["target", "replacement"],
+                        },
+                    },
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "grep_search",
+            "description": "Search for a literal string or regex across files in a directory (uses ripgrep if available). Skips .git, node_modules, __pycache__, dist, .venv.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Text or regex pattern to search for."},
+                    "path": {"type": "string", "description": "Directory or file to search in (optional, defaults to workspace)."},
+                    "is_regex": {"type": "boolean", "description": "Treat query as a regex (optional, default false)."},
+                    "case_insensitive": {"type": "boolean", "description": "Case-insensitive search (optional, default false)."},
+                    "include_glob": {"type": "string", "description": "Optional filename glob filter, e.g. '*.qml' or '*.ts'."},
+                    "max_results": {"type": "integer", "description": "Maximum matches to return (optional, default 60)."},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "find_files",
+            "description": "Recursively find files matching a glob pattern (e.g. '*.qml', '*Popup*') in a directory. Skips .git, node_modules, __pycache__, dist, .venv.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string", "description": "Glob pattern to match filenames, e.g. '*.qml' or '*agent*'."},
+                    "path": {"type": "string", "description": "Directory to search in (optional, defaults to workspace)."},
+                    "max_results": {"type": "integer", "description": "Maximum paths to return (optional, default 100)."},
+                },
+                "required": ["pattern"],
             },
         },
     },
@@ -628,22 +693,42 @@ def _resolve_path(path: str) -> Path:
     return p
 
 
-async def list_directory(path: str = ".") -> list[dict]:
+_SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "dist", "build", ".cache"}
+_DEFAULT_READ_LINES = 800
+_MAX_READ_BYTES = 46_080
+
+
+async def list_directory(path: str = ".", recursive: bool = False, max_depth: int = 2) -> list[dict]:
     p = _resolve_path(path)
     if not p.exists():
         raise FileNotFoundError(f"Path does not exist: {path}")
-    items = []
-    for entry in sorted(p.iterdir(), key=lambda e: (not e.is_dir(), e.name.lower())):
+    if not p.is_dir():
+        raise NotADirectoryError(f"Not a directory: {path}. Use read_file to inspect files.")
+    items: list[dict] = []
+
+    def _walk(cur: Path, depth: int) -> None:
         try:
-            stat = entry.stat()
-            items.append({
-                "name": entry.name,
-                "path": str(entry),
-                "isDir": entry.is_dir(),
-                "size": stat.st_size if not entry.is_dir() else 0,
-            })
+            entries = sorted(cur.iterdir(), key=lambda e: (not e.is_dir(), e.name.lower()))
         except PermissionError:
-            pass
+            return
+        for entry in entries:
+            try:
+                is_dir = entry.is_dir()
+                if recursive and is_dir and entry.name in _SKIP_DIRS:
+                    continue
+                stat = entry.stat()
+                items.append({
+                    "name": entry.name,
+                    "path": str(entry),
+                    "isDir": is_dir,
+                    "size": stat.st_size if not is_dir else 0,
+                })
+                if recursive and is_dir and depth < max_depth and len(items) < 500:
+                    _walk(entry, depth + 1)
+            except (PermissionError, OSError):
+                pass
+
+    _walk(p, 1)
     return items
 
 
@@ -651,16 +736,232 @@ async def read_file(path: str, offset: Optional[int] = None, limit: Optional[int
     p = _resolve_path(path)
     if not p.exists():
         raise FileNotFoundError(f"File not found: {path}")
-    text = p.read_text(errors="replace")
-    if offset is not None or limit is not None:
-        lines = text.splitlines(keepends=True)
-        start = max(0, (offset or 1) - 1)
-        end = start + (limit or len(lines))
-        text = "".join(lines[start:end])
-    # Cap at ~50k chars to keep context manageable
-    if len(text) > 50_000:
-        text = text[:50_000] + f"\n\n[... truncated at 50,000 chars, total {len(p.read_bytes())} bytes ...]"
-    return text
+    if p.is_dir():
+        raise IsADirectoryError(f"Path is a directory: {path}. Use list_directory instead.")
+
+    raw_bytes = p.read_bytes()
+    total_bytes = len(raw_bytes)
+    if b"\x00" in raw_bytes[:4096]:
+        return f"[Binary file: {p} ({total_bytes} bytes). Cannot display as text.]"
+
+    full_text = raw_bytes.decode("utf-8", errors="replace")
+    all_lines = full_text.splitlines(keepends=True)
+    total_lines = len(all_lines)
+    if total_lines == 0:
+        return f"Showing empty file {p} (0 lines, 0 bytes)."
+
+    start_idx = max(0, (int(offset) if offset is not None else 1) - 1)
+    if start_idx >= total_lines:
+        return f"[Offset {offset} is past end of file {p} ({total_lines} lines, {total_bytes} bytes).]"
+
+    max_lines = max(1, int(limit)) if limit is not None else _DEFAULT_READ_LINES
+    end_idx = min(total_lines, start_idx + max_lines)
+
+    # Apply byte cap cleanly on line boundaries (never chop mid-line when avoidable)
+    chunks: list[str] = []
+    byte_acc = 0
+    truncated_by_bytes = False
+    actual_end_idx = start_idx
+    for idx in range(start_idx, end_idx):
+        ln = all_lines[idx]
+        ln_bytes = len(ln.encode("utf-8", errors="replace"))
+        if chunks and byte_acc + ln_bytes > _MAX_READ_BYTES:
+            truncated_by_bytes = True
+            break
+        chunks.append(ln)
+        byte_acc += ln_bytes
+        actual_end_idx = idx + 1
+
+    body = "".join(chunks)
+    if len(body.encode("utf-8", errors="replace")) > _MAX_READ_BYTES:
+        body = body[:_MAX_READ_BYTES]
+        truncated_by_bytes = True
+
+    start_line = start_idx + 1
+    end_line = max(start_line, actual_end_idx)
+    header = f"Showing lines {start_line}-{end_line} of {total_lines} ({total_bytes} bytes) — {p}\n"
+    if actual_end_idx < total_lines or truncated_by_bytes:
+        reason = "byte limit" if truncated_by_bytes else "line limit"
+        footer = (
+            f"\n[... truncated at {reason} (line {end_line} of {total_lines}). "
+            f'To continue reading, call read_file(path="{p}", offset={end_line + 1}, limit={max_lines}) ...]'
+        )
+        return header + body + footer
+    return header + body
+
+
+async def edit_file(
+    path: str,
+    target: Optional[str] = None,
+    replacement: Optional[str] = None,
+    edits: Optional[list[dict]] = None,
+) -> dict:
+    p = _resolve_path(path)
+    if not p.exists():
+        raise FileNotFoundError(f"File not found: {path}. Use write_file to create new files.")
+    if p.is_dir():
+        raise IsADirectoryError(f"Path is a directory: {path}")
+
+    ops: list[dict] = []
+    if edits is not None:
+        ops = list(edits)
+    elif target is not None:
+        ops = [{"target": target, "replacement": "" if replacement is None else replacement}]
+    else:
+        raise ValueError("edit_file requires either 'target' + 'replacement' or 'edits' list.")
+
+    old_content = p.read_text(errors="replace")
+    new_content = old_content
+    failures: list[str] = []
+    applied = 0
+
+    for i, op in enumerate(ops):
+        t = op.get("target")
+        r = op.get("replacement", "")
+        if not t:
+            failures.append(f"edit[{i}]: empty target string")
+            continue
+        count = new_content.count(t)
+        if count == 0:
+            preview = t[:80].replace("\n", "\\n")
+            failures.append(f"edit[{i}]: target not found ('{preview}')")
+            continue
+        new_content = new_content.replace(t, r)
+        applied += count
+
+    if failures:
+        raise ValueError("edit_file aborted (no changes written): " + "; ".join(failures))
+
+    p.write_text(new_content)
+    additions, deletions = _diff_counts(old_content, new_content)
+    record = {
+        "path": str(p),
+        "old_content": old_content,
+        "new_content": new_content,
+        "is_new": False,
+        "additions": additions,
+        "deletions": deletions,
+        "timestamp": time.time(),
+    }
+    PENDING_EDITS[str(p)] = record
+    _register_turn_edit(str(p), old_content, False, new_content)
+
+    return {
+        "success": True,
+        "path": str(p),
+        "replacements": applied,
+        "additions": additions,
+        "deletions": deletions,
+        "bytes": len(new_content.encode()),
+    }
+
+
+async def grep_search(
+    query: str,
+    path: Optional[str] = None,
+    is_regex: bool = False,
+    case_insensitive: bool = False,
+    include_glob: Optional[str] = None,
+    max_results: int = 60,
+) -> dict:
+    if not query:
+        raise ValueError("grep_search requires a non-empty 'query'.")
+    workspace_root = Path(os.environ.get("HYPRCANDY_WORKSPACE", Path(__file__).resolve().parents[2]))
+    target_path = _resolve_path(path) if path else workspace_root
+    if not target_path.exists():
+        raise FileNotFoundError(f"Search path does not exist: {target_path}")
+
+    max_results = max(1, min(int(max_results or 60), 200))
+    rg = shutil.which("rg")
+    if rg:
+        cmd = [rg, "--line-number", "--no-heading", "--color=never"]
+        if not is_regex:
+            cmd.append("--fixed-strings")
+        if case_insensitive:
+            cmd.append("--ignore-case")
+        if include_glob:
+            cmd.extend(["--glob", include_glob])
+        for skip in _SKIP_DIRS:
+            cmd.extend(["--glob", f"!{skip}/**"])
+        cmd.extend(["--max-count", str(max_results), query, str(target_path)])
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=20)
+        lines = out.decode("utf-8", errors="replace").splitlines()
+        matches = []
+        for ln in lines[:max_results]:
+            # path:line:text
+            parts = ln.split(":", 2)
+            if len(parts) == 3:
+                matches.append({"file": parts[0], "line": parts[1], "text": parts[2][:300]})
+            elif len(parts) == 2 and target_path.is_file():
+                matches.append({"file": str(target_path), "line": parts[0], "text": parts[1][:300]})
+        return {
+            "query": query,
+            "path": str(target_path),
+            "count": len(matches),
+            "truncated": len(lines) > max_results,
+            "matches": matches,
+        }
+
+    # Pure-Python fallback if rg is unavailable
+    import fnmatch
+    flags = re.IGNORECASE if case_insensitive else 0
+    pattern = re.compile(query if is_regex else re.escape(query), flags)
+    matches = []
+    truncated = False
+    files_to_scan = [target_path] if target_path.is_file() else []
+    if not files_to_scan:
+        for root_dir, dirs, files in os.walk(target_path):
+            dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
+            for fn in files:
+                if include_glob and not fnmatch.fnmatch(fn, include_glob):
+                    continue
+                files_to_scan.append(Path(root_dir) / fn)
+    for fp in files_to_scan:
+        if len(matches) >= max_results:
+            truncated = True
+            break
+        try:
+            if fp.stat().st_size > 2_000_000:
+                continue
+            for idx, line in enumerate(fp.read_text(errors="replace").splitlines(), 1):
+                if pattern.search(line):
+                    matches.append({"file": str(fp), "line": str(idx), "text": line[:300]})
+                    if len(matches) >= max_results:
+                        truncated = True
+                        break
+        except OSError:
+            continue
+    return {"query": query, "path": str(target_path), "count": len(matches), "truncated": truncated, "matches": matches}
+
+
+async def find_files(pattern: str, path: Optional[str] = None, max_results: int = 100) -> dict:
+    import fnmatch
+    if not pattern:
+        raise ValueError("find_files requires a non-empty glob 'pattern'.")
+    workspace_root = Path(os.environ.get("HYPRCANDY_WORKSPACE", Path(__file__).resolve().parents[2]))
+    target_path = _resolve_path(path) if path else workspace_root
+    if not target_path.exists():
+        raise FileNotFoundError(f"Search path does not exist: {target_path}")
+
+    max_results = max(1, min(int(max_results or 100), 300))
+    found: list[str] = []
+    truncated = False
+    for root_dir, dirs, files in os.walk(target_path):
+        dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS)
+        for fn in sorted(files):
+            if fnmatch.fnmatch(fn, pattern) or fnmatch.fnmatch(fn.lower(), pattern.lower()):
+                found.append(str(Path(root_dir) / fn))
+                if len(found) >= max_results:
+                    truncated = True
+                    break
+        if truncated:
+            break
+    return {"pattern": pattern, "path": str(target_path), "count": len(found), "truncated": truncated, "files": found}
 
 
 async def write_file(path: str, content: str) -> dict:
@@ -696,7 +997,8 @@ async def write_file(path: str, content: str) -> dict:
 
 
 async def exec_command(command: str, cwd: Optional[str] = None, sandbox: bool = False) -> dict:
-    work_dir = Path(cwd).expanduser() if cwd else Path.home()
+    workspace_default = Path(os.environ.get("HYPRCANDY_WORKSPACE", Path.home()))
+    work_dir = Path(cwd).expanduser() if cwd else workspace_default
 
     # Pre-scan files that might be targeted by the command to capture pre-edit content
     raw_candidates = set()
@@ -889,10 +1191,20 @@ async def exec_command(command: str, cwd: Optional[str] = None, sandbox: bool = 
                 "old_content": (mf["old_content"] or "")[:FILE_CONTENT_CAP],
                 "new_content": (mf["new_content"] or "")[:FILE_CONTENT_CAP],
             })
+        STDOUT_CAP = 16_000
+        STDERR_CAP = 4_000
+        raw_out = result.stdout or ""
+        raw_err = sandbox_note + (result.stderr or "")
+        stdout_out = raw_out if len(raw_out) <= STDOUT_CAP else (
+            raw_out[:STDOUT_CAP] + f"\n[... stdout truncated at {STDOUT_CAP} of {len(raw_out)} chars ...]"
+        )
+        stderr_out = raw_err if len(raw_err) <= STDERR_CAP else (
+            raw_err[:STDERR_CAP] + f"\n[... stderr truncated at {STDERR_CAP} of {len(raw_err)} chars ...]"
+        )
         res_payload = {
             "exitCode": result.returncode,
-            "stdout": result.stdout[:8_000],
-            "stderr": (sandbox_note + (result.stderr or ""))[:2_000],
+            "stdout": stdout_out,
+            "stderr": stderr_out,
             "sandboxed": sandboxed,
         }
         if capped_modified:
@@ -1211,7 +1523,10 @@ async def web_preview_screenshot(path: str = "", url: str = "") -> dict:
 TOOL_FUNCTIONS = {
     "list_directory": list_directory,
     "read_file": read_file,
+    "edit_file": edit_file,
     "write_file": write_file,
+    "grep_search": grep_search,
+    "find_files": find_files,
     "exec_command": exec_command,
     "web_search": web_search,
     "fetch_url": fetch_url,
@@ -1239,7 +1554,13 @@ TOOL_ALIASES = {
     "view_file": "read_file",
     "cat": "read_file",
     "open_file": "read_file",
-    "edit_file": "write_file",
+    "replace_in_file": "edit_file",
+    "patch_file": "edit_file",
+    "search_files": "grep_search",
+    "grep": "grep_search",
+    "ripgrep": "grep_search",
+    "glob": "find_files",
+    "find_by_name": "find_files",
     "save_file": "write_file",
     "create_file": "write_file",
     "run_command": "exec_command",
@@ -1262,11 +1583,26 @@ async def dispatch(name: str, arguments: dict) -> any:
     if canonical_name == "list_directory":
         if "path" not in args:
             args["path"] = args.get("directory") or args.get("dir_path") or args.get("dir") or args.get("folder") or "."
-    elif canonical_name in ("read_file", "write_file"):
+    elif canonical_name in ("read_file", "write_file", "edit_file"):
         if "path" not in args:
             args["path"] = args.get("file_path") or args.get("filepath") or args.get("file") or args.get("target_file") or ""
         if canonical_name == "write_file" and "content" not in args:
             args["content"] = args.get("code") or args.get("text") or args.get("body") or args.get("data") or ""
+        if canonical_name == "edit_file":
+            if "target" not in args and "old_text" in args:
+                args["target"] = args.pop("old_text")
+            if "replacement" not in args and "new_text" in args:
+                args["replacement"] = args.pop("new_text")
+    elif canonical_name == "grep_search":
+        if "query" not in args:
+            args["query"] = args.get("pattern") or args.get("q") or args.get("text") or ""
+        if "path" not in args:
+            args["path"] = args.get("directory") or args.get("dir") or args.get("search_path")
+    elif canonical_name == "find_files":
+        if "pattern" not in args:
+            args["pattern"] = args.get("glob") or args.get("query") or args.get("name") or "*"
+        if "path" not in args:
+            args["path"] = args.get("directory") or args.get("dir") or args.get("search_path")
     elif canonical_name == "exec_command":
         if "command" not in args:
             args["command"] = args.get("cmd") or args.get("script") or args.get("shell_command") or ""

@@ -674,12 +674,17 @@ async def _stream_openai_compat(
     if max_tokens is not None and max_tokens > 0:
         payload["max_tokens"] = max_tokens
 
-    # OpenRouter native deep reasoning / extended thinking
+    # OpenRouter native deep reasoning / extended thinking.
+    # OpenRouter rejects requests that include both reasoning.effort and
+    # reasoning.max_tokens (HTTP 400): send max_tokens when an explicit token
+    # budget (> 0) is chosen, otherwise fall back to effort.
     if "openrouter" in base_url.lower():
         payload["include_reasoning"] = True
-        reas_dict: dict[str, Any] = {"effort": reasoning_effort or "high", "exclude": False}
+        reas_dict: dict[str, Any] = {"exclude": False}
         if reasoning_tokens is not None and reasoning_tokens > 0:
             reas_dict["max_tokens"] = reasoning_tokens
+        else:
+            reas_dict["effort"] = reasoning_effort or "high"
         payload["reasoning"] = reas_dict
 
     # Local Ollama runtime options

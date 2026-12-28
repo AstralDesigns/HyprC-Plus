@@ -316,7 +316,11 @@ export class AgentEngine {
     sessionId: string,
     userPrompt: string,
     history: Array<{ role: 'user' | 'assistant' | 'system' | 'tool'; content: string }>,
-    onToken?: (token: string) => void
+    onToken?: (token: string) => void,
+    explicitAttachments?: {
+      files?: Array<{ path: string; name?: string }>;
+      images?: Array<{ path: string; data?: string }>;
+    }
   ): Promise<void> {
     // A host event can arrive while a previous stream is still unwinding.
     // Give every run an identity so its late callbacks cannot clear the state
@@ -443,13 +447,14 @@ export class AgentEngine {
         .map((file) => `${file.isDir ? '[dir] ' : '[file]'} ${file.path || file.name}${file.size ? ` (${file.size} bytes)` : ''}`)
         .join('\n') || '(project tree is empty; use list_directory with the project root)';
 
-      // Explicit context (files the user attached via the composer's Context
-      // chips) is never gated by contextMode — the user deliberately picked
-      // these, already capped to a handful of files, so they always make it
-      // into the prompt regardless of how much *automatic* project context
-      // the current mode allows.
+      // Explicit context (files the user attached via Header tab menu, Sidebar,
+      // or Composer chips) is never gated by contextMode. Prefer the snapshot
+      // passed from Composer.tsx because the UI clears store.contextFiles
+      // immediately upon send (before runConversation starts).
+      const attachedFiles = explicitAttachments?.files ?? (liveStore.contextFiles || []);
+      const attachedImages = explicitAttachments?.images ?? (liveStore.contextImages || []);
       const explicitContext = await Promise.all(
-        (liveStore.contextFiles || []).slice(0, contextMode === 'full' ? 12 : 6).map(async (file) => {
+        attachedFiles.slice(0, contextMode === 'full' ? 12 : 6).map(async (file) => {
           try {
             const content = await bridge.readFile(file.path);
             const limit = contextMode === 'full' ? 20000 : 8000;
@@ -484,8 +489,8 @@ export class AgentEngine {
           ? `Selected file content:\n${liveStore.selectedFileContent.slice(0, contextMode === 'full' ? 12000 : 2500)}`
           : 'Selected file content: (not loaded)',
         'Do not invent project facts.',
-        (liveStore.contextImages || []).length
-          ? `Image context attached (text model cannot inspect pixels directly): ${liveStore.contextImages.map(image => image.path).join(', ')}`
+        attachedImages.length
+          ? `Image context attached (text model cannot inspect pixels directly): ${attachedImages.map(image => image.path).join(', ')}`
           : '',
         '[End HyprCandy project context]',
       ].join('\n');
