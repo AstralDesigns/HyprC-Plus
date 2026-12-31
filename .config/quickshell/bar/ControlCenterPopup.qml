@@ -1835,7 +1835,7 @@ PanelWindow {
                                          //CCSlider { visible: Config.barMode === "shell"; label:"C.Junction";  from:0;to:90;               value:Config.shellCenterJunctionRadius;  onMoved:function(v){Config.shellCenterJunctionRadius=v} }
 
                                          CCSection { text: "Dimensions" }
-                                         CCSlider { visible: Config.barMode === "shell" || Config.barMode === "fixed"; label:"Shell Pad";   from:4;to:120; stepSize:1;  value:Config.shellArmThickness;         onMoved:function(v){Config.shellArmThickness=v} }
+                                         CCSlider { visible: Config.barMode === "shell" || Config.barMode === "fixed"; label:"Shell Pad";   from:1;to:20; stepSize:1;  value:Config.shellArmThickness;         onMoved:function(v){Config.shellArmThickness=v} }
                                          CCSlider { label:"Bar Pad";    from:0;to:24;  stepSize:1;  value:Config.barPad;    onMoved:function(v){Config.barPad=v} }
                                          CCSlider { label:"Module Height";  from:12;to:30;  stepSize:2;  value:Config.moduleHeight;  onMoved:function(v){Config.moduleHeight=v} }
 

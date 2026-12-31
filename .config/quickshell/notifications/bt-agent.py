@@ -438,7 +438,10 @@ def send_file_dbus(session_bus, mac, file_path):
             path=transfer_path_str
         )
     except Exception as e:
-        emit({"type": "file_send_error", "mac": mac, "filename": filename, "msg": str(e)})
+        msg = str(e)
+        if "ServiceUnknown" in msg or "NameHasNoOwner" in msg:
+            msg = "bluez-obex not running — install `bluez-obex` and enable `obex.service` (systemctl --user enable --now obex)"
+        emit({"type": "file_send_error", "mac": mac, "filename": filename, "msg": msg})
 
 
 def stdin_reader(loop, bt_agent, obex_agent, session_bus):

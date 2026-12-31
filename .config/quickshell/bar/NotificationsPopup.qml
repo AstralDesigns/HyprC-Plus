@@ -61,8 +61,8 @@ Item {
             : ((Config.barMode === "shell" ? (Config.shellArmThickness + Config.outerMarginBottom) : Config.outerMarginBottom) + Config.barHeight + 6)
         anchors { top: !_barAtBottom; bottom: _barAtBottom; left: true }
         margins {
-            top:    _barAtBottom ? 10 : _barGap
-            bottom: _barAtBottom ? _barGapBot : 10
+            top:    _barAtBottom ? 10 : _barGap + 4
+            bottom: _barAtBottom ? _barGapBot + 4 : 10
             left:   Config.barMode === "fixed" ? (Config.shellArmThickness + 6) : Config.barMode === "shell" ? (Config.shellArmThickness + 6) : 6
         }
         implicitWidth:  364

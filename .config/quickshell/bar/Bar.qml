@@ -1103,7 +1103,60 @@ PanelWindow {
                 id: barMenuCol
                 x: 8; y: 8
                 width: barMenuCard.width - 16
-                spacing: 2
+                spacing: 4
+
+                // Bar position section (matches DockWindow right-click popup)
+                Text {
+                    width: parent.width
+                    text: "Bar Position"
+                    font.pixelSize: 10
+                    color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.6)
+                    horizontalAlignment: Text.AlignHCenter
+                    topPadding: 2; bottomPadding: 2
+                }
+                Grid {
+                    width: parent.width
+                    columns: 2
+                    spacing: 4
+                    Repeater {
+                        model: ["top", "bottom"]
+                        delegate: Rectangle {
+                            required property var modelData
+                            readonly property bool _active: Config.barPosition === modelData
+                            width: (barMenuCol.width - 4) / 2
+                            height: 26
+                            radius: 13
+                            color: _barPosMa.containsMouse || _active
+                                   ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b,
+                                             _active ? 0.30 : 0.15)
+                                   : "transparent"
+                            border.width: 1
+                            border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g,
+                                                  Theme.cPrimary.b, 0.25)
+                            Text {
+                                anchors.centerIn: parent
+                                text: modelData.charAt(0).toUpperCase() + modelData.slice(1)
+                                font.pixelSize: 10
+                                color: Theme.cPrimary
+                            }
+                            MouseArea {
+                                id: _barPosMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    bar._hideBarMenu()
+                                    Config.barPosition = modelData
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    width: parent.width
+                    height: 1
+                    color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.2)
+                }
 
                 // One-shot manual hide: unmaps the bar, edge hotspot reveals
                 // it again (no re-hide timer — auto-hide stays in the CC).
@@ -1347,6 +1400,8 @@ PanelWindow {
             const rtL = leftActive ? Math.min(r, Math.max(0, leftH - armT) * 0.66, lWidth / 2) : 0
             const faL = rtL * 0.78
             const fvL = rtL * 0.5
+            // True circular radius for the outer frame-arm corner meeting the left island.
+            const rArmL = leftActive ? Math.min(r, Math.max(0, lWidth - rtL)) : 0
 
             const rightActive = isFixed && (!bar._triRightAhHidden || bar._triRightPinned) && fixedRightRow.implicitWidth > 0
             const rightH = rightActive ? (armT + Config.moduleHeight + Config.barPad) : armT
@@ -1355,6 +1410,8 @@ PanelWindow {
             const rtR = rightActive ? Math.min(r, Math.max(0, rightH - armT) * 0.66, rWidth / 2) : 0
             const faR = rtR * 0.78
             const fvR = rtR * 0.5
+            // True circular radius for the outer frame-arm corner meeting the right island.
+            const rArmR = rightActive ? Math.min(r, Math.max(0, rWidth - rtR)) : 0
 
             const isTop = bar._isTop
             const isBot = bar._isBottom
@@ -1471,8 +1528,8 @@ PanelWindow {
                     } else {
                         ctx.lineTo(rX1, rightH - rtR)
                         ctx.arcTo(rX1, rightH, rX1 + rtR, rightH, rtR)
-                        ctx.lineTo(W - armT - faR, rightH)
-                        ctx.quadraticCurveTo(W - armT, rightH, W - armT, rightH + fvR)
+                        ctx.lineTo(W - armT - rArmR, rightH)
+                        ctx.arcTo(W - armT, rightH, W - armT, rightH + rArmR, rArmR)
                     }
                 } else {
                     ctx.lineTo(W - armT - r, armT)
@@ -1514,8 +1571,8 @@ PanelWindow {
                             ctx.arcTo(rX1, botRightY, rX1, botRightY + sL.rt, sL.rt)
                         }
                     } else {
-                        ctx.lineTo(W - armT, botRightY - fvR)
-                        ctx.quadraticCurveTo(W - armT, botRightY, W - armT - faR, botRightY)
+                        ctx.lineTo(W - armT, botRightY - rArmR)
+                        ctx.arcTo(W - armT, botRightY, W - armT - rArmR, botRightY, rArmR)
                         ctx.lineTo(rX1 + rtR, botRightY)
                         ctx.arcTo(rX1, botRightY, rX1, botRightY + rtR, rtR)
                     }
@@ -1597,8 +1654,8 @@ PanelWindow {
                     } else {
                         ctx.lineTo(lX2, botLeftY + rtL)
                         ctx.arcTo(lX2, botLeftY, lX2 - rtL, botLeftY, rtL)
-                        ctx.lineTo(armT + faL, botLeftY)
-                        ctx.quadraticCurveTo(armT, botLeftY, armT, botLeftY - fvL)
+                        ctx.lineTo(armT + rArmL, botLeftY)
+                        ctx.arcTo(armT, botLeftY, armT, botLeftY - rArmL, rArmL)
                     }
                 } else {
                     ctx.lineTo(armT + r, H - armT)
@@ -1625,8 +1682,8 @@ PanelWindow {
                             ctx.arcTo(lX2, leftH, lX2, leftH - rtL, rtL)
                         }
                     } else {
-                        ctx.lineTo(armT, leftH + fvL)
-                        ctx.quadraticCurveTo(armT, leftH, armT + faL, leftH)
+                        ctx.lineTo(armT, leftH + rArmL)
+                        ctx.arcTo(armT, leftH, armT + rArmL, leftH, rArmL)
                         ctx.lineTo(lX2 - rtL, leftH)
                         ctx.arcTo(lX2, leftH, lX2, leftH - rtL, rtL)
                     }
@@ -1661,8 +1718,8 @@ PanelWindow {
                     } else {
                         ctx.lineTo(lX2, leftH - rtL)
                         ctx.arcTo(lX2, leftH, lX2 - rtL, leftH, rtL)
-                        ctx.lineTo(armT + faL, leftH)
-                        ctx.quadraticCurveTo(armT, leftH, armT, leftH + fvL)
+                        ctx.lineTo(armT + rArmL, leftH)
+                        ctx.arcTo(armT, leftH, armT, leftH + rArmL, rArmL)
                     }
                 } else {
                     ctx.moveTo(armT + r, armT)
@@ -1692,8 +1749,8 @@ PanelWindow {
                             ctx.arcTo(lX2, botLeftY, lX2, botLeftY + rtL, rtL)
                         }
                     } else {
-                        ctx.lineTo(armT, botLeftY - fvL)
-                        ctx.quadraticCurveTo(armT, botLeftY, armT + faL, botLeftY)
+                        ctx.lineTo(armT, botLeftY - rArmL)
+                        ctx.arcTo(armT, botLeftY, armT + rArmL, botLeftY, rArmL)
                         ctx.lineTo(lX2 - rtL, botLeftY)
                         ctx.arcTo(lX2, botLeftY, lX2, botLeftY + rtL, rtL)
                     }
@@ -1787,8 +1844,8 @@ PanelWindow {
                     } else {
                         ctx.lineTo(rX1, botRightY + rtR)
                         ctx.arcTo(rX1, botRightY, rX1 + rtR, botRightY, rtR)
-                        ctx.lineTo(W - armT - faR, botRightY)
-                        ctx.quadraticCurveTo(W - armT, botRightY, W - armT, botRightY - fvR)
+                        ctx.lineTo(W - armT - rArmR, botRightY)
+                        ctx.arcTo(W - armT, botRightY, W - armT, botRightY - rArmR, rArmR)
                     }
                 } else {
                     ctx.lineTo(W - armT - r, H - armT)
@@ -1827,8 +1884,8 @@ PanelWindow {
                             ctx.arcTo(rX1, rightH, rX1, rightH - sL.rt, sL.rt)
                         }
                     } else {
-                        ctx.lineTo(W - armT, rightH + fvR)
-                        ctx.quadraticCurveTo(W - armT, rightH, W - armT - faR, rightH)
+                        ctx.lineTo(W - armT, rightH + rArmR)
+                        ctx.arcTo(W - armT, rightH, W - armT - rArmR, rightH, rArmR)
                         ctx.lineTo(rX1 + rtR, rightH)
                         ctx.arcTo(rX1, rightH, rX1, rightH - rtR, rtR)
                     }
