@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { MermaidDiagram } from './MermaidDiagram';
 import { CodeBlock } from './CodeBlock';
 import { diffLines, isDiffLang } from './DiffCode';
 import { storeActions } from '../store';
 import { getMediaUrl } from '../utils/media';
+
+const MermaidDiagram = React.lazy(() => import('./MermaidDiagram').then(m => ({ default: m.MermaidDiagram })));
 
 interface Heading { level: number; text: string; slug: string }
 
@@ -139,7 +140,11 @@ export const MarkdownPreview: React.FC<{ content: string; filePath?: string }> =
             code({ node, className, children, ...props }: any) {
               const match = /language-(\w+)/.exec(className || '');
               if (match && match[1] === 'mermaid') {
-                return <MermaidDiagram code={String(children).replace(/\n$/, '')} />;
+                return (
+                  <React.Suspense fallback={null}>
+                    <MermaidDiagram code={String(children).replace(/\n$/, '')} />
+                  </React.Suspense>
+                );
               }
               if (isDiffLang(match?.[1])) {
                 return <code className="md-diff">{diffLines(String(children))}</code>;

@@ -29,7 +29,9 @@ import {
 import { bridge } from '../bridge';
 import { getStore, setStore, storeActions, useStoreSelector } from '../store';
 import { getMediaUrl } from '../utils/media';
-import { OfficeMiniPreview, officePreviewKind } from './office/OfficeMiniPreview';
+import { officePreviewKind } from './office/officeTypes';
+
+const OfficeMiniPreview = React.lazy(() => import('./office/OfficeMiniPreview').then(m => ({ default: m.OfficeMiniPreview })));
 
 export interface WorkspaceFileDialogOptions {
   title?: string;
@@ -1339,7 +1341,9 @@ export const WorkspaceFileDialog: React.FC = () => {
                   <span>{selectedEntry.name}</span>
                   <span>{formatSize(selectedEntry.size)}</span>
                 </div>
-                <OfficeMiniPreview path={selectedEntry.path} ext={selectedExt} size={selectedEntry.size} />
+                <React.Suspense fallback={null}>
+                  <OfficeMiniPreview path={selectedEntry.path} ext={selectedExt} size={selectedEntry.size} />
+                </React.Suspense>
               </div>
             ) : (
               <div className="ws-fd-preview-text-wrap">

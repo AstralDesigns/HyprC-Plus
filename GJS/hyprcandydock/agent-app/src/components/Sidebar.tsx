@@ -41,7 +41,9 @@ import { fileStatusClass, fileStatusLetter, buildFolderStatus } from '../utils/g
 import { FileIcon } from '../utils/fileIcons';
 import { RenameDialog } from './RenameDialog';
 import { getMediaUrl } from '../utils/media';
-import { OfficeMiniPreview, officePreviewKind } from './office/OfficeMiniPreview';
+import { officePreviewKind } from './office/officeTypes';
+
+const OfficeMiniPreview = React.lazy(() => import('./office/OfficeMiniPreview').then(m => ({ default: m.OfficeMiniPreview })));
 import { ConflictConfirmDialog } from './ConflictConfirmDialog';
 import { detectCopyMoveConflicts, runCopyMove, type CopyMoveConflict, type OpEntry } from '../utils/fileOps';
 
@@ -1545,7 +1547,9 @@ export const Sidebar: React.FC = () => {
                 <span>{previewEntry.name}</span>
                 <span>{formatSize(previewEntry.size)}</span>
               </div>
-              <OfficeMiniPreview path={previewEntry.path} ext={previewExt} size={previewEntry.size} />
+              <React.Suspense fallback={null}>
+                <OfficeMiniPreview path={previewEntry.path} ext={previewExt} size={previewEntry.size} />
+              </React.Suspense>
             </div>
           ) : (
             <div className="ws-fd-preview-text-wrap">

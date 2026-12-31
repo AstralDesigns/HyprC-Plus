@@ -40,18 +40,20 @@ export const CodeBlock: React.FC<CodeBlockProps> = ({ code, lang }) => {
   const theme = store.monacoTheme === 'matugen' || !store.monacoTheme ? 'matugen' : store.monacoTheme;
   const label = (lang || 'text').toLowerCase();
 
-  // Lazy-mount: only spin up a Monaco model once the block is near the viewport.
+  // Viewport-gated mount: spin up a Monaco model only while near the viewport
+  // and dispose it when scrolled far out of view, so long chats/docs with many
+  // code blocks hold only ~1-2 live Monaco instances instead of dozens.
   React.useEffect(() => {
-    if (mounted) return;
     const el = wrapRef.current;
     if (!el) return;
     if (typeof IntersectionObserver === 'undefined') { setMounted(true); return; }
     const io = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) { setMounted(true); io.disconnect(); }
-    }, { rootMargin: '200px' });
+      const visible = entries.some((e) => e.isIntersecting);
+      setMounted(visible);
+    }, { rootMargin: '400px' });
     io.observe(el);
     return () => io.disconnect();
-  }, [mounted]);
+  }, []);
 
   const onMount: OnMount = (editor, monaco) => {
     try { editor.updateOptions({ readOnly: true, domReadOnly: true }); } catch { /* noop */ }

@@ -35,8 +35,8 @@ interface PrinterInfo { name: string; uri?: string; state?: string }
 const MEDIA_ASPECT: Record<string, number> = { A3: 1.4142, A4: 1.4142, A5: 1.4142, Letter: 1.2941, Legal: 1.7143 };
 const MEDIA_LABEL: Record<string, string> = { default: 'Device default', A3: 'A3', A4: 'A4', A5: 'A5', Letter: 'Letter', Legal: 'Legal' };
 
-export const OfficePrintDialog: React.FC = () => {
-  const [req, setReq] = useState<PrintRequest | null>(null);
+export const OfficePrintDialog: React.FC<{ initialRequest?: PrintRequest | null }> = ({ initialRequest = null }) => {
+  const [req, setReq] = useState<PrintRequest | null>(initialRequest);
   const [printers, setPrinters] = useState<PrinterInfo[]>([]);
   const [printer, setPrinter] = useState('');
   const [scanning, setScanning] = useState(false);
@@ -97,6 +97,10 @@ export const OfficePrintDialog: React.FC = () => {
     window.addEventListener('office:print', onReq);
     return () => window.removeEventListener('office:print', onReq);
   }, []);
+
+  useEffect(() => {
+    if (initialRequest) setReq(initialRequest);
+  }, [initialRequest]);
 
   useEffect(() => { if (req) void scan(); /* eslint-disable-next-line */ }, [req !== null]);
 

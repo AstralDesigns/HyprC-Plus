@@ -2,6 +2,8 @@
 //@ pragma Env QT_QPA_PLATFORMTHEME=qt6ct
 //@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
 //@ pragma Env QS_NO_RELOAD_POPUP=1
+//@ pragma Env MALLOC_ARENA_MAX=2
+//@ pragma Env MALLOC_TRIM_THRESHOLD_=65536
 
 // ── WebEngine GPU / hardware-acceleration policy ───────────────────────────
 // Ported from the GJS launcher's hybrid-graphics handling, reworked for
@@ -24,7 +26,7 @@
 // Chromium compositor; the web content's GL path is governed only by the
 // --use-gl/--use-angle flags (absent here = Chromium's own default). Kept at
 // opengl (no spaces -- "KEY = val" would set a malformed var and do nothing).
-//@ pragma Env QT_QUICK_BACKEND=opengl
+//@ pragma Env QT_QUICK_BACKEND=software
 // //@ pragma Env QSG_RHI_BACKEND=vulkan
 //
 // Flags: gpu-rasterization + ignore-gpu-blocklist keep the hardware path;
@@ -301,17 +303,51 @@ ShellRoot {
         function onOpened() { NotificationsState.dismissTransientToasts() }
     }
 
+    // Control Center stays preloaded (matches shell-old.qml) so opening it is instant.
     Loader { id: controlCenterLoader; active: true; asynchronous: !ControlCenterState.visible; source: "ControlCenterPopup.qml" }
+    // ── On-demand heavy popups (unload after close animation completes) ────
+    Timer {
+        id: _smUnloadGrace
+        interval: 300
+        repeat: false
+        onTriggered: if (typeof gc === "function") gc()
+    }
+    Timer {
+        id: _menuUnloadGrace
+        interval: 300
+        repeat: false
+        onTriggered: if (typeof gc === "function") gc()
+    }
+    Connections {
+        target: SystemMonitorPopupState
+        function onVisibleChanged() {
+            if (SystemMonitorPopupState.visible || SystemMonitorPopupState.widgetVisible) _smUnloadGrace.stop()
+            else _smUnloadGrace.restart()
+        }
+        function onWidgetVisibleChanged() {
+            if (SystemMonitorPopupState.visible || SystemMonitorPopupState.widgetVisible) _smUnloadGrace.stop()
+            else _smUnloadGrace.restart()
+        }
+    }
+    Connections {
+        target: StartMenuState
+        function onMenuVisibleChanged() {
+            if (StartMenuState.menuVisible) _menuUnloadGrace.stop()
+            else _menuUnloadGrace.restart()
+        }
+    }
     Loader { active: LicenseState.activated && (WeatherPopupState.visible || WeatherPopupState.widgetVisible); source: "WeatherPopup.qml" }
-    // Preloaded like the control centre: opening the monitor must not pay the
-    // QML compile/instantiation burst on the open click (measured ~25% CPU for
-    // ~1.5s); async incubation at boot spreads it. Polls stay gated on _active.
-    Loader { id: sysmonLoader; active: LicenseState.activated; asynchronous: !(SystemMonitorPopupState.visible || SystemMonitorPopupState.widgetVisible); source: "SystemMonitorPopup.qml" }
+    Loader {
+        id: sysmonLoader
+        active: LicenseState.activated && (SystemMonitorPopupState.visible || SystemMonitorPopupState.widgetVisible || _smUnloadGrace.running)
+        source: "SystemMonitorPopup.qml"
+    }
     Loader { active: LicenseState.activated && (NotificationsState.historyVisible || NotificationsState.toastStackAlive); source: "NotificationsPopup.qml" }
-    // Preloaded like the control centre: the popup's processes and fused sync
-    // stay gated on StartMenuState.menuVisible, so this only moves the QML
-    // instantiation cost off the open click.
-    Loader { id: startMenuLoader; active: true; asynchronous: !StartMenuState.menuVisible; source: "StartMenuPopup.qml" }
+    Loader {
+        id: startMenuLoader
+        active: StartMenuState.menuVisible || _menuUnloadGrace.running
+        source: "StartMenuPopup.qml"
+    }
     Loader { active: LicenseState.activated && ScreenshotPopupState.visible; source: "ScreenshotPopup.qml" }
     Loader { active: LicenseState.activated && RecorderPopupState.visible; source: "RecorderPopup.qml" }
     Loader { active: LicenseState.activated && CaptureMenuState.visible; source: "CaptureMenuPopup.qml" }

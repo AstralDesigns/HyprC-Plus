@@ -6,7 +6,8 @@ import { bridge } from './bridge';
 import { EXTENSION_LANGUAGE_MAP } from './utils/monacoLanguages';
 import { fetchGitStatus, GitFileStatus } from './utils/gitStatus';
 import type { SelectionRef } from './utils/editorClipboard';
-import { importOfficeBytes, importSpreadsheetMeta, importDocumentRich, encodeOfficeBytes, encodeOfficeText, decodeOfficeText, isBinaryOfficePath, arrayBufferToBase64, type SheetRenderMap, type DocDeckTheme } from './components/office/officeInterop';
+import { isBinaryOfficePath, encodeOfficeText, decodeOfficeText, arrayBufferToBase64 } from './components/office/officeTypes';
+import type { SheetRenderMap, DocDeckTheme } from './components/office/officeInterop';
 
 /** A print job request handed from a canvas to the global OfficePrintDialog. */
 export interface PrintRequest {
@@ -1921,6 +1922,7 @@ export const storeActions = {
       const kind = officeKindOf(pane.type);
       let res: any;
       if (kind) {
+        const { encodeOfficeBytes } = await import('./components/office/officeInterop');
         const bytes = await encodeOfficeBytes(kind, pane.content, pane.path);
         res = bytes
           ? await bridge.writeBinaryFile(pane.path, arrayBufferToBase64(bytes.buffer as ArrayBuffer), pane.sudoPassword)
@@ -1972,6 +1974,7 @@ export const storeActions = {
     try {
       let res: any;
       if (kind) {
+        const { encodeOfficeBytes } = await import('./components/office/officeInterop');
         const bytes = await encodeOfficeBytes(kind, pane.content, newPath);
         res = bytes
           ? await bridge.writeBinaryFile(newPath, arrayBufferToBase64(bytes.buffer as ArrayBuffer))
@@ -2356,6 +2359,7 @@ export const storeActions = {
       // (mammoth / SheetJS) rather than read as raw bytes.
       if (officeKind && isBinaryOfficePath(filePath, officeKind)) {
         try {
+          const { importDocumentRich, importOfficeBytes, importSpreadsheetMeta } = await import('./components/office/officeInterop');
           if (officeKind === 'document') {
             // Read the .docx's own fonts/colour once so the page paints like the
             // source; the editable master stays the plain HTML mammoth returns.

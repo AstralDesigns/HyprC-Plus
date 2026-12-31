@@ -23,17 +23,20 @@ import {
 } from 'lucide-react';
 import { useStoreSelector, storeActions, getStore } from '../store';
 import { MediaGallery } from './MediaGallery';
-import { MarkdownPreview } from './MarkdownPreview';
 import { WebPreview } from './WebPreview';
 import { bridge } from '../bridge';
 import { registerMonacoThemes, applyMatugenThemeNow } from '../utils/monacoThemes';
 import { registerCustomLanguages, attachDiagnostics } from '../utils/monacoLanguages';
 import { getMediaUrl } from '../utils/media';
 import { setEditorCopy } from '../utils/editorClipboard';
-import { DocumentCanvas } from './office/DocumentCanvas';
-import { SpreadsheetCanvas } from './office/SpreadsheetCanvas';
-import { PdfCanvas } from './office/PdfCanvas';
 import './office/office.css';
+
+// Lazy-load optional heavy canvas renderers (office/PDF/markdown+mermaid) so
+// they only enter memory when the user actually opens a matching tab.
+const MarkdownPreview = React.lazy(() => import('./MarkdownPreview').then(m => ({ default: m.MarkdownPreview })));
+const DocumentCanvas = React.lazy(() => import('./office/DocumentCanvas').then(m => ({ default: m.DocumentCanvas })));
+const SpreadsheetCanvas = React.lazy(() => import('./office/SpreadsheetCanvas').then(m => ({ default: m.SpreadsheetCanvas })));
+const PdfCanvas = React.lazy(() => import('./office/PdfCanvas').then(m => ({ default: m.PdfCanvas })));
 
 /**
  * Find-widget carry + cross-file navigation.
@@ -943,7 +946,9 @@ export const Canvas: React.FC = () => {
                   </div>
                 )}
                 {showMdPreview ? (
-                  <MarkdownPreview content={pane.content} filePath={pane.path} />
+                  <React.Suspense fallback={null}>
+                    <MarkdownPreview content={pane.content} filePath={pane.path} />
+                  </React.Suspense>
                 ) : showDiff ? (
                   <DiffEditor
                     // Same dispose-race concern as DiffWidget: a repeated
@@ -1343,15 +1348,27 @@ export const Canvas: React.FC = () => {
         }
 
         if (pane.type === 'document') {
-          return <DocumentCanvas key={pane.id} pane={pane} />;
+          return (
+            <React.Suspense fallback={null}>
+              <DocumentCanvas key={pane.id} pane={pane} />
+            </React.Suspense>
+          );
         }
 
         if (pane.type === 'spreadsheet') {
-          return <SpreadsheetCanvas key={pane.id} pane={pane} />;
+          return (
+            <React.Suspense fallback={null}>
+              <SpreadsheetCanvas key={pane.id} pane={pane} />
+            </React.Suspense>
+          );
         }
 
         if (pane.type === 'pdf') {
-          return <PdfCanvas key={pane.id} pane={pane} />;
+          return (
+            <React.Suspense fallback={null}>
+              <PdfCanvas key={pane.id} pane={pane} />
+            </React.Suspense>
+          );
         }
 
         if (pane.type === 'image-gallery') {

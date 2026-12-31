@@ -18,10 +18,11 @@ import { selectionRangeLabel, type SelectionRef } from '../utils/editorClipboard
 import { agentEngine } from '../engine/agent-engine';
 import { ImageLightboxModal } from './ImageLightboxModal';
 import { PromptContextMenu } from './PromptContextMenu';
-import { MermaidDiagram } from './MermaidDiagram';
 import { CodeBlock } from './CodeBlock';
 import { diffLines, isDiffLang } from './DiffCode';
-import { DiffPreviewModal } from './DiffPreviewModal';
+
+const MermaidDiagram = React.lazy(() => import('./MermaidDiagram').then(m => ({ default: m.MermaidDiagram })));
+const DiffPreviewModal = React.lazy(() => import('./DiffPreviewModal').then(m => ({ default: m.DiffPreviewModal })));
 
 /* ── Empty chat screen ──────────────────────────────────────────────── */
 const EmptyChatScreen: React.FC = () => (
@@ -467,7 +468,11 @@ const renderMarkdown = (content: string, summaryMode?: boolean | string, selecti
             const lang = match ? match[1] : '';
 
             if (lang === 'mermaid') {
-              return <MermaidDiagram code={String(children).replace(/\n$/, '')} />;
+              return (
+                <React.Suspense fallback={null}>
+                  <MermaidDiagram code={String(children).replace(/\n$/, '')} />
+                </React.Suspense>
+              );
             }
 
             // Standard diff coloring, shared with the canvas markdown preview.
@@ -666,10 +671,12 @@ const FilesChangedWidget: React.FC<{
       </div>
 
       {showPreviewModal && (
-        <DiffPreviewModal
-          diffs={diffs}
-          onClose={() => setShowPreviewModal(false)}
-        />
+        <React.Suspense fallback={null}>
+          <DiffPreviewModal
+            diffs={diffs}
+            onClose={() => setShowPreviewModal(false)}
+          />
+        </React.Suspense>
       )}
     </>
   );

@@ -5,15 +5,17 @@ import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { Canvas } from './components/Canvas';
 import { ChatPanel } from './components/ChatPanel';
-import { ModelManager } from './components/ModelManager';
-import { ProfileModal } from './components/ProfileModal';
-import { MemoryPanel } from './components/MemoryPanel';
-import { TerminalPanel } from './components/TerminalPanel';
 import { PasswordPromptDialog } from './components/PasswordPromptDialog';
 import { WorkspaceFileDialog } from './components/WorkspaceFileDialog';
 import { NewFileDialog } from './components/office/NewFileDialog';
-import { OfficePrintDialog } from './components/office/OfficePrintDialog';
 import { agentEngine } from './engine/agent-engine';
+
+// Lazy-load heavy panels/modals so startup only parses core editor + chat UI.
+const ModelManager = React.lazy(() => import('./components/ModelManager').then(m => ({ default: m.ModelManager })));
+const ProfileModal = React.lazy(() => import('./components/ProfileModal').then(m => ({ default: m.ProfileModal })));
+const MemoryPanel = React.lazy(() => import('./components/MemoryPanel').then(m => ({ default: m.MemoryPanel })));
+const TerminalPanel = React.lazy(() => import('./components/TerminalPanel').then(m => ({ default: m.TerminalPanel })));
+const OfficePrintDialog = React.lazy(() => import('./components/office/OfficePrintDialog').then(m => ({ default: m.OfficePrintDialog })));
 
 interface ErrorBoundaryProps { children: ReactNode; }
 interface ErrorBoundaryState { hasError: boolean; error: Error | null; }
@@ -95,6 +97,23 @@ class AppErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState>
 export const App: React.FC = () => {
   const [store] = useStore();
   const appRootRef = useRef<HTMLDivElement>(null);
+  // Defer mounting xterm.js + PTY terminal until first open; keep mounted
+  // afterwards so live shell sessions survive hide/show.
+  const [terminalMounted, setTerminalMounted] = useState(() => !!store.terminalVisible);
+  useEffect(() => {
+    if (store.terminalVisible && !terminalMounted) setTerminalMounted(true);
+  }, [store.terminalVisible, terminalMounted]);
+  // Lazily mount OfficePrintDialog only once an `office:print` event fires, so
+  // SheetJS/officeInterop stays completely unloaded during normal coding sessions.
+  const [pendingPrint, setPendingPrint] = useState<any>(null);
+  useEffect(() => {
+    const onPrint = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail) setPendingPrint(detail);
+    };
+    window.addEventListener('office:print', onPrint);
+    return () => window.removeEventListener('office:print', onPrint);
+  }, []);
   // ── FOUC gate ────────────────────────────────────────────────────────────
   // Hold the app invisible until the durable store state is present.
   // When agent_loopback_server pre-injects __hyprcandyPendingStoreState,
@@ -568,16 +587,22 @@ export const App: React.FC = () => {
             <ChatPanel />
           </aside>
 
-          <TerminalPanel />
+          {terminalMounted && (
+            <React.Suspense fallback={null}>
+              <TerminalPanel />
+            </React.Suspense>
+          )}
         </div>
 
-        <ModelManager />
-        <ProfileModal />
-        <MemoryPanel />
+        <React.Suspense fallback={null}>
+          {store.modelManagerOpen && <ModelManager />}
+          {store.profileOpen && <ProfileModal />}
+          {store.memoryPanelOpen && <MemoryPanel />}
+          {pendingPrint && <OfficePrintDialog initialRequest={pendingPrint} />}
+        </React.Suspense>
         <PasswordPromptDialog />
         <WorkspaceFileDialog />
         <NewFileDialog />
-        <OfficePrintDialog />
       </div>
     </AppErrorBoundary>
   );

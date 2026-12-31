@@ -379,10 +379,8 @@ Item {
                     cachePath: Config.home + "/.cache/hyprcandy/webengine"
                     httpCacheType: WebEngineProfile.DiskHttpCache
                     persistentCookiesPolicy: WebEngineProfile.ForcePersistentCookies
-                    // Bound the on-disk HTTP cache so it cannot grow without limit;
-                    // Qt prunes toward this ceiling automatically. 128 MiB is ample
-                    // for SearXNG + a handful of sites and keeps the cache small.
-                    httpCacheMaximumSize: 128 * 1024 * 1024
+                    // Bound the on-disk HTTP cache tightly to reduce disk + mmap footprint.
+                    httpCacheMaximumSize: 32 * 1024 * 1024
                 }
             }
             property WebEngineProfile webProfile: null
@@ -1601,13 +1599,58 @@ Item {
             function _syncViewVisibility() {
                 var t = win._activeTabObj()
                 var activeId = t ? t._id : -1
+                var onWeb = (win.visible && win.tab === "websearch")
                 for (var i = 0; i < win.webTabs.length; i++) {
-                    var v = win._views[win.webTabs[i]._id]
-                    if (v) v.visible = (win.webTabs[i]._id === activeId
-                                        && win.tab === "websearch")
+                    var tid = win.webTabs[i]._id
+                    var v = win._views[tid]
+                    if (!v) continue
+                    var isActive = (tid === activeId && win.tab === "websearch")
+                    v.visible = isActive
+                    if (isActive && onWeb && v.lifecycleState !== WebEngineView.LifecycleState.Active) {
+                        try { v.lifecycleState = WebEngineView.LifecycleState.Active } catch (_) {}
+                    }
                 }
                 var av = activeId >= 0 ? (win._views[activeId] || null) : null
                 if (av !== win.activeView) win._setActiveView(av)
+                // Schedule background-tab hibernation (safe for audio/video playback).
+                if (Object.keys(win._views).length > 0) webFreezeTimer.restart()
+            }
+            // Freeze non-visible, non-audible websearch tabs after a short grace
+            // period so Chromium suspends JS timers/GC and reclaims memory without
+            // reloading the page on return. Tabs playing audio or holding a live
+            // <video>/<audio> element (even paused) stay Active so streams survive.
+            Timer {
+                id: webFreezeTimer
+                interval: 45000
+                repeat: false
+                onTriggered: win._freezeInactiveWebViews()
+            }
+            function _freezeInactiveWebViews() {
+                var t = win._activeTabObj()
+                var activeId = (win.visible && win.tab === "websearch" && t) ? t._id : -1
+                var probe = "(function(){try{var vs=document.querySelectorAll('video,audio');"
+                          + "for(var i=0;i<vs.length;i++){var x=vs[i];"
+                          + "if(!x.ended&&(x.currentSrc||x.src))return true}return false"
+                          + "}catch(_){return false}})()"
+                var ids = Object.keys(win._views)
+                for (var i = 0; i < ids.length; i++) {
+                    var idNum = Number(ids[i])
+                    if (idNum === activeId) continue
+                    var v = win._views[ids[i]]
+                    if (!v || v.recentlyAudible) continue
+                    if (v.lifecycleState === WebEngineView.LifecycleState.Frozen) continue
+                    ;(function(view, vid) {
+                        try {
+                            view.runJavaScript(probe, function(hasMedia) {
+                                if (hasMedia || view.recentlyAudible) return
+                                var cur = win._activeTabObj()
+                                var curActive = (win.visible && win.tab === "websearch" && cur) ? cur._id : -1
+                                if (vid === curActive) return
+                                try { view.lifecycleState = WebEngineView.LifecycleState.Frozen } catch (_) {}
+                            })
+                        } catch (_) {}
+                    })(v, idNum)
+                }
             }
             function _syncActiveView() { Qt.callLater(function () { win._syncViewVisibility() }) }
 
@@ -2633,7 +2676,24 @@ Item {
                 }
             }
             function ensureGlyphData() {
+                glyphIdleRelease.stop()
                 if (!win.glyphReady && !glyphProc.running) glyphProc.running = true
+            }
+            // Drop the parsed 1.2 MB glyphData.json (~8-15 MB V4 heap) after the
+            // Icons tab has been unused for 60s; reloads transparently on re-entry.
+            Timer {
+                id: glyphIdleRelease
+                interval: 60000
+                repeat: false
+                onTriggered: {
+                    if (win.visible && win.tab === "emoji") return
+                    if (!win.glyphReady) return
+                    win.emojiAll = []
+                    win.emojiGroups = []
+                    win.nerdCats = []
+                    win.glyphReady = false
+                    if (typeof gc === "function") gc()
+                }
             }
 
             // GJS _filterEmoji parity: query searches every group/category,
@@ -3409,6 +3469,7 @@ Item {
                 win._addToOpen = false
                 if (id === "clipboard") ClipboardState.refresh()
                 if (id === "emoji") win.ensureGlyphData()
+                else if (win.glyphReady) glyphIdleRelease.restart()
                 if (id === "websearch" && win.webEnabled) win.webEnsureUp()
                 if (id === "agent") win.agentEnsureUp()
                 win.syncWebSurface()
@@ -3455,6 +3516,8 @@ Item {
             onVisibleChanged: {
                 if (visible) {
                     idleCacheTrim.stop()
+                    webFreezeTimer.restart()
+                    if (win.tab === "emoji") glyphIdleRelease.stop()
                     // First show of the (now persistent) window: resolve the
                     // startup policies and warm any enabled backend. Deferred here
                     // rather than Component.onCompleted so a hidden-at-boot window
@@ -3498,10 +3561,11 @@ Item {
                 else {
                     win.webSaveActive(); win.webSaveTabsState()
                     // Hidden = idle: start the cooldown after which the bounded HTTP
-                    // disk cache is reclaimed (live pages keep in-memory state).
-                    // See idleCacheTrim below for the media guard that skips the
-                    // trim while a stream is open (playing or paused mid-playback).
+                    // disk cache is reclaimed (live pages keep in-memory state),
+                    // schedule freezing of non-media web tabs, and release glyph arrays.
                     idleCacheTrim.restart()
+                    webFreezeTimer.restart()
+                    if (win.glyphReady) glyphIdleRelease.restart()
                 }
             }
 
@@ -3553,7 +3617,7 @@ Item {
             // perpetual deferral is not a leak.
             Timer {
                 id: idleCacheTrim
-                interval: 10 * 60 * 1000   // 10 min after the launcher is hidden
+                interval: 3 * 60 * 1000    // 3 min after the launcher is hidden
                 repeat: false
                 onTriggered: {
                     // Re-shown: onVisibleChanged already stopped us and the next
