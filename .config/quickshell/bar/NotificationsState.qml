@@ -340,6 +340,7 @@ Item {
 
     // ── Saved file path extractor ─────────────────────────────────────────
     function _savedFilePath(notif) {
+        if (notif.filePath) return notif.filePath
         const body = notif.body || ""
         const m = body.match(/(\/[^\s"'<>]+\.(png|jpg|jpeg|webp|mp4|mkv|webm|gif))/i)
         if (m) return m[1]
@@ -996,6 +997,8 @@ Item {
             ns.addNotification({ summary: "File received",
                 body: (ev.name || ev.mac) + " → " + (ev.filename || "file") +
                       (ev.size ? " (" + ev.size + ")" : "") + " saved to Downloads",
+                filePath: ev.path || (ev.filename ? Quickshell.env("HOME") + "/Downloads/" + ev.filename
+                                                  : Quickshell.env("HOME") + "/Downloads"),
                 icon: "bluetooth", urgency: 1, category: "bt" })
             break
         case "file_send_started":

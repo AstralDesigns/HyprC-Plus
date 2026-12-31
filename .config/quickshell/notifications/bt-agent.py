@@ -356,7 +356,9 @@ class QuickshellObexAgent(dbus.service.Object):
                       else f"{saved_size} B")
             emit({"type": "file_saved", "mac": info.get("mac", ""),
                   "name": info.get("device_name", ""),
-                  "filename": os.path.basename(actual_path), "size": sz_str})
+                  "filename": os.path.basename(actual_path),
+                  "path": actual_path,
+                  "size": sz_str})
         except Exception as e:
             emit({"type": "error", "msg": f"File save failed: {e}"})
 

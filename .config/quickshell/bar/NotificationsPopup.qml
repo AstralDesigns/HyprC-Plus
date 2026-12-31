@@ -450,10 +450,10 @@ Item {
                             }
                         }
 
-                        // Body
+                        // Body (Wrap allows long unbroken filenames like Bluetooth transfers to wrap)
                         Text { visible:(notif.body||"")!==""; Layout.fillWidth:true
                             text:notif.body||""; color:Theme.cOnSurfVar; font.pixelSize:11
-                            wrapMode:Text.WordWrap; maximumLineCount:4; leftPadding:44 }
+                            wrapMode:Text.Wrap; maximumLineCount:6; leftPadding:44; rightPadding:4 }
 
                         // Thumbnail for file-path icons
                         Image { id:toastThumb
@@ -1191,7 +1191,7 @@ Item {
                                         layer.enabled:!histFlickMask._sw;layer.effect:histFlickMask._sw ? null : hcThumbMaskEffect
                                         Component{id:hcThumbMaskEffect;MultiEffect{maskEnabled:true;maskSource:hcThumbMask;maskThresholdMin:0.5;maskSpreadAtMin:1.0}}
                                         Rectangle{id:hcThumbMask;anchors.fill:parent;radius:6;color:"white";opacity:0;layer.enabled:!histFlickMask._sw}}
-                                    Text{visible:(notif.body||"")!=="";Layout.fillWidth:true;text:notif.body||"";color:Theme.cOnSurfVar;font.pixelSize:10;wrapMode:Text.WordWrap;leftPadding:14}
+                                    Text{visible:(notif.body||"")!=="";Layout.fillWidth:true;text:notif.body||"";color:Theme.cOnSurfVar;font.pixelSize:10;wrapMode:Text.Wrap;leftPadding:14;rightPadding:4}
                                     Flow{visible:(notif.actions||[]).length>0 && histCard._choice===null;Layout.fillWidth:true;spacing:5;leftPadding:14
                                         Repeater{model:notif.actions||[];delegate:Rectangle{required property var modelData;visible:modelData.key!=="default";height:22;implicitWidth:haL.implicitWidth+12;radius:6
                                             color:haH.containsMouse?Qt.rgba(Theme.cPrimary.r,Theme.cPrimary.g,Theme.cPrimary.b,0.22):Qt.rgba(Theme.cSurfHi.r,Theme.cSurfHi.g,Theme.cSurfHi.b,0.7)
