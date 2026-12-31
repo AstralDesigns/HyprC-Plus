@@ -2746,6 +2746,17 @@ ShellRoot {
                         onClicked: root.lightboxPath = ""
                     }
 
+                    // Scrollwheel cycles the local folder coverflow in tandem
+                    // with left/right arrow keys.
+                    WheelHandler {
+                        enabled: root.activeTab === "local" && root.lightboxPath !== ""
+                        onWheel: function(e) {
+                            const d = e.angleDelta.y !== 0 ? e.angleDelta.y : e.angleDelta.x
+                            if (d !== 0) root.cycleLightbox(d > 0 ? -1 : 1)
+                            e.accepted = true
+                        }
+                    }
+
                     Column {
                         id: lbCol
                         anchors.centerIn: parent

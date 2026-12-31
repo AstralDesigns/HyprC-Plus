@@ -30,10 +30,12 @@ QtObject {
     property var _thumbQueue: []
     property bool _thumbBusy: false
 
-    // Full text decode state for the lightbox preview.
+    // Full text decode state for the lightbox preview (cached per cliphist index
+    // so immediate re-previews never drop back to the truncated card snippet).
     property string decodedText: ""
     property bool decodingText: false
     property int decodedIndex: -1
+    property var _decodedCache: ({})
 
     function thumbFor(idx) {
         return root._thumbs[idx] || ""
@@ -51,6 +53,7 @@ QtObject {
         _thumbQueue = []
         decodedText = ""
         decodedIndex = -1
+        _decodedCache = ({})
         thumbEpoch++
         _wipeProc.running = false
         _wipeProc.running = true
@@ -88,12 +91,19 @@ QtObject {
 
     function decodeFullText(entry) {
         if (!entry) return
-        decodedIndex = entry.index
+        const idx = entry.index
+        decodedIndex = idx
+        if (_decodedCache[idx] !== undefined && _decodedCache[idx].length > 0) {
+            decodedText = _decodedCache[idx]
+            decodingText = false
+            return
+        }
         decodedText = ""
         decodingText = true
+        _textDecodeProc._idx = idx
         _textDecodeProc._line = entry.raw
-        _textDecodeProc.running = false
-        _textDecodeProc.running = true
+        if (_textDecodeProc.running) _textDecodeProc.running = false
+        Qt.callLater(function() { _textDecodeProc.running = true })
     }
 
     function _parse(text) {
@@ -181,13 +191,21 @@ QtObject {
     }
 
     property Process _textDecodeProc: Process {
+        property int _idx: -1
         property string _line: ""
         command: ["sh", "-c",
             "printf %s \"$0\" | cliphist decode",
             _textDecodeProc._line]
         stdout: StdioCollector {
             onStreamFinished: {
-                root.decodedText = this.text
+                const txt = this.text
+                if (_textDecodeProc._idx >= 0 && txt.length > 0) {
+                    const cache = Object.assign({}, root._decodedCache)
+                    cache[_textDecodeProc._idx] = txt
+                    root._decodedCache = cache
+                }
+                if (root.decodedIndex === _textDecodeProc._idx)
+                    root.decodedText = txt
                 root.decodingText = false
             }
         }
