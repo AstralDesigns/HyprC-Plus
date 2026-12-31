@@ -267,11 +267,16 @@ Item {
             currentIndex: -1
 
             ScrollBar.vertical: ScrollBar {
+                id: aiScrollBar
                 policy: ScrollBar.AsNeeded
                 contentItem: Rectangle {
-                    implicitWidth: 3
+                    implicitWidth: aiScrollBar.hovered ? 5 : 3
                     radius: 2
-                    color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.15)
+                    color: aiScrollBar.hovered ? Theme.cSurfaceTint
+                           : Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g,
+                                     Theme.cSurfaceTint.b, 0.35)
+                    Behavior on implicitWidth { NumberAnimation { duration: 100 } }
+                    Behavior on color { ColorAnimation { duration: 100 } }
                 }
                 background: Rectangle { color: "transparent" }
             }

@@ -9856,8 +9856,8 @@ PanelWindow {
     // ═══════════════════════════════════════════════════════════════════════
     Rectangle {
         id: wpPickerOverlay
-        // Positioned to cover the control center panel area; sits above it via z-order
-        anchors.fill: panel
+        // Positioned 1px inset inside the control center panel so borders never clip/escape
+        anchors { fill: panel; margins: 1 }
         z: 10
         visible: false
         radius: 20
@@ -9903,6 +9903,7 @@ PanelWindow {
                 _wpDoScan()
             }
             if (_wpSidebarOpen) _wpScanSidebarDirs(_wpSidebarPath)
+            Qt.callLater(function() { wpSearchInput.forceActiveFocus() })
         }
         function close() { closeLightbox(); visible = false }
 
@@ -9970,6 +9971,15 @@ PanelWindow {
         property bool   _wpSidebarOpen: false
         property string _wpSidebarPath: Quickshell.env("HOME") + "/Pictures"
         property var    _wpSidebarDirs: []
+        property string _wpSidebarFilter: ""
+        property bool   _wpSidebarEditing: false
+        readonly property var _wpSidebarFiltered: {
+            const q = _wpSidebarFilter.trim().toLowerCase()
+            if (!q) return _wpSidebarDirs
+            return _wpSidebarDirs.filter(function(d) {
+                return d.split('/').pop().toLowerCase().indexOf(q) >= 0
+            })
+        }
         property string _wpCurrentDir:  ""
         // First-time default wallpaper / user-icon source folder. Used until the user
         // picks a specific image dir (after which wpSettings.wallpaperDir takes over).
@@ -9979,7 +9989,28 @@ PanelWindow {
         signal thumbReady(string origPath, string thumbSrc)
         property var  _thumbQueue:   []
         property bool _thumbRunning: false
-        property int  _focusedIdx:   0
+        property int  _focusedIdx:   -1
+
+        function moveFocus(delta) {
+            const n = _filtered.length
+            if (!n) return
+            if (_focusedIdx < 0) _focusedIdx = delta > 0 ? 0 : n - 1
+            else _focusedIdx = ((_focusedIdx + delta) % n + n) % n
+            const cols = Math.max(1, wpGrid.columns)
+            const row = Math.floor(_focusedIdx / cols)
+            const itemH = wpGrid.cellH + wpGrid.spacing
+            const yTop = row * itemH
+            const yBot = yTop + itemH + 8
+            if (yTop < wpGridFlickable.contentY)
+                wpGridFlickable.contentY = Math.max(0, yTop - 6)
+            else if (yBot > wpGridFlickable.contentY + wpGridFlickable.height)
+                wpGridFlickable.contentY = Math.min(Math.max(0, wpGridFlickable.contentHeight - wpGridFlickable.height), yBot - wpGridFlickable.height)
+        }
+        function activateFocused() {
+            if (_focusedIdx < 0 || _focusedIdx >= _filtered.length) return
+            avatarCropOverlay.openWith(_filtered[_focusedIdx])
+            wpPickerOverlay.close()
+        }
 
         // ── Settings persistence ──────────────────────────────────────────────
         Settings {
@@ -10091,36 +10122,13 @@ PanelWindow {
             onExited: function() { wpPickerOverlay._wpSidebarDirs = _buf.slice() }
         }
 
-        // ── Thumbnail pipeline (ImageMagick → 160×100 rounded PNG) ───────────
+        // ── Thumbnail pipeline (native Qt Image — instant, no ImageMagick) ───
         function thumbRequest(path) {
             if (!path) return
-            if (_thumbQueue.indexOf(path) < 0) _thumbQueue.push(path)
-            _thumbDrain()
+            const src = path.startsWith("file://") ? path : ("file://" + path)
+            Qt.callLater(function() { wpPickerOverlay.thumbReady(path, src) })
         }
-        function _thumbDrain() {
-            if (_thumbRunning || _thumbQueue.length === 0) return
-            const path  = _thumbQueue.shift()
-            const hash  = _pathHash(path)
-            const dst   = "/tmp/qs_cc_thumbs/" + hash + ".png"
-            const safe  = path.replace(/'/g, "'\\''")
-            const safed = dst.replace(/'/g, "'\\''")
-            const isGif  = path.toLowerCase().endsWith(".gif")
-            const srcArg = isGif ? ("'" + safe + "'[0]") : ("'" + safe + "'")
-            _thumbRunning = true
-            wpThumbProc._origPath = path
-            wpThumbProc._dst      = dst
-            wpThumbProc._cmd =
-                "mkdir -p /tmp/qs_cc_thumbs; " +
-                "[ -f '" + safed + "' ] && { echo ok; exit 0; }; " +
-                "magick " + srcArg + " " +
-                "-resize 160x100^ -gravity center -extent 160x100 " +
-                "\\( +clone -alpha extract " +
-                "   -fill black -colorize 100 " +
-                "   -fill white -draw 'roundrectangle 0,0 159,99 9,9' \\) " +
-                "-alpha off -compose CopyOpacity -composite " +
-                "-strip '" + safed + "' 2>/dev/null && echo ok"
-            wpThumbProc.running = true
-        }
+        function _thumbDrain() {}
 
         Process {
             id: wpThumbProc
@@ -10128,13 +10136,6 @@ PanelWindow {
             property string _dst:      ""
             property string _cmd:      "true"
             command: ["bash", "-c", wpThumbProc._cmd]
-            onExited: function(code) {
-                if (code === 0)
-                    wpPickerOverlay.thumbReady(wpThumbProc._origPath,
-                        "file://" + wpThumbProc._dst + "?" + Date.now())
-                wpPickerOverlay._thumbRunning = false
-                wpPickerOverlay._thumbDrain()
-            }
         }
 
         // ── Sidebar overlay (left-slide) ──────────────────────────────────────
@@ -10152,52 +10153,102 @@ PanelWindow {
                 spacing: 5
                 visible: wpPickerOverlay._wpSidebarOpen
 
-                // Current path + up button
-                Rectangle {
-                    Layout.fillWidth: true; height: 34; radius: 10
-                    color: Qt.rgba(Theme.cSurfHi.r, Theme.cSurfHi.g,
-                                   Theme.cSurfHi.b, 0.6)
-                    RowLayout {
-                        anchors { fill: parent; leftMargin: 8; rightMargin: 6 }
-                        spacing: 5
+                // Up button + editable folder-search pill + close button (outside pill)
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Rectangle {
+                        width: 26; height: 26; radius: 13
+                        color: wpSbUpHov.containsMouse
+                            ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.2)
+                            : "transparent"
+                        Behavior on color { ColorAnimation { duration: 120 } }
                         Text {
+                            anchors.fill: parent
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
                             text: "󰁞"; color: Theme.cPrimary
                             font.pixelSize: 14; font.family: Config.fontFamily
-                            MouseArea {
-                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    const up = wpPickerOverlay._parentOf(wpPickerOverlay._wpSidebarPath)
-                                    wpPickerOverlay._wpSidebarPath = up
-                                    wpPickerOverlay._wpScanSidebarDirs(up)
-                                }
+                        }
+                        MouseArea {
+                            id: wpSbUpHov
+                            anchors.fill: parent; hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                wpPickerOverlay._wpSidebarFilter = ""
+                                wpPickerOverlay._wpSidebarEditing = false
+                                const up = wpPickerOverlay._parentOf(wpPickerOverlay._wpSidebarPath)
+                                wpPickerOverlay._wpSidebarPath = up
+                                wpPickerOverlay._wpScanSidebarDirs(up)
                             }
                         }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true; height: 32; radius: 10
+                        color: Qt.rgba(Theme.cSurfHi.r, Theme.cSurfHi.g, Theme.cSurfHi.b, 0.65)
+                        border.width: wpPickerOverlay._wpSidebarEditing ? 1 : 0
+                        border.color: Theme.cPrimary
+
                         Text {
-                            Layout.fillWidth: true
+                            anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
+                            visible: !wpPickerOverlay._wpSidebarEditing && wpPickerOverlay._wpSidebarFilter === ""
                             text: wpPickerOverlay._wpSidebarPath.split('/').pop() || "/"
                             color: Theme.cOnSurf; font.pixelSize: 12
                             font.family: Config.labelFont; elide: Text.ElideRight
+                            verticalAlignment: Text.AlignVCenter
                         }
-
-                        // Minimal Primary-color 'x' close button (matches the wallpaper
-                        // explorer sidebar): transparent circle → cPrimary 0.2 on hover.
-                        Rectangle {
-                            width: 24; height: 24; radius: 12
-                            color: wpSbCloseHov.containsMouse
-                                ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.2)
-                                : "transparent"
-                            Behavior on color { ColorAnimation { duration: 120 } }
-                            Text {
-                                anchors.centerIn: parent
-                                text: "\u{F0156}"
-                                color: Theme.cPrimary
-                                font.pixelSize: 14; font.family: Config.fontFamily
+                        TextInput {
+                            id: wpSbFilterIn
+                            anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
+                            visible: wpPickerOverlay._wpSidebarEditing || wpPickerOverlay._wpSidebarFilter !== ""
+                            color: Theme.cOnSurf; font.pixelSize: 12
+                            font.family: Config.labelFont
+                            verticalAlignment: TextInput.AlignVCenter
+                            selectByMouse: true
+                            clip: true
+                            text: wpPickerOverlay._wpSidebarFilter
+                            onTextChanged: wpPickerOverlay._wpSidebarFilter = text
+                            Keys.onEscapePressed: {
+                                wpPickerOverlay._wpSidebarFilter = ""
+                                wpPickerOverlay._wpSidebarEditing = false
+                                wpSbFilterIn.focus = false
                             }
-                            MouseArea {
-                                id: wpSbCloseHov
-                                anchors.fill: parent; hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: wpPickerOverlay._wpSidebarOpen = false
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            visible: !wpPickerOverlay._wpSidebarEditing
+                            cursorShape: Qt.IBeamCursor
+                            onClicked: {
+                                wpPickerOverlay._wpSidebarEditing = true
+                                wpSbFilterIn.forceActiveFocus()
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: 26; height: 26; radius: 13
+                        color: wpSbCloseHov.containsMouse
+                            ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.2)
+                            : "transparent"
+                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Text {
+                            anchors.fill: parent
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            text: "\u{F0156}"
+                            color: Theme.cPrimary
+                            font.pixelSize: 14; font.family: Config.fontFamily
+                        }
+                        MouseArea {
+                            id: wpSbCloseHov
+                            anchors.fill: parent; hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                wpPickerOverlay._wpSidebarFilter = ""
+                                wpPickerOverlay._wpSidebarEditing = false
+                                wpPickerOverlay._wpSidebarOpen = false
                             }
                         }
                     }
@@ -10229,7 +10280,7 @@ PanelWindow {
                         id: wpSidebarCol
                         width: parent.width; spacing: 2
                         Repeater {
-                            model: wpPickerOverlay._wpSidebarDirs
+                            model: wpPickerOverlay._wpSidebarFiltered
                             delegate: Rectangle {
                                 required property string modelData
                                 width: wpSidebarCol.width; height: 30; radius: 8
@@ -10393,6 +10444,12 @@ PanelWindow {
                                     wpSearchInput.deselect()
                                     wpPickerOverlay.close()
                                 }
+                                Keys.onLeftPressed:  function(e) { wpPickerOverlay.moveFocus(-1); e.accepted = true }
+                                Keys.onRightPressed: function(e) { wpPickerOverlay.moveFocus(+1); e.accepted = true }
+                                Keys.onUpPressed:    function(e) { wpPickerOverlay.moveFocus(-wpGrid.columns); e.accepted = true }
+                                Keys.onDownPressed:  function(e) { wpPickerOverlay.moveFocus(+wpGrid.columns); e.accepted = true }
+                                Keys.onReturnPressed: function(e) { wpPickerOverlay.activateFocused(); e.accepted = true }
+                                Keys.onEnterPressed:  function(e) { wpPickerOverlay.activateFocused(); e.accepted = true }
                                 focus: true
                             }
                             Text {
@@ -10475,10 +10532,11 @@ PanelWindow {
                     }
                     Grid {
                         id: wpGrid
-                        width: parent.width
-                        columns: Math.max(2, Math.floor(parent.width / 155))
-                        spacing: 7
-                        anchors { left: parent.left; top: parent.top; topMargin: 4 }
+                        width: parent.width - 16
+                        columns: Math.max(2, Math.floor((width + 10) / 160))
+                        spacing: 10
+                        readonly property real cellH: ((width - spacing * (columns - 1)) / columns) * 0.625
+                        anchors { left: parent.left; leftMargin: 8; top: parent.top; topMargin: 8 }
 
                         Repeater {
                             model: wpPickerOverlay._filtered
@@ -10500,42 +10558,85 @@ PanelWindow {
                                     }
                                 }
 
-                                // Floating animation for focused image
+                                // Floating popup effect on hover or keyboard focus (matches wallpaper/shell.qml)
                                 Behavior on scale {
-                                    NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                                    NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
                                 }
-                                scale: wpThumbItem._isFocused ? 1.06 : 1.0
-                                z: wpThumbItem._isFocused ? 10 : 0
+                                scale: (wpThumbItem._isFocused || wpItemHov.containsMouse) ? 1.07 : 1.0
+                                z: (wpThumbItem._isFocused || wpItemHov.containsMouse) ? 10 : 0
 
                                 Rectangle {
                                     id: wpThumbCard
-                                    anchors.fill: parent; radius: 10
+                                    anchors.fill: parent; radius: 12
                                     color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g,
                                    			Theme.cOnSecondary.b, 0.50)
-                                    border.width: wpItemHov.containsMouse || wpThumbItem._isFocused ? 2 : 1
-                                    border.color: wpItemHov.containsMouse || wpThumbItem._isFocused
-                                        ? Theme.cPrimary
-                                        : Qt.rgba(Theme.cOutVar.r, Theme.cOutVar.g, Theme.cOutVar.b, 0.28)
+                                    border.width: (wpItemHov.containsMouse || wpThumbItem._isFocused) ? 2 : 1
+                                    border.color: wpThumbItem._isFocused ? Theme.cSurfaceTint
+                                                : wpItemHov.containsMouse ? Theme.cPrimary
+                                                : Qt.rgba(Theme.cOutVar.r, Theme.cOutVar.g, Theme.cOutVar.b, 0.28)
                                     clip: true
                                     Behavior on border.color { ColorAnimation { duration: 120 } }
 
-                                    // Thumbnail from magick cache
+                                    // Native Qt async thumbnail loader (hidden, feeds rounded Canvas)
                                     Image {
+                                        id: wpThumbRaw
                                         anchors.fill: parent
                                         source: wpThumbItem.thumbSrc
+                                        sourceSize.width: 320
+                                        sourceSize.height: 200
                                         fillMode: Image.PreserveAspectCrop
-                                        smooth: true; mipmap: true; asynchronous: true
-                                        cache: false
-                                        visible: status === Image.Ready && wpThumbItem.thumbSrc !== ""
+                                        smooth: true; mipmap: false; asynchronous: true
+                                        cache: true
+                                        visible: false
                                     }
-                                    // Placeholder while generating - fixed radius
+                                    // Rounded-corner thumbnail (works on both software and GPU backends)
+                                    Canvas {
+                                        id: wpThumbCanvas
+                                        anchors.fill: parent
+                                        anchors.margins: 1
+                                        antialiasing: true
+                                        visible: wpThumbRaw.status === Image.Ready && wpThumbItem.thumbSrc !== ""
+                                        readonly property string _src: wpThumbItem.thumbSrc
+                                        on_SrcChanged: {
+                                            if (_src !== "") loadImage(_src)
+                                            else requestPaint()
+                                        }
+                                        onImageLoaded: requestPaint()
+                                        onWidthChanged: requestPaint()
+                                        onHeightChanged: requestPaint()
+                                        onAvailableChanged: if (available && _src !== "") { loadImage(_src); requestPaint() }
+                                        onPaint: {
+                                            const ctx = getContext("2d")
+                                            ctx.reset()
+                                            ctx.clearRect(0, 0, width, height)
+                                            if (_src === "" || !isImageLoaded(_src)) return
+                                            const r = 11
+                                            ctx.beginPath()
+                                            ctx.moveTo(r, 0)
+                                            ctx.lineTo(width - r, 0)
+                                            ctx.quadraticCurveTo(width, 0, width, r)
+                                            ctx.lineTo(width, height - r)
+                                            ctx.quadraticCurveTo(width, height, width - r, height)
+                                            ctx.lineTo(r, height)
+                                            ctx.quadraticCurveTo(0, height, 0, height - r)
+                                            ctx.lineTo(0, r)
+                                            ctx.quadraticCurveTo(0, 0, r, 0)
+                                            ctx.closePath()
+                                            ctx.clip()
+                                            const iw = wpThumbRaw.sourceSize.width > 0 ? wpThumbRaw.sourceSize.width : width
+                                            const ih = wpThumbRaw.sourceSize.height > 0 ? wpThumbRaw.sourceSize.height : height
+                                            const sc = Math.max(width / iw, height / ih)
+                                            const dw = iw * sc, dh = ih * sc
+                                            ctx.drawImage(_src, (width - dw) / 2, (height - dh) / 2, dw, dh)
+                                        }
+                                    }
+                                    // Placeholder while loading
                                     Rectangle {
                                         anchors.fill: parent
-                                        radius: 10
+                                        radius: 12
                                         color: Qt.rgba(Theme.cInversePrimary.r, Theme.cInversePrimary.g,
                                                    Theme.cInversePrimary.b, 0.18)
-                                        visible: parent.children[0].status !== Image.Ready
-                                              || wpThumbItem.thumbSrc === ""
+                                        visible: !wpThumbCanvas.visible
                                         Text {
                                             anchors.centerIn: parent
                                             text: "󰋩"
@@ -10546,37 +10647,42 @@ PanelWindow {
                                     }
                                 }
 
-                                // Filename bar — sibling of the card wrapped in a clip Item
-                                // (wallpaper-panel technique): the inner Rectangle is taller
-                                // than the strip by the radius and bottom-anchored, so its top
-                                // rounded corners are masked and only the bottom corners (radius
-                                // 10, matching the card) show.
-                                Item {
-                                    anchors { left: wpThumbCard.left; right: wpThumbCard.right; bottom: wpThumbCard.bottom }
-                                    height: wpItemHov.containsMouse ? 22 : 0
-                                    clip: true
+                                // Inset filename pill (matches clipboard image cards)
+                                Rectangle {
+                                    anchors {
+                                        left: wpThumbCard.left
+                                        right: wpThumbCard.right
+                                        bottom: wpThumbCard.bottom
+                                        margins: 6
+                                    }
+                                    height: 22
+                                    radius: 11
                                     z: 2
-                                    Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                    Rectangle {
-                                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-                                        height: (wpItemHov.containsMouse ? 22 : 0) + 10
-                                        radius: 10
-                                        color: Qt.rgba(0, 0, 0, 0.6)
+                                    visible: wpItemHov.containsMouse || wpThumbItem._isFocused
+                                    color: Qt.rgba(0, 0, 0, 0.56)
+                                    border.width: 1
+                                    border.color: Qt.rgba(1, 1, 1, 0.10)
+                                    Row {
+                                        anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
+                                        spacing: 5
                                         Text {
-                                            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 8; rightMargin: 8 }
-                                            height: 22
+                                            text: "\u{F02E9}"
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 10
+                                            color: Theme.cPrimary
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
+                                        Text {
+                                            width: parent.width - 16
                                             text: wpThumbItem.modelData.split('/').pop()
-                                            color: "#ffffff"; font.pixelSize: 10
-                                            elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+                                            color: "#f2f4f8"
+                                            font.pixelSize: 10
+                                            elide: Text.ElideRight
+                                            anchors.verticalCenter: parent.verticalCenter
                                         }
                                     }
                                 }
-                                // Delete badge — top-left of the tile (opposite the
-                                // filename bar), shown on hover/focus so idle tiles
-                                // stay clean. 20×20 / radius 10, cSecondary bg that
-                                // brightens on hover, cOnSecondary trash glyph. z:20 +
-                                // its own MouseArea keep it above the tile's click-to-
-                                // crop layer; clicking deletes the file and rescans.
+                                // Delete badge — top-left (matches clipboard tab parity)
                                 Rectangle {
                                     anchors {
                                         top:    wpThumbCard.top
@@ -10584,13 +10690,16 @@ PanelWindow {
                                         topMargin:   6
                                         leftMargin:  6
                                     }
-                                    width: 20; height: 20; radius: 10
+                                    width: 22; height: 22; radius: 11
                                     color: wpDelArea.containsMouse
                                         ? Qt.lighter(Theme.cSecondary, 1.18) : Theme.cSecondary
-                                    visible: wpItemHov.containsMouse || wpThumbItem._isFocused || wpDelArea.containsMouse
+                                    visible: wpItemHov.containsMouse || wpThumbItem._isFocused || wpDelArea.containsMouse || wpExpArea.containsMouse
                                     z: 20
                                     Text {
-                                        anchors.centerIn: parent; text: "\u{F0A7A}"
+                                        anchors.fill: parent
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: "\u{F0A7A}"
                                         color: Theme.cOnSecondary
                                         font.pixelSize: 11; font.family: "Symbols Nerd Font Mono"
                                     }
@@ -10602,11 +10711,45 @@ PanelWindow {
                                         onClicked: wpPickerOverlay.deleteImage(wpThumbItem.modelData)
                                     }
                                 }
+                                // Preview/expand badge — top-right (matches clipboard tab parity)
+                                Rectangle {
+                                    anchors {
+                                        top:    wpThumbCard.top
+                                        right:  wpThumbCard.right
+                                        topMargin:   6
+                                        rightMargin: 6
+                                    }
+                                    width: 22; height: 22; radius: 11
+                                    color: wpExpArea.containsMouse
+                                        ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.88)
+                                        : Qt.rgba(0, 0, 0, 0.55)
+                                    border.width: 1
+                                    border.color: wpExpArea.containsMouse
+                                        ? Theme.cPrimary : Qt.rgba(1, 1, 1, 0.22)
+                                    visible: wpItemHov.containsMouse || wpThumbItem._isFocused || wpExpArea.containsMouse || wpDelArea.containsMouse
+                                    z: 20
+                                    Text {
+                                        anchors.fill: parent
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: "\u{F0E96}"
+                                        color: wpExpArea.containsMouse ? Theme.cOnPrimary : "#ffffff"
+                                        font.pixelSize: 11; font.family: Theme.fontFamily
+                                    }
+                                    MouseArea {
+                                        id: wpExpArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: wpPickerOverlay.openLightbox(wpThumbItem.index)
+                                    }
+                                }
 
                                 MouseArea {
                                     id: wpItemHov; anchors.fill: parent; hoverEnabled: true
                                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                                     cursorShape: Qt.PointingHandCursor
+                                    onEntered: wpPickerOverlay._focusedIdx = wpThumbItem.index
                                     onClicked: function(mouse) {
                                         if (mouse.button === Qt.RightButton) {
                                             // Preview full image in the coverflow lightbox.
@@ -10847,7 +10990,7 @@ PanelWindow {
     // ═══════════════════════════════════════════════════════════════════════
     Rectangle {
         id: ccIconGalleryOverlay
-        anchors.fill: panel
+        anchors { fill: panel; margins: 1 }
         z: 12
         visible: false
         radius: 20
@@ -11149,8 +11292,44 @@ PanelWindow {
             onWheel: function(e) { e.accepted = true }
         }
 
-        function open()  { searchText = ""; folderSearch = ""; iconSearch = ""; activeTab = "folder"; closeLightbox(); visible = true; if (images.length === 0) _scan() }
+        function open()  {
+            searchText = ""; folderSearch = ""; iconSearch = ""; activeTab = "folder"
+            _focusedIdx = -1; closeLightbox(); visible = true
+            if (images.length === 0) _scan()
+            Qt.callLater(function() { ccGalSearch.forceActiveFocus() })
+        }
         function close() { closeLightbox(); visible = false }
+
+        property int _focusedIdx: -1
+        function moveFocus(delta) {
+            const list = activeTab === "folder" ? filtered : iconResults
+            const n = list.length
+            if (!n) return
+            if (_focusedIdx < 0) _focusedIdx = delta > 0 ? 0 : n - 1
+            else _focusedIdx = ((_focusedIdx + delta) % n + n) % n
+            const grid = activeTab === "folder" ? ccGalGrid : ccIconGrid
+            const flick = activeTab === "folder" ? ccGalFlickable : ccIconFlickable
+            const cols = Math.max(1, grid.columns)
+            const row = Math.floor(_focusedIdx / cols)
+            const itemH = 92 + 12
+            const yTop = row * itemH
+            const yBot = yTop + itemH + 12
+            if (yTop < flick.contentY)
+                flick.contentY = Math.max(0, yTop - 6)
+            else if (yBot > flick.contentY + flick.height)
+                flick.contentY = Math.min(Math.max(0, flick.contentHeight - flick.height), yBot - flick.height)
+        }
+        function activateFocused() {
+            if (activeTab === "folder") {
+                if (_focusedIdx < 0 || _focusedIdx >= filtered.length) return
+                Config.ccCustomIconPath = filtered[_focusedIdx]
+                Config.ccIconMode = "custom"
+                close()
+            } else {
+                if (_focusedIdx < 0 || _focusedIdx >= iconResults.length) return
+                downloadAndApply(iconResults[_focusedIdx])
+            }
+        }
 
         // Pre-scan the local icon folder on CC launch (the CC is Loader-gated on
         // ControlCenterState.visible, so this fires every open) so the Folder tab
@@ -11261,6 +11440,7 @@ PanelWindow {
                                         if (g.activeTab === "folder") g.folderSearch = g.searchText
                                         else g.iconSearch = g.searchText
                                         g.activeTab = modelData
+                                        g._focusedIdx = -1
                                         g.searchText = (modelData === "folder") ? g.folderSearch : g.iconSearch
                                         ccGalSearch.forceActiveFocus()
                                     }
@@ -11307,6 +11487,12 @@ PanelWindow {
                                     ccIconGalleryOverlay.close()
                                 }
                             }
+                            Keys.onLeftPressed:  function(e) { ccIconGalleryOverlay.moveFocus(-1); e.accepted = true }
+                            Keys.onRightPressed: function(e) { ccIconGalleryOverlay.moveFocus(+1); e.accepted = true }
+                            Keys.onUpPressed:    function(e) { ccIconGalleryOverlay.moveFocus(-(ccIconGalleryOverlay.activeTab === "folder" ? ccGalGrid.columns : ccIconGrid.columns)); e.accepted = true }
+                            Keys.onDownPressed:  function(e) { ccIconGalleryOverlay.moveFocus(+(ccIconGalleryOverlay.activeTab === "folder" ? ccGalGrid.columns : ccIconGrid.columns)); e.accepted = true }
+                            Keys.onReturnPressed: function(e) { ccIconGalleryOverlay.activateFocused(); e.accepted = true }
+                            Keys.onEnterPressed:  function(e) { ccIconGalleryOverlay.activateFocused(); e.accepted = true }
                             focus: true
                         }
                     }
@@ -11389,7 +11575,8 @@ PanelWindow {
 
                 Grid {
                     id: ccGalGrid
-                    width: parent.width
+                    x: 8; y: 8
+                    width: parent.width - 16
                     columns: Math.max(2, Math.floor((width + 12) / (92 + 12)))
                     spacing: 12
 
@@ -11400,7 +11587,11 @@ PanelWindow {
                             required property string modelData
                             required property int index
                             readonly property bool selected: Config.ccCustomIconPath === modelData
+                            readonly property bool isFocused: index === ccIconGalleryOverlay._focusedIdx
                             width: 92; height: 92
+                            scale: (ccGalCell.isFocused || galCellMa.containsMouse) ? 1.08 : 1.0
+                            z: (ccGalCell.isFocused || galCellMa.containsMouse) ? 10 : 0
+                            Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
                             // Card (rounded; clips the image to the radius)
                             Rectangle {
@@ -11412,7 +11603,7 @@ PanelWindow {
                                        ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.5)
                                        : Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.35)
                                 border.width: ccGalCell.selected ? 2 : 1
-                                border.color: ccGalCell.selected ? Theme.cPrimary
+                                border.color: ccGalCell.selected ? Theme.cSurfaceTint
                                         : Qt.rgba(Theme.cOutVar.r, Theme.cOutVar.g, Theme.cOutVar.b, 0.3)
 
                                 Image {
@@ -11427,36 +11618,26 @@ PanelWindow {
                                 }
                             }
 
-                            // Filename bar — sibling of the card wrapped in a clip Item: the
-                            // inner Rectangle is taller than the strip by the radius and
-                            // bottom-anchored, so only its bottom rounded corners (radius 12,
-                            // matching the card) show.
-                            Item {
-                                anchors { left: ccGalCard.left; right: ccGalCard.right; bottom: ccGalCard.bottom }
-                                height: galCellMa.containsMouse ? 26 : 0
-                                clip: true
+                            // Inset filename pill (matches clipboard image cards)
+                            Rectangle {
+                                anchors { left: ccGalCard.left; right: ccGalCard.right; bottom: ccGalCard.bottom; margins: 4 }
+                                height: 20
+                                radius: 10
                                 z: 2
-                                Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                Rectangle {
-                                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-                                    height: (galCellMa.containsMouse ? 26 : 0) + 12
-                                    radius: 12
-                                    color: Qt.rgba(0, 0, 0, 0.6)
-                                    Text {
-                                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 5; rightMargin: 5 }
-                                        height: 26
-                                        text: ccGalCell.modelData.split('/').pop()
-                                        color: "#ffffff"; font.pixelSize: 11
-                                        elide: Text.ElideNone; verticalAlignment: Text.AlignVCenter
-                                    }
+                                visible: galCellMa.containsMouse || ccGalExpArea.containsMouse || ccGalDelArea.containsMouse
+                                color: Qt.rgba(0, 0, 0, 0.56)
+                                border.width: 1
+                                border.color: Qt.rgba(1, 1, 1, 0.10)
+                                Text {
+                                    anchors { fill: parent; leftMargin: 7; rightMargin: 7 }
+                                    text: ccGalCell.modelData.split('/').pop()
+                                    color: "#f2f4f8"; font.pixelSize: 10
+                                    elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+                                    horizontalAlignment: Text.AlignHCenter
                                 }
                             }
 
-                            // Delete badge — top-left of the tile, shown on hover so
-                            // idle tiles stay clean. 20×20 / radius 10, cSecondary bg
-                            // that brightens on hover, cOnSecondary trash glyph. z:20 +
-                            // its own MouseArea keep it above the tile's click-to-apply
-                            // layer; clicking removes the file and rescans the Folder tab.
+                            // Delete badge — top-left (matches clipboard tab parity)
                             Rectangle {
                                 anchors {
                                     top:    ccGalCard.top
@@ -11467,10 +11648,13 @@ PanelWindow {
                                 width: 20; height: 20; radius: 10
                                 color: ccGalDelArea.containsMouse
                                     ? Qt.lighter(Theme.cSecondary, 1.18) : Theme.cSecondary
-                                visible: galCellMa.containsMouse || ccGalDelArea.containsMouse
+                                visible: galCellMa.containsMouse || ccGalDelArea.containsMouse || ccGalExpArea.containsMouse
                                 z: 20
                                 Text {
-                                    anchors.centerIn: parent; text: "\u{F0A7A}"
+                                    anchors.fill: parent
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: "\u{F0A7A}"
                                     color: Theme.cOnSecondary
                                     font.pixelSize: 11; font.family: "Symbols Nerd Font Mono"
                                 }
@@ -11483,12 +11667,47 @@ PanelWindow {
                                 }
                             }
 
+                            // Preview/expand badge — top-right (matches clipboard tab parity)
+                            Rectangle {
+                                anchors {
+                                    top:    ccGalCard.top
+                                    right:  ccGalCard.right
+                                    topMargin:   4
+                                    rightMargin: 4
+                                }
+                                width: 20; height: 20; radius: 10
+                                color: ccGalExpArea.containsMouse
+                                    ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.88)
+                                    : Qt.rgba(0, 0, 0, 0.55)
+                                border.width: 1
+                                border.color: ccGalExpArea.containsMouse
+                                    ? Theme.cPrimary : Qt.rgba(1, 1, 1, 0.22)
+                                visible: galCellMa.containsMouse || ccGalDelArea.containsMouse || ccGalExpArea.containsMouse
+                                z: 20
+                                Text {
+                                    anchors.fill: parent
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: "\u{F0E96}"
+                                    color: ccGalExpArea.containsMouse ? Theme.cOnPrimary : "#ffffff"
+                                    font.pixelSize: 10; font.family: Theme.fontFamily
+                                }
+                                MouseArea {
+                                    id: ccGalExpArea
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: ccIconGalleryOverlay.openLightbox("folder", ccGalCell.index)
+                                }
+                            }
+
                             MouseArea {
                                 id: galCellMa
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 cursorShape: Qt.PointingHandCursor
+                                onEntered: ccIconGalleryOverlay._focusedIdx = ccGalCell.index
                                 onClicked: function(mouse) {
                                     if (mouse.button === Qt.RightButton) {
                                         ccIconGalleryOverlay.openLightbox("folder", ccGalCell.index)
@@ -11533,7 +11752,8 @@ PanelWindow {
 
                 Grid {
                     id: ccIconGrid
-                    width: parent.width
+                    x: 8; y: 8
+                    width: parent.width - 16
                     columns: Math.max(2, Math.floor((width + 12) / (92 + 12)))
                     spacing: 12
 
@@ -11544,7 +11764,11 @@ PanelWindow {
                             required property string modelData
                             required property int index
                             readonly property bool busy: ccIconGalleryOverlay.iconDownloading === modelData
+                            readonly property bool isFocused: index === ccIconGalleryOverlay._focusedIdx
                             width: 92; height: 92
+                            scale: (ccIconCell.isFocused || iconCellMa.containsMouse) ? 1.08 : 1.0
+                            z: (ccIconCell.isFocused || iconCellMa.containsMouse) ? 10 : 0
+                            Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
                             // Card uses cSurfaceTint — the exact background the bar CC
                             // island paints behind a cOnSecondary glyph — so the tinted
@@ -11555,9 +11779,9 @@ PanelWindow {
                                 radius: 12
                                 clip: true
                                 color: Theme.cSurfaceTint
-                                border.width: (iconCellMa.containsMouse || ccIconCell.busy) ? 2 : 1
-                                border.color: (iconCellMa.containsMouse || ccIconCell.busy)
-                                        ? Theme.cPrimary
+                                border.width: (iconCellMa.containsMouse || ccIconCell.isFocused || ccIconCell.busy) ? 2 : 1
+                                border.color: ccIconCell.isFocused ? Theme.cSurfaceTint
+                                        : (iconCellMa.containsMouse || ccIconCell.busy) ? Theme.cPrimary
                                         : Qt.rgba(Theme.cOutVar.r, Theme.cOutVar.g, Theme.cOutVar.b, 0.3)
                                 Behavior on border.color { ColorAnimation { duration: 120 } }
 
@@ -11586,25 +11810,56 @@ PanelWindow {
                                 }
                             }
 
-                            // Name bar (clip-wrapper technique)
-                            Item {
-                                anchors { left: ccIconCard.left; right: ccIconCard.right; bottom: ccIconCard.bottom }
-                                height: iconCellMa.containsMouse ? 26 : 0
-                                clip: true
+                            // Preview/expand badge — top-right (matches clipboard tab parity)
+                            Rectangle {
+                                anchors {
+                                    top:    ccIconCard.top
+                                    right:  ccIconCard.right
+                                    topMargin:   4
+                                    rightMargin: 4
+                                }
+                                width: 20; height: 20; radius: 10
+                                color: ccIconExpArea.containsMouse
+                                    ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.88)
+                                    : Qt.rgba(0, 0, 0, 0.55)
+                                border.width: 1
+                                border.color: ccIconExpArea.containsMouse
+                                    ? Theme.cPrimary : Qt.rgba(1, 1, 1, 0.22)
+                                visible: iconCellMa.containsMouse || ccIconExpArea.containsMouse
+                                z: 20
+                                Text {
+                                    anchors.fill: parent
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: "\u{F0E96}"
+                                    color: ccIconExpArea.containsMouse ? Theme.cOnPrimary : "#ffffff"
+                                    font.pixelSize: 10; font.family: Theme.fontFamily
+                                }
+                                MouseArea {
+                                    id: ccIconExpArea
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: ccIconGalleryOverlay.openLightbox("iconify", ccIconCell.index)
+                                }
+                            }
+
+                            // Name bar (inset pill)
+                            Rectangle {
+                                anchors { left: ccIconCard.left; right: ccIconCard.right; bottom: ccIconCard.bottom; margins: 4 }
+                                height: 20
+                                radius: 10
                                 z: 2
-                                Behavior on height { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                                Rectangle {
-                                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-                                    height: (iconCellMa.containsMouse ? 26 : 0) + 12
-                                    radius: 12
-                                    color: Qt.rgba(0, 0, 0, 0.6)
-                                    Text {
-                                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 5; rightMargin: 5 }
-                                        height: 26
-                                        text: ccIconCell.modelData
-                                        color: "#ffffff"; font.pixelSize: 11
-                                        elide: Text.ElideNone; verticalAlignment: Text.AlignVCenter
-                                    }
+                                visible: iconCellMa.containsMouse || ccIconExpArea.containsMouse
+                                color: Qt.rgba(0, 0, 0, 0.56)
+                                border.width: 1
+                                border.color: Qt.rgba(1, 1, 1, 0.10)
+                                Text {
+                                    anchors { fill: parent; leftMargin: 7; rightMargin: 7 }
+                                    text: ccIconCell.modelData
+                                    color: "#f2f4f8"; font.pixelSize: 10
+                                    elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+                                    horizontalAlignment: Text.AlignHCenter
                                 }
                             }
 
@@ -11614,6 +11869,7 @@ PanelWindow {
                                 hoverEnabled: true
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 cursorShape: Qt.PointingHandCursor
+                                onEntered: ccIconGalleryOverlay._focusedIdx = ccIconCell.index
                                 onClicked: function(mouse) {
                                     if (mouse.button === Qt.RightButton)
                                         ccIconGalleryOverlay.openLightbox("iconify", ccIconCell.index)

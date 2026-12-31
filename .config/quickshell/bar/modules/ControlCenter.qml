@@ -40,46 +40,28 @@ Item {
         }
     }
 
-    // Island background — mirrors StartMenu.qml so the two bar buttons match:
-    // glass/flat = SurfaceTint fill, gradient = InversePrimary→SurfaceTint→InversePrimary.
+    // Single antialiased circle (mirrors StartMenu's crisp rendering without
+    // nested clip-rect jaggedness).
     Rectangle {
         id: ccBg
         anchors.fill: parent
-        radius: Config.islandRadius
-        clip: true
-        z: 0
-
-        Rectangle {
-            anchors.fill: parent
-            radius: parent.radius
-            visible: Config.islandBgStyle !== "gradient"
-            color: Theme.cSurfaceTint
-            Behavior on color { ColorAnimation { duration: Config.hoverDuration } }
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            radius: parent.radius
-            visible: Config.islandBgStyle === "gradient"
-            gradient: Gradient {
-                orientation: Gradient.Vertical
-                GradientStop { position: 0.0; color: Theme.cInversePrimary }
-                GradientStop { position: 0.35; color: Theme.cSurfaceTint }
-                GradientStop { position: 0.7; color: Theme.cSurfaceTint }
-                GradientStop { position: 1.0; color: Theme.cInversePrimary }
-            }
-        }
-    }
-
-    Rectangle {
-        anchors.fill: parent
-        radius: Config.islandRadius
-        color: "transparent"
-        border.width: Config.islandBorder
+        radius: width / 2
+        antialiasing: true
+        color: Config.islandBgStyle !== "gradient" ? Theme.cSurfaceTint : "transparent"
+        border.width: (Config.borderDistro && Config.islandBorder > 0 && Config.islandBorderAlpha > 0) ? Config.islandBorder : 0
         border.color: Qt.rgba(Config.islandBorderColor.r, Config.islandBorderColor.g,
                               Config.islandBorderColor.b, Config.islandBorderAlpha)
-        visible: Config.borderDistro && Config.islandBorder > 0 && Config.islandBorderAlpha > 0
-        z: 1
+        gradient: Config.islandBgStyle === "gradient" ? ccGrad : null
+        Gradient {
+            id: ccGrad
+            orientation: Gradient.Vertical
+            GradientStop { position: 0.0; color: Theme.cInversePrimary }
+            GradientStop { position: 0.35; color: Theme.cSurfaceTint }
+            GradientStop { position: 0.7; color: Theme.cSurfaceTint }
+            GradientStop { position: 1.0; color: Theme.cInversePrimary }
+        }
+        Behavior on color { ColorAnimation { duration: Config.hoverDuration } }
+        z: 0
     }
 
     // ── Icon: Glyph | Distro | Custom (Bar:Icons → Control Center) ───────
@@ -100,7 +82,9 @@ Item {
 
     Text {
         id: ccIcon
-        anchors.centerIn: parent
+        anchors.fill: parent
+        horizontalAlignment: Text.AlignHCenter
+        verticalAlignment: Text.AlignVCenter
         visible: root._glyphMode
         text: root._glyph
         color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g, Theme.cOnSecondary.b, Config.ccGlyphOpacity)

@@ -30,11 +30,19 @@ PanelWindow {
         ? Math.max(_panelMargin, _panelMargin + WorkspacesPopupState.hoveredWsX + (WorkspacesPopupState.hoveredWsWidth / 2) - (implicitWidth / 2))
         : _panelMargin
 
+    // Keep workspace 1 (and any popup whose centered X would cross the left
+    // shell arm) clear of the left frame arm in fixed/fused and shell modes.
+    readonly property real _leftMargin: Config.barMode === "fixed"
+        ? Math.max(Config.shellArmThickness + 4, (_calcLeft - Config.shellArmThickness) + 1)
+        : Config.barMode === "shell"
+            ? Math.max(Config.shellArmThickness + 4, _calcLeft)
+            : _calcLeft
+
     anchors { top: !_barAtBottom; bottom: _barAtBottom; left: true }
     margins {
         top:    _barAtBottom ? 0 : _barGap
         bottom: _barAtBottom ? _barGapBot : 0
-        left:   Config.barMode === "fixed" ? ( ( _calcLeft - Config.shellArmThickness ) + 1 ) : _calcLeft
+        left:   win._leftMargin
     }
 
     implicitHeight: 32
@@ -198,7 +206,7 @@ PanelWindow {
                             WorkspacesPopupState.showTileTooltip(
                                 (tile.modelData.title || tile.modelData.initialTitle || "Unknown")
                                 + "\n[" + tile._cls + "]",
-                                win._calcLeft + p.x
+                                win._leftMargin + p.x
                             )
                         }
                         onExited: WorkspacesPopupState.hideTileTooltip()

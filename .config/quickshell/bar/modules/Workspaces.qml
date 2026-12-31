@@ -175,52 +175,31 @@ Item {
                     implicitWidth:  Math.max(Config.moduleHeight, wsGlyph.implicitWidth + Config.wsPadLeft + Config.wsPadRight)
                     implicitHeight: Config.moduleHeight
 
-                    // ── Circular background ──────────────────────────────────
+                    // ── Single antialiased circular background + border ──────
                     Rectangle {
                         id: wsCircBg
                         anchors.centerIn: parent
                         width: Math.min(parent.width, parent.height)
                         height: width
                         radius: width / 2
-                        clip: true
-
-                        // Flat mode
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: parent.radius
-                            visible: Config.islandBgStyle !== "gradient"
-                            color: wsBtn.parent._isActive ? Theme.cSurfaceTint : Config.wsBgColor
-                            opacity: wsBtn.parent._isActive ? 1.0 : (Config.wsBgOpacity > 0 ? Config.wsBgOpacity : 1.0)
-                            Behavior on color { ColorAnimation { duration: Config.hoverDuration } }
-                        }
-
-                        // Gradient mode
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: parent.radius
-                            visible: Config.islandBgStyle === "gradient"
-                            opacity: wsBtn.parent._isActive ? 1.0 : (Config.wsBgOpacity > 0 ? Config.wsBgOpacity : 1.0)
-                            gradient: Gradient {
-                                orientation: Gradient.Vertical
-                                GradientStop { position: 0.0; color: Theme.cInversePrimary }
-                                GradientStop { position: 0.35; color: wsBtn.parent._isActive ? Theme.cSurfaceTint : Theme.cOnSecondary }
-                                GradientStop { position: 0.7; color: wsBtn.parent._isActive ? Theme.cSurfaceTint : Theme.cOnSecondary }
-                                GradientStop { position: 1.0; color: Theme.cInversePrimary }
-                            }
-                        }
-                    }
-
-                    // Optional island border ring
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: wsCircBg.width
-                        height: wsCircBg.height
-                        radius: width / 2
-                        color: "transparent"
-                        border.width: Config.islandBorder
+                        antialiasing: true
+                        color: Config.islandBgStyle !== "gradient"
+                               ? (wsBtn.parent._isActive ? Theme.cSurfaceTint : Config.wsBgColor)
+                               : "transparent"
+                        opacity: wsBtn.parent._isActive ? 1.0 : (Config.wsBgOpacity > 0 ? Config.wsBgOpacity : 1.0)
+                        border.width: (Config.borderWs && Config.islandBorder > 0 && Config.islandBorderAlpha > 0) ? Config.islandBorder : 0
                         border.color: Qt.rgba(Config.islandBorderColor.r, Config.islandBorderColor.g,
                                               Config.islandBorderColor.b, Config.islandBorderAlpha)
-                        visible: Config.borderWs && Config.islandBorder > 0 && Config.islandBorderAlpha > 0
+                        gradient: Config.islandBgStyle === "gradient" ? wsCircGrad : null
+                        Gradient {
+                            id: wsCircGrad
+                            orientation: Gradient.Vertical
+                            GradientStop { position: 0.0; color: Theme.cInversePrimary }
+                            GradientStop { position: 0.35; color: wsBtn.parent._isActive ? Theme.cSurfaceTint : Theme.cOnSecondary }
+                            GradientStop { position: 0.7; color: wsBtn.parent._isActive ? Theme.cSurfaceTint : Theme.cOnSecondary }
+                            GradientStop { position: 1.0; color: Theme.cInversePrimary }
+                        }
+                        Behavior on color { ColorAnimation { duration: Config.hoverDuration } }
                     }
 
                     Text {

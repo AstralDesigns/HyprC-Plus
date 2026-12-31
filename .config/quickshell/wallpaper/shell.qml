@@ -173,6 +173,15 @@ ShellRoot {
                                          ? _parentOf(appSettings.wallpaperDir)
                                          : (Quickshell.env("HOME") + "/Pictures/Wallhaven")
     property var    sidebarDirs:     []
+    property string sidebarFilter:   ""
+    property bool   sidebarEditing:  false
+    readonly property var sidebarFiltered: {
+        const q = sidebarFilter.trim().toLowerCase()
+        if (!q) return sidebarDirs
+        return sidebarDirs.filter(function(d) {
+            return d.split('/').pop().toLowerCase().indexOf(q) >= 0
+        })
+    }
 
     function _parentOf(p) {
         if (!p) return Quickshell.env("HOME")
@@ -786,44 +795,12 @@ ShellRoot {
 
     function thumbRequest(path) {
         if (!path) return
-        // Skip if this path is already being processed or is already in the queue
-        if (root._thumbCurrent === path) return
-        if (root._thumbQueue.indexOf(path) >= 0) return
-        root._thumbQueue.push(path)
-        _thumbDrain()
+        // Native Qt async decoding (instant parallel grid load; no ImageMagick spawn).
+        const src = path.startsWith("file://") ? path : ("file://" + path)
+        Qt.callLater(function() { root.thumbReady(path, src) })
     }
 
-    function _thumbDrain() {
-        if (root._thumbRunning || root._thumbQueue.length === 0) return
-        const path  = root._thumbQueue.shift()
-        const hash  = root._pathHash(path)
-        const dir   = root._thumbDir
-        const dst   = dir + "/" + hash + ".png"
-        // Single-quote-escape both paths for bash
-        const safe  = path.replace(/'/g, "'\\''")
-        const safed = dst.replace(/'/g, "'\\''")
-        const safeDir = dir.replace(/'/g, "'\\''")
-        // For animated GIFs append [0] so magick only decodes the first frame —
-        // processing all frames is ~10–100× slower and returns no rounded result.
-        const isGif  = path.toLowerCase().endsWith(".gif")
-        const srcArg = isGif ? ("'" + safe + "'[0]") : ("'" + safe + "'")
-        root._thumbRunning  = true
-        root._thumbCurrent  = path
-        thumbProc._origPath = path
-        thumbProc._dst      = dst
-        // If cached file already exists, just echo and exit — no re-processing
-        thumbProc._cmd =
-            "mkdir -p '" + safeDir + "'; " +
-            "[ -f '" + safed + "' ] && { echo ok; exit 0; }; " +
-            "magick " + srcArg + " " +
-            "-resize 160x100^ -gravity center -extent 160x100 " +
-            "\\( +clone -alpha extract " +
-            "   -fill black -colorize 100 " +
-            "   -fill white -draw 'roundrectangle 0,0 159,99 20,20' \\) " +
-            "-alpha off -compose CopyOpacity -composite " +
-            "-strip '" + safed + "' 2>/dev/null && echo ok"
-        thumbProc.running = true
-    }
+    function _thumbDrain() {}
 
     Process {
         id: thumbProc
@@ -964,65 +941,111 @@ ShellRoot {
                         spacing: 6
                         visible: root.sidebarOpen
 
-                        // Current path display
-                        Rectangle {
+                        // Up button + editable folder-search pill + close button (outside pill)
+                        RowLayout {
                             Layout.fillWidth: true
-                            height: 36
-                            radius: root.rSm
-                            color: Qt.rgba(root.cSurfHiHi.r, root.cSurfHiHi.g, root.cSurfHiHi.b, 0.6)
+                            spacing: 6
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 8
-                                spacing: 6
-
-                                // Up button
+                            Rectangle {
+                                width: 26; height: 26; radius: 13
+                                color: sbUpHov.containsMouse
+                                    ? Qt.rgba(root.cPrimary.r, root.cPrimary.g, root.cPrimary.b, 0.2)
+                                    : "transparent"
+                                Behavior on color { ColorAnimation { duration: 120 } }
                                 Text {
+                                    anchors.fill: parent
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
                                     text: "󰁞"
                                     color: root.cPrimary
                                     font.pixelSize: 16
                                     font.family: "Symbols Nerd Font Mono"
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            root.sidebarPath = root._parentOf(root.sidebarPath)
-                                            root.scanSidebarDirs(root.sidebarPath)
-                                        }
+                                }
+                                MouseArea {
+                                    id: sbUpHov
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        root.sidebarFilter = ""
+                                        root.sidebarEditing = false
+                                        root.sidebarPath = root._parentOf(root.sidebarPath)
+                                        root.scanSidebarDirs(root.sidebarPath)
                                     }
                                 }
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                height: 32
+                                radius: root.rSm
+                                color: Qt.rgba(root.cSurfHiHi.r, root.cSurfHiHi.g, root.cSurfHiHi.b, 0.65)
+                                border.width: root.sidebarEditing ? 1 : 0
+                                border.color: root.cPrimary
 
                                 Text {
-                                    Layout.fillWidth: true
+                                    anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
+                                    visible: !root.sidebarEditing && root.sidebarFilter === ""
                                     text: root.sidebarPath.replace(Quickshell.env("HOME"), "~")
                                     color: root.cOnSurfVar
                                     font.pixelSize: 11
                                     elide: Text.ElideLeft
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                                TextInput {
+                                    id: sbFilterIn
+                                    anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
+                                    visible: root.sidebarEditing || root.sidebarFilter !== ""
+                                    color: root.cOnSurface
+                                    font.pixelSize: 11
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    selectByMouse: true
+                                    clip: true
+                                    text: root.sidebarFilter
+                                    onTextChanged: root.sidebarFilter = text
+                                    Keys.onEscapePressed: {
+                                        root.sidebarFilter = ""
+                                        root.sidebarEditing = false
+                                        sbFilterIn.focus = false
+                                    }
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    visible: !root.sidebarEditing
+                                    cursorShape: Qt.IBeamCursor
+                                    onClicked: {
+                                        root.sidebarEditing = true
+                                        sbFilterIn.forceActiveFocus()
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                width: 26; height: 26; radius: 13
+                                color: sbCloseHov.containsMouse
+                                    ? Qt.rgba(root.cPrimary.r, root.cPrimary.g, root.cPrimary.b, 0.2)
+                                    : "transparent"
+                                Behavior on color { ColorAnimation { duration: 120 } }
+
+                                Text {
+                                    anchors.fill: parent
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: "󰅖"
+                                    color: root.cPrimary
+                                    font.pixelSize: 14
+                                    font.family: "Symbols Nerd Font Mono"
                                 }
 
-                                // Minimal Primary color 'x' close button
-                                Rectangle {
-                                    width: 24; height: 24; radius: 12
-                                    color: sbCloseHov.containsMouse
-                                        ? Qt.rgba(root.cPrimary.r, root.cPrimary.g, root.cPrimary.b, 0.2)
-                                        : "transparent"
-                                    Behavior on color { ColorAnimation { duration: 120 } }
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: "󰅖"
-                                        color: root.cPrimary
-                                        font.pixelSize: 14
-                                        font.family: "Symbols Nerd Font Mono"
-                                    }
-
-                                    MouseArea {
-                                        id: sbCloseHov
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.sidebarOpen = false
+                                MouseArea {
+                                    id: sbCloseHov
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        root.sidebarFilter = ""
+                                        root.sidebarEditing = false
+                                        root.sidebarOpen = false
                                     }
                                 }
                             }
@@ -1037,7 +1060,7 @@ ShellRoot {
 
                             ListView {
                                 id: dirList
-                                model: root.sidebarDirs
+                                model: root.sidebarFiltered
 
                                 // Loading spinner
                                 Item {
@@ -1391,8 +1414,10 @@ ShellRoot {
                                         // one cell at a time (was ±cols, which
                                         // was spatial row-jumping and confusing
                                         // for keyboard-only selection).
-                                        Keys.onUpPressed:    function(e) { root.moveFocus(-1); e.accepted = true }
-                                        Keys.onDownPressed:  function(e) { root.moveFocus(+1); e.accepted = true }
+                                        Keys.onUpPressed:    function(e) { root.moveFocus(-gridView.cols); e.accepted = true }
+                                        Keys.onDownPressed:  function(e) { root.moveFocus(+gridView.cols); e.accepted = true }
+                                        Keys.onLeftPressed:  function(e) { root.moveFocus(-1); e.accepted = true }
+                                        Keys.onRightPressed: function(e) { root.moveFocus(+1); e.accepted = true }
                                         // Left/Right (plus Home/End, Ctrl+arrows and
                                         // Shift+arrows) are intentionally NOT handled
                                         // here: attaching a Keys handler for them to a
@@ -1837,7 +1862,8 @@ ShellRoot {
                                     root.thumbRequest(path)
                                 }
 
-                                // thumbCard — background card; radius 30 matches magick output
+                                // thumbCard — background card with rounded Canvas thumbnail
+                                // and 2px SurfaceTint border on the active wallpaper.
                                 Rectangle {
                                     id: thumbCard
                                     anchors.centerIn: parent
@@ -1845,29 +1871,73 @@ ShellRoot {
                                     height: gridView.thumbH
                                     radius: 20
                                     color:  "#1a1a1a"
+                                    border.width: thumb.isActive ? 2 : 0
+                                    border.color: thumb.isActive ? root.cSurfTint : "transparent"
                                     clip:   true
 
-                                    // ImageMagick-generated rounded PNG (transparent corners
-                                    // are naturally transparent over the card background)
+                                    // Native Qt async thumbnail loader (hidden, feeds rounded Canvas)
                                     Image {
                                         id: wallImg
                                         anchors.fill: parent
-                                        // thumbSrc when ready; empty string while generating
                                         source:      thumb.thumbSrc
+                                        sourceSize.width: 320
+                                        sourceSize.height: 200
                                         fillMode:    Image.PreserveAspectCrop
                                         asynchronous: true
                                         smooth:  true
-                                        mipmap:  false   // avoid QSGPlainTexture warning on dynamic src
-                                        cache:   false   // prevent accumulation in Qt image cache
-                                        visible: status === Image.Ready && thumb.thumbSrc !== ""
+                                        mipmap:  false
+                                        cache:   true
+                                        visible: false
                                     }
 
-                                    // Placeholder — shown while magick generates the thumb
+                                    // Rounded-corner thumbnail (matches card radius on software & GPU)
+                                    Canvas {
+                                        id: wallThumbCanvas
+                                        anchors.fill: parent
+                                        anchors.margins: thumb.isActive ? 2 : 0
+                                        antialiasing: true
+                                        visible: wallImg.status === Image.Ready && thumb.thumbSrc !== ""
+                                        readonly property string _src: thumb.thumbSrc
+                                        on_SrcChanged: {
+                                            if (_src !== "") loadImage(_src)
+                                            else requestPaint()
+                                        }
+                                        onImageLoaded: requestPaint()
+                                        onWidthChanged: requestPaint()
+                                        onHeightChanged: requestPaint()
+                                        onAvailableChanged: if (available && _src !== "") { loadImage(_src); requestPaint() }
+                                        onPaint: {
+                                            const ctx = getContext("2d")
+                                            ctx.reset()
+                                            ctx.clearRect(0, 0, width, height)
+                                            if (_src === "" || !isImageLoaded(_src)) return
+                                            const r = thumb.isActive ? 18 : 20
+                                            ctx.beginPath()
+                                            ctx.moveTo(r, 0)
+                                            ctx.lineTo(width - r, 0)
+                                            ctx.quadraticCurveTo(width, 0, width, r)
+                                            ctx.lineTo(width, height - r)
+                                            ctx.quadraticCurveTo(width, height, width - r, height)
+                                            ctx.lineTo(r, height)
+                                            ctx.quadraticCurveTo(0, height, 0, height - r)
+                                            ctx.lineTo(0, r)
+                                            ctx.quadraticCurveTo(0, 0, r, 0)
+                                            ctx.closePath()
+                                            ctx.clip()
+                                            const iw = wallImg.sourceSize.width > 0 ? wallImg.sourceSize.width : width
+                                            const ih = wallImg.sourceSize.height > 0 ? wallImg.sourceSize.height : height
+                                            const sc = Math.max(width / iw, height / ih)
+                                            const dw = iw * sc, dh = ih * sc
+                                            ctx.drawImage(_src, (width - dw) / 2, (height - dh) / 2, dw, dh)
+                                        }
+                                    }
+
+                                    // Placeholder — shown while loading
                                     Rectangle {
                                         anchors.fill: parent
                                         radius: 20
                                         color: "#252525"
-                                        visible: !wallImg.visible
+                                        visible: !wallThumbCanvas.visible
                                         Text {
                                             anchors.centerIn: parent
                                             text: thumb.thumbSrc === "" ? "󰋩" : (wallImg.status === Image.Error ? "󰋵" : "󰋩")
@@ -1879,77 +1949,43 @@ ShellRoot {
 
                                 }
 
-                                // Filename bar — sibling of thumbCard, overlaid on its
-                                // bottom edge. An Item clip-wrapper masks the top portion
-                                // of the bar rectangle so only the bottom two rounded
-                                // corners are visible, flush with the card's own corners.
-                                Item {
+                                // Inset filename pill (matches clipboard image cards)
+                                Rectangle {
                                     anchors {
                                         left:   thumbCard.left
                                         right:  thumbCard.right
                                         bottom: thumbCard.bottom
+                                        margins: 6
                                     }
-                                    height: thumb.isFocused ? 28 : 0
-                                    clip: true
+                                    height: 22
+                                    radius: 11
                                     z: 2
-                                    Behavior on height {
-                                        NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
-                                    }
-                                    Rectangle {
-                                        anchors {
-                                            left:   parent.left
-                                            right:  parent.right
-                                            bottom: parent.bottom
-                                        }
-                                        // Taller than the visible strip by the radius so the
-                                        // top two rounded corners are hidden above parent's
-                                        // clip boundary — only bottom corners show.
-                                        height: (thumb.isFocused ? 28 : 0) + 20
-                                        radius: 20
-                                        color: root.cPanelBg
+                                    visible: thumb.isFocused
+                                    color: Qt.rgba(0, 0, 0, 0.56)
+                                    border.width: 1
+                                    border.color: Qt.rgba(1, 1, 1, 0.10)
+                                    Row {
+                                        anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
+                                        spacing: 5
                                         Text {
-                                            anchors {
-                                                left:   parent.left
-                                                right:  parent.right
-                                                bottom: parent.bottom
-                                                leftMargin:  10
-                                                rightMargin: 10
-                                                bottomMargin: 0
-                                            }
-                                            height: 28
+                                            text: "\u{F02E9}"
+                                            font.family: "Symbols Nerd Font Mono"
+                                            font.pixelSize: 10
+                                            color: root.cPrimary
+                                            anchors.verticalCenter: parent.verticalCenter
+                                        }
+                                        Text {
+                                            width: parent.width - 16
                                             text: thumb.path.split('/').pop()
-                                            color: root.cOnSecCont; font.pixelSize: 12
+                                            color: "#f2f4f8"
+                                            font.pixelSize: 10
                                             elide: Text.ElideRight
-                                            verticalAlignment: Text.AlignVCenter
+                                            anchors.verticalCenter: parent.verticalCenter
                                         }
                                     }
                                 }
 
-                                // Active badge — sibling of thumbCard, not inside
-                                // the layer, so its radius renders without jagging.
-                                Rectangle {
-                                    anchors {
-                                        top:    thumbCard.top
-                                        right:  thumbCard.right
-                                        topMargin:   6
-                                        rightMargin: 6
-                                    }
-                                    width: 20; height: 20; radius: root.rFull
-                                    color: root.cPrimary
-                                    visible: thumb.isActive
-                                    Text {
-                                        anchors.centerIn: parent; text: "󰄬"
-                                        color: root.cOnPrimary
-                                        font.pixelSize: 11; font.family: "Symbols Nerd Font Mono"
-                                    }
-                                }
-
-                                // Delete badge — top-left of the tile (opposite the
-                                // applied checkmark), 20×20 / rFull. Secondary bg
-                                // (brightens on hover), OnSecondary trash glyph.
-                                // Shown on hover/focus so idle tiles stay clean;
-                                // z:20 + its own MouseArea keeps it above the
-                                // tile's click-to-apply layer.
+                                // Delete badge — top-left (matches clipboard tab parity)
                                 Rectangle {
                                     anchors {
                                         top:    thumbCard.top
@@ -1957,13 +1993,16 @@ ShellRoot {
                                         topMargin:   6
                                         leftMargin:  6
                                     }
-                                    width: 20; height: 20; radius: root.rFull
+                                    width: 22; height: 22; radius: root.rFull
                                     color: delArea.containsMouse
                                         ? Qt.lighter(root.cSecondary, 1.18) : root.cSecondary
-                                    visible: thumb.isFocused
+                                    visible: thumb.isFocused || delArea.containsMouse || wpLbArea.containsMouse
                                     z: 20
                                     Text {
-                                        anchors.centerIn: parent; text: "\u{F0A7A}"
+                                        anchors.fill: parent
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: "\u{F0A7A}"
                                         color: root.cOnSecondary
                                         font.pixelSize: 11; font.family: "Symbols Nerd Font Mono"
                                     }
@@ -1973,6 +2012,43 @@ ShellRoot {
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: root.deleteWallpaper(thumb.path)
+                                    }
+                                }
+
+                                // Preview/expand badge — top-right (matches clipboard tab parity)
+                                Rectangle {
+                                    anchors {
+                                        top:    thumbCard.top
+                                        right:  thumbCard.right
+                                        topMargin:   6
+                                        rightMargin: 6
+                                    }
+                                    width: 22; height: 22; radius: root.rFull
+                                    color: wpLbArea.containsMouse
+                                        ? Qt.rgba(root.cPrimary.r, root.cPrimary.g, root.cPrimary.b, 0.88)
+                                        : Qt.rgba(0, 0, 0, 0.55)
+                                    border.width: 1
+                                    border.color: wpLbArea.containsMouse
+                                        ? root.cPrimary : Qt.rgba(1, 1, 1, 0.22)
+                                    visible: thumb.isFocused || wpLbArea.containsMouse || delArea.containsMouse
+                                    z: 20
+                                    Text {
+                                        anchors.fill: parent
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: "\u{F0E96}"
+                                        color: wpLbArea.containsMouse ? root.cOnPrimary : "#ffffff"
+                                        font.pixelSize: 11; font.family: "Symbols Nerd Font Mono"
+                                    }
+                                    MouseArea {
+                                        id: wpLbArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            root.lightboxWh = null
+                                            root.lightboxPath = thumb.path
+                                        }
                                     }
                                 }
 

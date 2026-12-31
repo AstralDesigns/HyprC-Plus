@@ -307,6 +307,28 @@ Item {
             property var nerdCats: []
             property string copiedChar: ""
             property bool   clipCopied: false     // clipboard-restore "Copied" flash
+            property var    clipLightboxItem: null
+            property int    clipLightboxIdx: -1
+            function openClipLightbox(item, idx) {
+                if (!item) return
+                win.clipLightboxItem = item
+                win.clipLightboxIdx = (idx !== undefined && idx >= 0) ? idx : win.clipFiltered.indexOf(item)
+                if (item.isImage) ClipboardState.requestThumb(item)
+                else ClipboardState.decodeFullText(item)
+            }
+            function closeClipLightbox() {
+                win.clipLightboxItem = null
+                win.clipLightboxIdx = -1
+            }
+            function cycleClipLightbox(delta) {
+                const list = win.clipFiltered
+                if (!list || list.length === 0 || !win.clipLightboxItem) return
+                let i = win.clipLightboxIdx
+                if (i < 0 || i >= list.length) i = list.indexOf(win.clipLightboxItem)
+                if (i < 0) i = 0
+                i = (i + delta + list.length) % list.length
+                win.openClipLightbox(list[i], i)
+            }
             property string hoveredIconName: ""   // in-card hover readout
 
             // ── Web-Search tab state (SearXNG list mode) ───────────
@@ -3485,6 +3507,7 @@ Item {
                 win.switchTab(tabs[((i === -1 ? 0 : i) + dir + tabs.length) % tabs.length])
             }
             function dismiss() {
+                if (win.clipLightboxItem) { win.closeClipLightbox(); return }
                 if (win._addToOpen) { win._addToOpen = false; return }
                 if (win._menuOpen) { win._hideMenu(); return }
                 if (win._dlg.open) { win._dlg = { open: false }; return }
@@ -4835,66 +4858,556 @@ Item {
                             query: win.query
                         }
 
-                        // ── Clipboard page ────────────────────────────────
-                        ListView {
-                            id: clipList
+                        // ── Clipboard page (Material-You cards + lightbox) ─
+                        GridView {
+                            id: clipGrid
                             anchors.fill: parent
                             visible: win.tab === "clipboard"
                             clip: true
-                            spacing: 2
                             boundsBehavior: Flickable.StopAtBounds
                             model: win.clipFiltered
-                            delegate: Rectangle {
+
+                            readonly property int gap: 10
+                            readonly property int cols: Math.max(2, Math.floor((width + gap) / 210))
+                            readonly property real cardW: Math.floor((width - gap * (cols - 1)) / cols)
+                            readonly property real cardH: 132
+
+                            topMargin: 6
+                            bottomMargin: 6
+                            leftMargin: 4
+                            rightMargin: 4
+                            cellWidth: Math.floor((width - 8) / cols)
+                            cellHeight: cardH + gap
+
+                            // Minimal material-you scrollbar (matches PackagesTab.qml)
+                            ScrollBar.vertical: ScrollBar {
+                                id: clipScroll
+                                policy: ScrollBar.AsNeeded
+                                contentItem: Rectangle {
+                                    implicitWidth: clipScroll.hovered ? 5 : 3
+                                    radius: 2
+                                    color: clipScroll.hovered ? Theme.cSurfaceTint
+                                           : Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g,
+                                                     Theme.cSurfaceTint.b, 0.35)
+                                    Behavior on implicitWidth { NumberAnimation { duration: 100 } }
+                                    Behavior on color { ColorAnimation { duration: 100 } }
+                                }
+                                background: Rectangle { color: "transparent" }
+                            }
+
+                            delegate: Item {
+                                id: clipCell
                                 required property var modelData
                                 required property int index
-                                width: clipList.width
-                                height: clipRow.implicitHeight + 20
-                                radius: 16
+                                width: clipGrid.cellWidth
+                                height: clipGrid.cellHeight
+                                readonly property bool _lifted: clipCell.kbFocused || clipCard.hovered
+                                scale: _lifted ? 1.04 : 1.0
+                                z: _lifted ? 10 : 0
+                                Behavior on scale { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+                                readonly property bool isImg: !!modelData.isImage
                                 readonly property bool kbFocused: win.focusIdx === index
-                                color: (kbFocused || clipRowMa.containsMouse)
-                                       ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g,
-                                                 Theme.cPrimary.b, kbFocused ? 0.12 : 0.08)
-                                       : "transparent"
-                                border.width: (kbFocused || clipRowMa.containsMouse) ? 1 : 0
-                                border.color: kbFocused ? Theme.cPrimary
-                                          : Qt.rgba(win.wColor3.r, win.wColor3.g,
-                                                    win.wColor3.b, 0.18)
-                                Behavior on color { ColorAnimation { duration: 120 } }
-                                Text {
-                                    id: clipRow
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.leftMargin: 12
-                                    anchors.rightMargin: 12
-                                    text: modelData.text
-                                    font.pixelSize: 12
-                                    color: Theme.cOnSurf
-                                    elide: Text.ElideRight
-                                    maximumLineCount: 1
+                                readonly property string thumbPath: {
+                                    const _e = ClipboardState.thumbEpoch
+                                    return isImg ? ClipboardState.thumbFor(modelData.index) : ""
                                 }
-                                MouseArea {
-                                    id: clipRowMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        // Restore keeps the launcher open (agentic-workflow
-                                        // parity with app launches); hide is manual, like other tabs.
-                                        ClipboardState.restore(modelData.raw)
-                                        win.noteClipCopied()
+
+                                Component.onCompleted: {
+                                    if (isImg) ClipboardState.requestThumb(modelData)
+                                }
+                                onModelDataChanged: {
+                                    if (isImg) ClipboardState.requestThumb(modelData)
+                                }
+
+                                Rectangle {
+                                    id: clipCard
+                                    anchors.centerIn: parent
+                                    width: Math.max(120, clipGrid.cellWidth - clipGrid.gap)
+                                    height: clipGrid.cardH
+                                    radius: 16
+                                    clip: true
+                                    readonly property bool hovered: clipCardMa.containsMouse || clipExpandMa.containsMouse
+                                    color: (clipCell.kbFocused || hovered)
+                                           ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b,
+                                                     clipCell.kbFocused ? 0.16 : 0.11)
+                                           : Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.06)
+                                    border.width: 1
+                                    border.color: clipCell.kbFocused ? Theme.cPrimary
+                                                : hovered ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.45)
+                                                : Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.10)
+                                    Behavior on color { ColorAnimation { duration: 120 } }
+                                    Behavior on border.color { ColorAnimation { duration: 120 } }
+
+                                    // Main click area: restore entry to clipboard
+                                    MouseArea {
+                                        id: clipCardMa
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            ClipboardState.restore(clipCell.modelData.raw)
+                                            win.noteClipCopied()
+                                        }
+                                    }
+
+                                    // ── Image preview body ──
+                                    Item {
+                                        anchors.fill: parent
+                                        visible: clipCell.isImg
+
+                                        // Rounded-corner mask (works on both software and GPU backends)
+                                        Image {
+                                            id: clipThumbImg
+                                            anchors.fill: parent
+                                            source: clipCell.thumbPath !== "" ? ("file://" + clipCell.thumbPath) : ""
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            cache: true
+                                            smooth: true
+                                            sourceSize.width: 360
+                                            sourceSize.height: 240
+                                            visible: false
+                                        }
+                                        Canvas {
+                                            id: clipThumbCanvas
+                                            anchors.fill: parent
+                                            antialiasing: true
+                                            visible: clipThumbImg.status === Image.Ready && clipCell.thumbPath !== ""
+                                            readonly property string _src: clipCell.thumbPath !== "" ? ("file://" + clipCell.thumbPath) : ""
+                                            on_SrcChanged: {
+                                                if (_src !== "") loadImage(_src)
+                                                else requestPaint()
+                                            }
+                                            onImageLoaded: requestPaint()
+                                            onWidthChanged: requestPaint()
+                                            onHeightChanged: requestPaint()
+                                            onAvailableChanged: if (available && _src !== "") { loadImage(_src); requestPaint() }
+                                            onPaint: {
+                                                const ctx = getContext("2d")
+                                                ctx.reset()
+                                                ctx.clearRect(0, 0, width, height)
+                                                if (_src === "" || !isImageLoaded(_src)) return
+                                                const r = 15
+                                                ctx.beginPath()
+                                                ctx.moveTo(r, 0)
+                                                ctx.lineTo(width - r, 0)
+                                                ctx.quadraticCurveTo(width, 0, width, r)
+                                                ctx.lineTo(width, height - r)
+                                                ctx.quadraticCurveTo(width, height, width - r, height)
+                                                ctx.lineTo(r, height)
+                                                ctx.quadraticCurveTo(0, height, 0, height - r)
+                                                ctx.lineTo(0, r)
+                                                ctx.quadraticCurveTo(0, 0, r, 0)
+                                                ctx.closePath()
+                                                ctx.clip()
+                                                // Cover-fit image into card
+                                                const iw = clipThumbImg.sourceSize.width > 0 ? clipThumbImg.sourceSize.width : width
+                                                const ih = clipThumbImg.sourceSize.height > 0 ? clipThumbImg.sourceSize.height : height
+                                                const scale = Math.max(width / iw, height / ih)
+                                                const dw = iw * scale
+                                                const dh = ih * scale
+                                                ctx.drawImage(_src, (width - dw) / 2, (height - dh) / 2, dw, dh)
+                                            }
+                                        }
+
+                                        // Loading / fallback icon
+                                        Text {
+                                            anchors.centerIn: parent
+                                            visible: !clipThumbCanvas.visible
+                                            text: "\u{F02E9}"
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 28
+                                            color: Theme.cOnSurf
+                                            opacity: 0.35
+                                        }
+
+                                        // Bottom metadata scrim pill
+                                        Rectangle {
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                            anchors.margins: 8
+                                            height: 22
+                                            radius: 11
+                                            color: Qt.rgba(0, 0, 0, 0.56)
+                                            border.width: 1
+                                            border.color: Qt.rgba(1, 1, 1, 0.10)
+                                            Row {
+                                                anchors.centerIn: parent
+                                                spacing: 6
+                                                Text {
+                                                    text: "\u{F02E9}"
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: 10
+                                                    color: Theme.cPrimary
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                }
+                                                Text {
+                                                    text: (clipCell.modelData.imgDims || "image")
+                                                        + (clipCell.modelData.imgSize ? " · " + clipCell.modelData.imgSize : "")
+                                                    font.pixelSize: 10
+                                                    color: "#f2f4f8"
+                                                    elide: Text.ElideRight
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // ── Text preview body ──
+                                    Column {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 12
+                                        anchors.topMargin: 10
+                                        anchors.bottomMargin: 10
+                                        spacing: 6
+                                        visible: !clipCell.isImg
+
+                                        // Minimal type badge row (leaves right room for expand icon)
+                                        Row {
+                                            spacing: 5
+                                            Rectangle {
+                                                width: 18; height: 18; radius: 9
+                                                color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.16)
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: "\u{F0219}"
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: 10
+                                                    color: Theme.cPrimary
+                                                }
+                                            }
+                                            Text {
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: "TEXT"
+                                                font.pixelSize: 9
+                                                font.weight: Font.DemiBold
+                                                font.letterSpacing: 0.8
+                                                color: Theme.cOnSurf
+                                                opacity: 0.55
+                                            }
+                                        }
+
+                                        Text {
+                                            width: parent.width
+                                            height: parent.height - 24
+                                            text: clipCell.modelData.text
+                                            font.pixelSize: 11
+                                            lineHeight: 1.25
+                                            color: Theme.cOnSurf
+                                            wrapMode: Text.Wrap
+                                            elide: Text.ElideRight
+                                            maximumLineCount: 5
+                                            clip: true
+                                        }
+                                    }
+
+                                    // ── Top-right circle expand button (U+F0E96) ──
+                                    Rectangle {
+                                        id: clipExpandBtn
+                                        anchors.top: parent.top
+                                        anchors.right: parent.right
+                                        anchors.margins: 7
+                                        width: 24
+                                        height: 24
+                                        radius: 12
+                                        z: 5
+                                        color: clipExpandMa.containsMouse
+                                               ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.88)
+                                               : (clipCell.isImg ? Qt.rgba(0, 0, 0, 0.55)
+                                                                 : Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.12))
+                                        border.width: 1
+                                        border.color: clipExpandMa.containsMouse
+                                                      ? Theme.cPrimary
+                                                      : Qt.rgba(1, 1, 1, clipCell.isImg ? 0.22 : 0.10)
+                                        opacity: (clipCard.hovered || clipCell.kbFocused || clipExpandMa.containsMouse) ? 1.0 : 0.72
+                                        Behavior on color { ColorAnimation { duration: 110 } }
+                                        Behavior on opacity { NumberAnimation { duration: 110 } }
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "\u{F0E96}"
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 12
+                                            color: clipExpandMa.containsMouse
+                                                   ? Theme.cOnPrimary
+                                                   : (clipCell.isImg ? "#ffffff" : Theme.cOnSurf)
+                                        }
+                                        MouseArea {
+                                            id: clipExpandMa
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: win.openClipLightbox(clipCell.modelData, clipCell.index)
+                                        }
                                     }
                                 }
                             }
+
                             Text {
                                 anchors.centerIn: parent
-                                visible: clipList.count === 0
+                                visible: clipGrid.count === 0
                                 text: ClipboardState.failed ? "cliphist not found"
                                       : ClipboardState.loading ? "Loading\u2026"
                                                                : "No clipboard history found"
                                 font.pixelSize: 12
                                 color: Theme.cOnSurf
                                 opacity: 0.55
+                            }
+                        }
+
+                        // ── Clipboard Lightbox Preview (wallpaper-style) ───
+                        Rectangle {
+                            id: clipLightbox
+                            anchors.fill: parent
+                            visible: win.tab === "clipboard" && win.clipLightboxItem !== null
+                            color: Qt.rgba(0, 0, 0, 0.74)
+                            radius: 18
+                            z: 450
+                            focus: visible
+                            onVisibleChanged: {
+                                if (visible) clipLightbox.forceActiveFocus()
+                                else if (win.tab === "clipboard") searchInput.forceActiveFocus()
+                            }
+                            Keys.onEscapePressed: function(e) { win.closeClipLightbox(); e.accepted = true }
+                            Keys.onLeftPressed:   function(e) { win.cycleClipLightbox(-1); e.accepted = true }
+                            Keys.onRightPressed:  function(e) { win.cycleClipLightbox(1); e.accepted = true }
+                            Keys.onUpPressed:     function(e) { win.cycleClipLightbox(-1); e.accepted = true }
+                            Keys.onDownPressed:   function(e) { win.cycleClipLightbox(1); e.accepted = true }
+                            Keys.onReturnPressed: function(e) {
+                                if (win.clipLightboxItem) {
+                                    ClipboardState.restore(win.clipLightboxItem.raw)
+                                    win.noteClipCopied()
+                                }
+                                win.closeClipLightbox()
+                                e.accepted = true
+                            }
+
+                            // Click-away scrim — absorbs hover, clicks, and wheel so cursor
+                            // focus never leaks to the cards underneath.
+                            MouseArea {
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.AllButtons
+                                preventStealing: true
+                                onClicked: win.closeClipLightbox()
+                                onWheel: function(w) { w.accepted = true }
+                            }
+
+                            readonly property var item: win.clipLightboxItem
+                            readonly property bool isImg: !!(item && item.isImage)
+                            readonly property string imgPath: {
+                                const _e = ClipboardState.thumbEpoch
+                                return (item && item.isImage) ? ClipboardState.thumbFor(item.index) : ""
+                            }
+
+                            Rectangle {
+                                id: clipLbCard
+                                anchors.centerIn: parent
+                                width: Math.min(parent.width - 36, clipLightbox.isImg ? Math.max(360, parent.width - 72) : Math.max(420, parent.width - 100))
+                                height: Math.min(parent.height - 32, clipLightbox.isImg ? parent.height - 48 : parent.height - 64)
+                                radius: 20
+                                color: Qt.rgba(Theme.cSurfMid.r, Theme.cSurfMid.g, Theme.cSurfMid.b, 0.96)
+                                border.width: 1
+                                border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.35)
+                                clip: true
+
+                                // Block clicks/hover from leaking through card to scrim/grid
+                                MouseArea {
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    acceptedButtons: Qt.AllButtons
+                                    onClicked: {}
+                                }
+
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 14
+                                    spacing: 10
+
+                                    // Header row
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        Rectangle {
+                                            width: 24; height: 24; radius: 12
+                                            color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.16)
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: clipLightbox.isImg ? "\u{F02E9}" : "\u{F0219}"
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: 12
+                                                color: Theme.cPrimary
+                                            }
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: clipLightbox.isImg
+                                                  ? ("Image  " + (clipLightbox.item ? (clipLightbox.item.imgDims + (clipLightbox.item.imgSize ? " · " + clipLightbox.item.imgSize : "")) : ""))
+                                                  : "Clipboard Text"
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
+                                            color: Theme.cOnSurf
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            visible: win.clipFiltered.length > 0 && win.clipLightboxIdx >= 0
+                                            text: (win.clipLightboxIdx + 1) + " / " + win.clipFiltered.length
+                                            font.pixelSize: 11
+                                            color: Theme.cOnSurf
+                                            opacity: 0.6
+                                        }
+                                        // Copy button
+                                        Rectangle {
+                                            width: lbCopyRow.implicitWidth + 18
+                                            height: 26; radius: 13
+                                            color: lbCopyMa.containsMouse
+                                                   ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.30)
+                                                   : Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.18)
+                                            border.width: 1
+                                            border.color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.40)
+                                            Row {
+                                                id: lbCopyRow
+                                                anchors.centerIn: parent
+                                                spacing: 5
+                                                Text {
+                                                    text: "\u{F018F}"
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: 11
+                                                    color: Theme.cPrimary
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                }
+                                                Text {
+                                                    text: "Copy"
+                                                    font.pixelSize: 11
+                                                    color: Theme.cPrimary
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                }
+                                            }
+                                            MouseArea {
+                                                id: lbCopyMa
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    if (win.clipLightboxItem) {
+                                                        ClipboardState.restore(win.clipLightboxItem.raw)
+                                                        win.noteClipCopied()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Preview body
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        radius: 14
+                                        color: Qt.rgba(0, 0, 0, clipLightbox.isImg ? 0.35 : 0.22)
+                                        border.width: 1
+                                        border.color: Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.08)
+                                        clip: true
+
+                                        // Image full view
+                                        Image {
+                                            anchors.fill: parent
+                                            anchors.margins: 10
+                                            visible: clipLightbox.isImg
+                                            source: clipLightbox.imgPath !== "" ? ("file://" + clipLightbox.imgPath) : ""
+                                            fillMode: Image.PreserveAspectFit
+                                            asynchronous: true
+                                            smooth: true
+                                        }
+
+                                        // Full text view (scrollable & selectable)
+                                        Flickable {
+                                            id: clipLbTextFlick
+                                            anchors.fill: parent
+                                            anchors.margins: 14
+                                            visible: !clipLightbox.isImg
+                                            contentWidth: width
+                                            contentHeight: clipLbTextEdit.implicitHeight
+                                            clip: true
+                                            boundsBehavior: Flickable.StopAtBounds
+                                            ScrollBar.vertical: ScrollBar {
+                                                policy: ScrollBar.AsNeeded
+                                                width: 6
+                                            }
+                                            TextEdit {
+                                                id: clipLbTextEdit
+                                                width: clipLbTextFlick.width
+                                                readOnly: true
+                                                selectByMouse: true
+                                                wrapMode: TextEdit.Wrap
+                                                text: clipLightbox.isImg ? ""
+                                                      : (ClipboardState.decodedIndex === (clipLightbox.item ? clipLightbox.item.index : -1) && ClipboardState.decodedText.length > 0
+                                                          ? ClipboardState.decodedText
+                                                          : (clipLightbox.item ? clipLightbox.item.text : ""))
+                                                font.pixelSize: 12
+                                                color: Theme.cOnSurf
+                                                selectionColor: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.35)
+                                                selectedTextColor: Theme.cOnSurf
+                                            }
+                                        }
+                                    }
+
+                                    // Footer navigation (Prev / Hint / Next)
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        visible: win.clipFiltered.length > 1
+                                        spacing: 8
+                                        Rectangle {
+                                            width: 28; height: 26; radius: 13
+                                            color: lbPrevMa.containsMouse
+                                                   ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.24)
+                                                   : Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.08)
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: "\u{F0141}"
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: 13
+                                                color: Theme.cOnSurf
+                                            }
+                                            MouseArea {
+                                                id: lbPrevMa
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: win.cycleClipLightbox(-1)
+                                            }
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            horizontalAlignment: Text.AlignHCenter
+                                            text: "←/→ navigate  ·  Enter copy  ·  Esc close"
+                                            font.pixelSize: 10
+                                            color: Theme.cOnSurf
+                                            opacity: 0.45
+                                        }
+                                        Rectangle {
+                                            width: 28; height: 26; radius: 13
+                                            color: lbNextMa.containsMouse
+                                                   ? Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.24)
+                                                   : Qt.rgba(Theme.cOnSurf.r, Theme.cOnSurf.g, Theme.cOnSurf.b, 0.08)
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: "\u{F0142}"
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: 13
+                                                color: Theme.cOnSurf
+                                            }
+                                            MouseArea {
+                                                id: lbNextMa
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: win.cycleClipLightbox(1)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -8003,6 +8516,7 @@ Item {
             function _gridCols() {
                 if (win.tab === "launcher" && win.subTab === "apps") return card.cols
                 if (win.tab === "emoji") return iconGrid.columns
+                if (win.tab === "clipboard") return clipGrid.cols
                 return 1
             }
 
@@ -8023,8 +8537,10 @@ Item {
                 const step = Math.max(1, _gridCols())
                 let i = win.focusIdx
                 if (i === -1) i = delta > 0 ? 0 : n - 1
+                else if (win.tab === "clipboard") i = ((i + delta * step) % n + n) % n
                 else i = Math.max(0, Math.min(n - 1, i + delta * step))
                 win.focusIdx = i
+                if (win.tab === "clipboard") clipGrid.positionViewAtIndex(i, GridView.Contain)
             }
 
             // Horizontal (Left/Right) navigation — grids only. Returns true when it
@@ -8036,9 +8552,11 @@ Item {
                 if (!list || list.length === 0) return false
                 const n = list.length
                 let i = win.focusIdx
-                if (i === -1) i = 0
+                if (i === -1) i = delta > 0 ? 0 : n - 1
+                else if (win.tab === "clipboard") i = ((i + delta) % n + n) % n
                 else i = Math.max(0, Math.min(n - 1, i + delta))
                 win.focusIdx = i
+                if (win.tab === "clipboard") clipGrid.positionViewAtIndex(i, GridView.Contain)
                 return true
             }
 

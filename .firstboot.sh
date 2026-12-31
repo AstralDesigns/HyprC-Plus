@@ -59,7 +59,7 @@ done
 #    ExecStart script only ever came from install.sh's waybar branch, so the
 #    stowed unit failed 203/EXEC on every graphical session.
 systemctl --user daemon-reload
-systemctl --user enable --now theme-watcher.service cursor-theme-watcher.service 2>/dev/null || true
+systemctl --user enable --now theme-watcher.service cursor-theme-watcher.service obex.service 2>/dev/null || true
 systemctl --user enable background-watcher.service 2>/dev/null || true
 # hc-hyprbars rebuild automation: same hyprland-session.target reasoning as the
 # background watcher, so plain `enable` — starting it here would run sync.sh before
