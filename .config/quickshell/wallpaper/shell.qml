@@ -1875,60 +1875,42 @@ ShellRoot {
                                     border.color: thumb.isActive ? root.cSurfTint : "transparent"
                                     clip:   true
 
-                                    // Native Qt async thumbnail loader (hidden, feeds rounded Canvas)
-                                    Image {
-                                        id: wallImg
-                                        anchors.fill: parent
-                                        source:      thumb.thumbSrc
-                                        sourceSize.width: 320
-                                        sourceSize.height: 200
-                                        fillMode:    Image.PreserveAspectCrop
-                                        asynchronous: true
-                                        smooth:  true
-                                        mipmap:  false
-                                        cache:   true
-                                        visible: false
-                                    }
-
-                                    // Rounded-corner thumbnail (matches card radius on software & GPU)
-                                    Canvas {
-                                        id: wallThumbCanvas
+                                    // Rounded-corner thumbnail via GPU MultiEffect mask
+                                    // (exact MediaPlayerPopup pattern — zero Canvas, zero full-res decode).
+                                    Item {
                                         anchors.fill: parent
                                         anchors.margins: thumb.isActive ? 2 : 0
-                                        antialiasing: true
                                         visible: wallImg.status === Image.Ready && thumb.thumbSrc !== ""
-                                        readonly property string _src: thumb.thumbSrc
-                                        on_SrcChanged: {
-                                            if (_src !== "") loadImage(_src)
-                                            else requestPaint()
+
+                                        layer.enabled: true
+                                        layer.effect: MultiEffect {
+                                            maskEnabled:      true
+                                            maskSource:       wallThumbMask
+                                            maskThresholdMin: 0.5
+                                            maskSpreadAtMin:  1.0
                                         }
-                                        onImageLoaded: requestPaint()
-                                        onWidthChanged: requestPaint()
-                                        onHeightChanged: requestPaint()
-                                        onAvailableChanged: if (available && _src !== "") { loadImage(_src); requestPaint() }
-                                        onPaint: {
-                                            const ctx = getContext("2d")
-                                            ctx.reset()
-                                            ctx.clearRect(0, 0, width, height)
-                                            if (_src === "" || !isImageLoaded(_src)) return
-                                            const r = thumb.isActive ? 18 : 20
-                                            ctx.beginPath()
-                                            ctx.moveTo(r, 0)
-                                            ctx.lineTo(width - r, 0)
-                                            ctx.quadraticCurveTo(width, 0, width, r)
-                                            ctx.lineTo(width, height - r)
-                                            ctx.quadraticCurveTo(width, height, width - r, height)
-                                            ctx.lineTo(r, height)
-                                            ctx.quadraticCurveTo(0, height, 0, height - r)
-                                            ctx.lineTo(0, r)
-                                            ctx.quadraticCurveTo(0, 0, r, 0)
-                                            ctx.closePath()
-                                            ctx.clip()
-                                            const iw = wallImg.sourceSize.width > 0 ? wallImg.sourceSize.width : width
-                                            const ih = wallImg.sourceSize.height > 0 ? wallImg.sourceSize.height : height
-                                            const sc = Math.max(width / iw, height / ih)
-                                            const dw = iw * sc, dh = ih * sc
-                                            ctx.drawImage(_src, (width - dw) / 2, (height - dh) / 2, dw, dh)
+
+                                        Rectangle {
+                                            id: wallThumbMask
+                                            anchors.fill: parent
+                                            radius: thumb.isActive ? 18 : 20
+                                            color: "white"
+                                            opacity: 0
+                                            layer.enabled: true
+                                        }
+
+                                        // Native Qt scaled thumbnail (decodes at 320x200 — never full 4K)
+                                        Image {
+                                            id: wallImg
+                                            anchors.fill: parent
+                                            source:      thumb.thumbSrc
+                                            sourceSize.width: 320
+                                            sourceSize.height: 200
+                                            fillMode:    Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            smooth:  true
+                                            mipmap:  false
+                                            cache:   false
                                         }
                                     }
 
@@ -1937,7 +1919,7 @@ ShellRoot {
                                         anchors.fill: parent
                                         radius: 20
                                         color: "#252525"
-                                        visible: !wallThumbCanvas.visible
+                                        visible: !(wallImg.status === Image.Ready && thumb.thumbSrc !== "")
                                         Text {
                                             anchors.centerIn: parent
                                             text: thumb.thumbSrc === "" ? "󰋩" : (wallImg.status === Image.Error ? "󰋵" : "󰋩")

@@ -4975,65 +4975,49 @@ Item {
                                         anchors.fill: parent
                                         visible: clipCell.isImg
 
-                                        // Rounded-corner mask (works on both software and GPU backends)
-                                        Image {
-                                            id: clipThumbImg
+                                        // Rounded-corner thumbnail via GPU MultiEffect mask
+                                        // (exact MediaPlayerPopup pattern — zero Canvas, zero full-res decode).
+                                        Item {
                                             anchors.fill: parent
-                                            source: clipCell.thumbPath !== "" ? ("file://" + clipCell.thumbPath) : ""
-                                            fillMode: Image.PreserveAspectCrop
-                                            asynchronous: true
-                                            cache: true
-                                            smooth: true
-                                            sourceSize.width: 360
-                                            sourceSize.height: 240
-                                            visible: false
-                                        }
-                                        Canvas {
-                                            id: clipThumbCanvas
-                                            anchors.fill: parent
-                                            antialiasing: true
-                                            visible: clipThumbImg.status === Image.Ready && clipCell.thumbPath !== ""
-                                            readonly property string _src: clipCell.thumbPath !== "" ? ("file://" + clipCell.thumbPath) : ""
-                                            on_SrcChanged: {
-                                                if (_src !== "") loadImage(_src)
-                                                else requestPaint()
+                                            visible: win.visible && win.tab === "clipboard"
+                                                     && clipThumbImg.status === Image.Ready
+                                                     && clipCell.thumbPath !== ""
+
+                                            layer.enabled: true
+                                            layer.effect: MultiEffect {
+                                                maskEnabled:      true
+                                                maskSource:       clipThumbMask
+                                                maskThresholdMin: 0.5
+                                                maskSpreadAtMin:  1.0
                                             }
-                                            onImageLoaded: requestPaint()
-                                            onWidthChanged: requestPaint()
-                                            onHeightChanged: requestPaint()
-                                            onAvailableChanged: if (available && _src !== "") { loadImage(_src); requestPaint() }
-                                            onPaint: {
-                                                const ctx = getContext("2d")
-                                                ctx.reset()
-                                                ctx.clearRect(0, 0, width, height)
-                                                if (_src === "" || !isImageLoaded(_src)) return
-                                                const r = 15
-                                                ctx.beginPath()
-                                                ctx.moveTo(r, 0)
-                                                ctx.lineTo(width - r, 0)
-                                                ctx.quadraticCurveTo(width, 0, width, r)
-                                                ctx.lineTo(width, height - r)
-                                                ctx.quadraticCurveTo(width, height, width - r, height)
-                                                ctx.lineTo(r, height)
-                                                ctx.quadraticCurveTo(0, height, 0, height - r)
-                                                ctx.lineTo(0, r)
-                                                ctx.quadraticCurveTo(0, 0, r, 0)
-                                                ctx.closePath()
-                                                ctx.clip()
-                                                // Cover-fit image into card
-                                                const iw = clipThumbImg.sourceSize.width > 0 ? clipThumbImg.sourceSize.width : width
-                                                const ih = clipThumbImg.sourceSize.height > 0 ? clipThumbImg.sourceSize.height : height
-                                                const scale = Math.max(width / iw, height / ih)
-                                                const dw = iw * scale
-                                                const dh = ih * scale
-                                                ctx.drawImage(_src, (width - dw) / 2, (height - dh) / 2, dw, dh)
+
+                                            Rectangle {
+                                                id: clipThumbMask
+                                                anchors.fill: parent
+                                                radius: 15
+                                                color: "white"
+                                                opacity: 0
+                                                layer.enabled: true
+                                            }
+
+                                            Image {
+                                                id: clipThumbImg
+                                                anchors.fill: parent
+                                                source: (win.visible && win.tab === "clipboard" && clipCell.thumbPath !== "")
+                                                        ? ("file://" + clipCell.thumbPath) : ""
+                                                fillMode: Image.PreserveAspectCrop
+                                                asynchronous: true
+                                                cache: false
+                                                smooth: true
+                                                sourceSize.width: 360
+                                                sourceSize.height: 240
                                             }
                                         }
 
                                         // Loading / fallback icon
                                         Text {
                                             anchors.centerIn: parent
-                                            visible: !clipThumbCanvas.visible
+                                            visible: !(clipThumbImg.status === Image.Ready && clipCell.thumbPath !== "")
                                             text: "\u{F02E9}"
                                             font.family: Theme.fontFamily
                                             font.pixelSize: 28

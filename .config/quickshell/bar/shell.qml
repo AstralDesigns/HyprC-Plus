@@ -2,8 +2,7 @@
 //@ pragma Env QT_QPA_PLATFORMTHEME=qt6ct
 //@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
 //@ pragma Env QS_NO_RELOAD_POPUP=1
-//@ pragma Env MALLOC_ARENA_MAX=2
-//@ pragma Env MALLOC_TRIM_THRESHOLD_=65536
+//@ pragma Env MALLOC_CONF=dirty_decay_ms:1000,muzzy_decay_ms:1000
 
 // ── WebEngine GPU / hardware-acceleration policy ───────────────────────────
 // Ported from the GJS launcher's hybrid-graphics handling, reworked for

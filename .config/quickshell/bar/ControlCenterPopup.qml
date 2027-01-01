@@ -9912,12 +9912,8 @@ PanelWindow {
         // kick the thumbnail pipeline so tiles are ready before the user opens
         // the gallery (mirrors open()'s dir resolution without making it visible).
         Component.onCompleted: {
-            if (LicenseState.activated) {
-                const dir = wpSettings.wallpaperDir || _wpDefaultDir
-                _wpSidebarPath = _parentOf(dir)
-                _wpCurrentDir  = dir
-                _wpDoScan()
-            }
+            // Do not pre-scan or decode thumbnails at bar boot; open() scans
+            // lazily on demand so ControlCenterPopup preload stays lightweight.
         }
 
         // ── Lightbox preview (right-click a tile; local-folder coverflow) ─────
@@ -10577,57 +10573,67 @@ PanelWindow {
                                     clip: true
                                     Behavior on border.color { ColorAnimation { duration: 120 } }
 
-                                    // Native Qt async thumbnail loader (hidden, feeds rounded Canvas)
+                                    // Native Qt scaled thumbnail (decodes at 320x200 — never full 4K)
                                     Image {
                                         id: wpThumbRaw
                                         anchors.fill: parent
-                                        source: wpThumbItem.thumbSrc
+                                        anchors.margins: 1
+                                        source: wpPickerOverlay.visible ? wpThumbItem.thumbSrc : ""
                                         sourceSize.width: 320
                                         sourceSize.height: 200
                                         fillMode: Image.PreserveAspectCrop
                                         smooth: true; mipmap: false; asynchronous: true
-                                        cache: true
-                                        visible: false
+                                        cache: false
+                                        visible: wpPickerOverlay.visible && status === Image.Ready && wpThumbItem.thumbSrc !== ""
                                     }
-                                    // Rounded-corner thumbnail (works on both software and GPU backends)
+                                    // Four explicit corner cutout wedges (no Canvas.loadImage, no evenodd,
+                                    // no drawImage opacity:0 bug — crisp rounded corners on software & GL).
                                     Canvas {
-                                        id: wpThumbCanvas
+                                        id: wpThumbCorners
                                         anchors.fill: parent
                                         anchors.margins: 1
                                         antialiasing: true
-                                        visible: wpThumbRaw.status === Image.Ready && wpThumbItem.thumbSrc !== ""
-                                        readonly property string _src: wpThumbItem.thumbSrc
-                                        on_SrcChanged: {
-                                            if (_src !== "") loadImage(_src)
-                                            else requestPaint()
-                                        }
-                                        onImageLoaded: requestPaint()
-                                        onWidthChanged: requestPaint()
-                                        onHeightChanged: requestPaint()
-                                        onAvailableChanged: if (available && _src !== "") { loadImage(_src); requestPaint() }
+                                        visible: wpThumbRaw.visible
+                                        property color cornerColor: wpPickerOverlay.color
+                                        onCornerColorChanged: if (visible) Qt.callLater(requestPaint)
+                                        onVisibleChanged: if (visible) Qt.callLater(requestPaint)
+                                        onWidthChanged: if (visible) Qt.callLater(requestPaint)
+                                        onHeightChanged: if (visible) Qt.callLater(requestPaint)
                                         onPaint: {
                                             const ctx = getContext("2d")
                                             ctx.reset()
                                             ctx.clearRect(0, 0, width, height)
-                                            if (_src === "" || !isImageLoaded(_src)) return
-                                            const r = 11
+                                            if (width <= 0 || height <= 0) return
+                                            const r = Math.min(11, width / 2, height / 2)
+                                            ctx.fillStyle = cornerColor
+                                            // Top-left corner wedge
                                             ctx.beginPath()
-                                            ctx.moveTo(r, 0)
+                                            ctx.moveTo(0, 0)
+                                            ctx.lineTo(r, 0)
+                                            ctx.quadraticCurveTo(0, 0, 0, r)
+                                            ctx.closePath()
+                                            ctx.fill()
+                                            // Top-right corner wedge
+                                            ctx.beginPath()
+                                            ctx.moveTo(width, 0)
                                             ctx.lineTo(width - r, 0)
                                             ctx.quadraticCurveTo(width, 0, width, r)
+                                            ctx.closePath()
+                                            ctx.fill()
+                                            // Bottom-right corner wedge
+                                            ctx.beginPath()
+                                            ctx.moveTo(width, height)
                                             ctx.lineTo(width, height - r)
                                             ctx.quadraticCurveTo(width, height, width - r, height)
+                                            ctx.closePath()
+                                            ctx.fill()
+                                            // Bottom-left corner wedge
+                                            ctx.beginPath()
+                                            ctx.moveTo(0, height)
                                             ctx.lineTo(r, height)
                                             ctx.quadraticCurveTo(0, height, 0, height - r)
-                                            ctx.lineTo(0, r)
-                                            ctx.quadraticCurveTo(0, 0, r, 0)
                                             ctx.closePath()
-                                            ctx.clip()
-                                            const iw = wpThumbRaw.sourceSize.width > 0 ? wpThumbRaw.sourceSize.width : width
-                                            const ih = wpThumbRaw.sourceSize.height > 0 ? wpThumbRaw.sourceSize.height : height
-                                            const sc = Math.max(width / iw, height / ih)
-                                            const dw = iw * sc, dh = ih * sc
-                                            ctx.drawImage(_src, (width - dw) / 2, (height - dh) / 2, dw, dh)
+                                            ctx.fill()
                                         }
                                     }
                                     // Placeholder while loading
@@ -10636,7 +10642,7 @@ PanelWindow {
                                         radius: 12
                                         color: Qt.rgba(Theme.cInversePrimary.r, Theme.cInversePrimary.g,
                                                    Theme.cInversePrimary.b, 0.18)
-                                        visible: !wpThumbCanvas.visible
+                                        visible: !wpThumbRaw.visible
                                         Text {
                                             anchors.centerIn: parent
                                             text: "󰋩"
