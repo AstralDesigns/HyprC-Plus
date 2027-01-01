@@ -10566,12 +10566,7 @@ PanelWindow {
                                     anchors.fill: parent; radius: 12
                                     color: Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g,
                                    			Theme.cOnSecondary.b, 0.50)
-                                    border.width: (wpItemHov.containsMouse || wpThumbItem._isFocused) ? 2 : 1
-                                    border.color: wpThumbItem._isFocused ? Theme.cSurfaceTint
-                                                : wpItemHov.containsMouse ? Theme.cPrimary
-                                                : Qt.rgba(Theme.cOutVar.r, Theme.cOutVar.g, Theme.cOutVar.b, 0.28)
                                     clip: true
-                                    Behavior on border.color { ColorAnimation { duration: 120 } }
 
                                     // Native Qt scaled thumbnail (decodes at 320x200 — never full 4K)
                                     Image {
