@@ -911,8 +911,8 @@ def _fs_reader(proc):
         pass
 
 
-def _fs_restart_watcher(dirs):
-    global FS_PROC, FS_WATCH_DIRS
+def _fs_stop_watcher():
+    global FS_PROC
     if FS_PROC:
         try:
             FS_PROC.kill()
@@ -920,6 +920,11 @@ def _fs_restart_watcher(dirs):
         except Exception:  # noqa: BLE001
             pass
         FS_PROC = None
+
+
+def _fs_restart_watcher(dirs):
+    global FS_PROC, FS_WATCH_DIRS
+    _fs_stop_watcher()
     FS_WATCH_DIRS = set(dirs)
     with FS_LOCK:
         FS_CHANGED.clear()
@@ -1323,6 +1328,18 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    import atexit
+    import signal
+
+    atexit.register(_fs_stop_watcher)
+
+    def _on_term(_signum, _frame):
+        _fs_stop_watcher()
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, _on_term)
+    signal.signal(signal.SIGINT, _on_term)
+
     if not os.path.isfile(os.path.join(DIST, "index.html")):
         sys.stderr.write("hc-agent: dist index.html not found at %s\n" % DIST)
         return 0  # nothing to serve; exit quietly
@@ -1338,8 +1355,10 @@ def main():
     sys.stderr.flush()
     try:
         srv.serve_forever()
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, SystemExit):
         pass
+    finally:
+        _fs_stop_watcher()
     return 0
 
 

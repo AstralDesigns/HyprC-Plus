@@ -165,6 +165,7 @@ ShellRoot {
             "for _ in $(seq 1 30); do [ -z \"$(find_launcher)\" ] && break; sleep 0.1; done; " +
             "for p in $(find_launcher); do kill -9 \"$p\" 2>/dev/null || true; done; " +
             "for _ in $(seq 1 20); do [ -z \"$(find_launcher)\" ] && break; sleep 0.1; done; " +
+            "pkill -u \"$(id -u)\" -P 1 -f '[Q]tWebEngineProcess' 2>/dev/null || true; " +
             "exec qs -n -p \"$L\""])
     }
 
@@ -184,12 +185,13 @@ ShellRoot {
             "LOCK=/tmp/qs-cava-size.lock; " +
             "exec 200>\"$LOCK\"; " +
             "if ! flock -n 200; then exit 0; fi; " +
+            "CHILD=''; trap '[ -n \"$CHILD\" ] && kill \"$CHILD\" 2>/dev/null; exit 0' EXIT TERM INT; " +
             "while true; do " +
             "  if [ -f \"$F\" ]; then " +
-            "    inotifywait -q -e modify,close_write \"$F\" 2>/dev/null || sleep 1; " +
+            "    inotifywait -q -e modify,close_write \"$F\" 2>/dev/null & CHILD=$!; wait \"$CHILD\" 2>/dev/null || sleep 1; CHILD=''; " +
             "    [ -f \"$F\" ] && cat \"$F\"; " +
             "  else " +
-            "    inotifywait -q -e create -m /tmp --include 'qs-cava-size' 2>/dev/null || sleep 2; " +
+            "    inotifywait -q -e create -m /tmp --include 'qs-cava-size' 2>/dev/null & CHILD=$!; wait \"$CHILD\" 2>/dev/null || sleep 2; CHILD=''; " +
             "  fi; " +
             "done"]
         stdout: SplitParser {

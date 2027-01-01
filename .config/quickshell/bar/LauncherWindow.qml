@@ -1109,21 +1109,24 @@ Item {
                 } catch (e) { return true }
             }
 
+            property bool _webReloadOnReady: false
+
             // The circular websearch toggle handler: flip + persist, then reveal the
-            // live view (ON) or tear the tab views down and blank it (OFF). Neither
-            // branch touches the SearXNG container any more - it belongs to the bar
-            // session (searxPerpetual), and an OFF tab must not take the engine out
-            // from under the JSON search path or a re-shown tab.
+            // live view + start SearXNG (ON) or tear the tab views down and stop
+            // SearXNG (OFF) to reclaim ~184 MB RSS when websearch is disabled.
             function webToggleEnabled() {
                 const next = !win.webEnabled
                 win.webEnabled = next
                 win.writeWebStartupState()
                 if (next) {
+                    win._searxAutoDone = false
+                    win._webReloadOnReady = true
                     if (win.tab !== "websearch") win.switchTab("websearch")
                     else win.webEnsureUp()
                 } else {
-                    // OFF: destroy every tab view (releasing renderers) and reset
-                    // to a single home tab with a fresh id.
+                    // OFF: destroy every tab view (releasing renderers), stop the
+                    // SearXNG container, and reset to a single home tab.
+                    win._webReloadOnReady = false
                     win._destroyAllViews()
                     win.webTabs = [{ url: win.searxBase, title: "", _id: win._nextTabId++,
                                      media: "None", muted: false, icon: "" }]
@@ -1135,6 +1138,12 @@ Item {
                     win.webShowError = false
                     win.searxDown = false
                     win.webShowBookmarks = false
+                    win._searxAutoDone = false
+                    searxPerpetual.stop()
+                    healthRetry.stop()
+                    dockerProc._action = "stop"
+                    dockerProc.running = false
+                    dockerProc.running = true
                     win._maybeTeardownWebEngine()
                     if (win.tab === "websearch") win.switchTab("launcher")
                 }
@@ -1416,7 +1425,7 @@ Item {
             // prototype and the --user-agent flag is ignored by this build, so a
             // MainWorld DocumentCreation user script is the only working lever.
             readonly property string webUserAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
-            readonly property string webUserScriptSource: "try{var B=[{brand:'Not_A Brand',version:'8'},{brand:'Chromium',version:'140'},{brand:'Google Chrome',version:'140'}];var U=\"" + webUserAgent + "\";var A=U.replace(/^Mozilla\\//,'');Object.defineProperty(navigator,'userAgent',{configurable:true,get:function(){return U;}});Object.defineProperty(navigator,'appVersion',{configurable:true,get:function(){return A;}});Object.defineProperty(navigator,'userAgentData',{configurable:true,get:function(){return {brands:B,mobile:false,platform:'Linux',getHighEntropyValues:function(){return Promise.resolve({brands:B,mobile:false,platform:'Linux',platformVersion:'6.5.0',architecture:'x86',bitness:'64',model:'',uaFullVersion:'140.0.0.0',fullVersionList:B});}};}});}catch(e){}"
+            readonly property string webUserScriptSource: "try{if(!/(^|\\.)accounts\\.google\\.com$/i.test(location.hostname)){var B=[{brand:'Not_A Brand',version:'8'},{brand:'Chromium',version:'140'},{brand:'Google Chrome',version:'140'}];var U=\"" + webUserAgent + "\";var A=U.replace(/^Mozilla\\//,'');Object.defineProperty(navigator,'userAgent',{configurable:true,get:function(){return U;}});Object.defineProperty(navigator,'appVersion',{configurable:true,get:function(){return A;}});Object.defineProperty(navigator,'userAgentData',{configurable:true,get:function(){return {brands:B,mobile:false,platform:'Linux',getHighEntropyValues:function(){return Promise.resolve({brands:B,mobile:false,platform:'Linux',platformVersion:'6.5.0',architecture:'x86',bitness:'64',model:'',uaFullVersion:'140.0.0.0',fullVersionList:B});}};}});}}catch(e){}"
 
             function _webTouch() { win.webTabs = win.webTabs.slice(); win.webRev++ }
             function _webTab() { return win.webTabs[win.activeWebTab] || win.webTabs[0] }
@@ -2524,23 +2533,30 @@ Item {
                 }
             }
 
+            // Only reap genuinely orphaned QtWebEngineProcess helpers (PPID 1).
+            // Never kill live zygotes under a running launcher-shell.qml — Chromium
+            // cannot respawn dead zygotes inside the same Qt process, which breaks
+            // both websearch and workspace tabs until the launcher restarts.
+            // Destroying the WebEngineViews (web OFF / agent OFF) already releases
+            // the page renderer heaps safely.
             Process {
                 id: qtWebTeardownProc
-                command: ["bash", "-c", "pkill -u \"$(id -u)\" -P \"$(pgrep -o -f 'qs -c bar' || echo 0)\" -f QtWebEngineProcess 2>/dev/null || true"]
+                command: ["bash", "-c",
+                    "pkill -u \"$(id -u)\" -P 1 -f '[Q]tWebEngineProcess' 2>/dev/null || true"]
             }
             Timer {
                 id: qtWebTeardownTimer
                 interval: 400
                 repeat: false
                 onTriggered: {
-                    if (!win.webEnabled && !win.wsEnabled) {
+                    if (!win.webEnabled && !win.wsEnabled && win.webProfile !== null) {
                         qtWebTeardownProc.running = false
                         qtWebTeardownProc.running = true
                     }
                 }
             }
             function _maybeTeardownWebEngine() {
-                if (!win.webEnabled && !win.wsEnabled) {
+                if (!win.webEnabled && !win.wsEnabled && win.webProfile !== null) {
                     qtWebTeardownTimer.restart()
                 }
             }
@@ -2905,17 +2921,16 @@ Item {
                 onExited: searxAutoProc.running = false
             }
 
-            // Boot kicker: the shell usually comes up before NetworkManager has a
-            // link, so retry on a slow clock instead of firing once at t=0 and
-            // giving up. Bounded (~2 min) so a machine without the image settles.
+            // Boot kicker: gated strictly on webEnabled && _webResolved so a
+            // persisted-OFF websearch tab NEVER spins up dockerd/containerd.
             Timer {
                 id: searxPerpetual
                 interval: 3000
                 repeat: true
-                running: true
+                running: win.webEnabled && win._webResolved && !win._searxAutoDone
                 property int tries: 0
                 onTriggered: {
-                    if (win._searxAutoDone || ++tries > 40) {
+                    if (!win.webEnabled || win._searxAutoDone || ++tries > 40) {
                         stop()
                         return
                     }
@@ -2929,6 +2944,7 @@ Item {
             // container name, `already_running` short-circuit), so repeated kicks are
             // cheap and can never race a second `docker run` on 127.0.0.1:8080.
             function searxAutoStart() {
+                if (!win.webEnabled || !win._webResolved) return
                 if (win._searxAutoDone) return
                 if (NetworkState.netType === "offline") return
                 if (searxAutoProc.running) return
@@ -2949,16 +2965,18 @@ Item {
                             win.searxDockerAutoStarted = true
                             win.searxDown = false
                             // SearXNG came up after a docker start: recover an ACTIVE
-                            // tab that errored or stalled on the searx origin (e.g.
-                            // header showing bare "127.0.0.1" / empty title).
+                            // tab that errored/stalled or reload when freshly toggled ON.
                             const t = win._activeTabObj()
-                            if (win.tab === "websearch" && win.webEnabled && t
-                                    && String(t.url || "").indexOf(win.searxBase) === 0
-                                    && (win.webShowError || !win.activeView || !t.title
-                                        || String(t.title).indexOf("127.0.0.1") === 0)) {
-                                win.webNavigateActive(t.url || win.searxBase)
-                            } else if (win.tab === "websearch" && win.webEnabled) {
-                                win.syncWebSurface()
+                            if (win.tab === "websearch" && win.webEnabled && t) {
+                                if (win._webReloadOnReady
+                                        || (String(t.url || "").indexOf(win.searxBase) === 0
+                                            && (win.webShowError || !win.activeView || !t.title
+                                                || String(t.title).indexOf("127.0.0.1") === 0))) {
+                                    win._webReloadOnReady = false
+                                    win.webNavigateActive(t.url || win.searxBase)
+                                } else {
+                                    win.syncWebSurface()
+                                }
                             }
                             win.webShowError = false
                         } else if (healthRetry.attempts >= 90 || win.tab !== "websearch") {
@@ -3019,7 +3037,10 @@ Item {
                     if (ok) {
                         win.searxDown = false
                         const t = win._activeTabObj()
-                        if (win.webShowError && t
+                        if (win._webReloadOnReady && t) {
+                            win._webReloadOnReady = false
+                            win.webNavigateActive(t.url || win.searxBase)
+                        } else if (win.webShowError && t
                                 && String(t.url || "").indexOf(win.searxBase) === 0) {
                             win.webNavigateActive(win.searxBase)
                         }
@@ -3034,11 +3055,9 @@ Item {
             Connections {
                 target: NetworkState
                 function onNetTypeChanged() {
-                    // The container belongs to the session, not the tab, so a link
-                    // that comes back re-arms it regardless of the tab policy.
-                    if (NetworkState.netType !== "offline") win.searxAutoStart()
-                    if (NetworkState.netType !== "offline" && win.webEnabled && win.searxDown) {
-                        win.webEnsureUp()
+                    if (NetworkState.netType !== "offline" && win.webEnabled) {
+                        win.searxAutoStart()
+                        if (win.searxDown) win.webEnsureUp()
                     }
                 }
             }
