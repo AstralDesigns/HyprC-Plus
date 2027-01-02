@@ -983,6 +983,7 @@ PanelWindow {
         property int activeKbSubTab:  0  // Remembered Keybinds sub-tab (0 = View, 1 = Edit)
         property int activeSysSubTab: 0  // Remembered System sub-tab (0 = Info, 1 = Hotspot, 2 = SSH, 3 = Input, 4 = Hypridle, 5 = GitHub, 6 = V.Machine, 7 = VPN)
         property int activeGreetSubTab: 0  // Remembered Greeter sub-tab (0 = Themes, 1 = Edit)
+        property int activeMenusSubTab: 0  // Remembered Menus sub-tab (0 = Launcher, 1 = Productivity)
     }
     Settings {
         id: ccLocSettings
@@ -1352,7 +1353,7 @@ PanelWindow {
                             { icon: "󰇜", label: "Bar",        idx: 0 },
                             { icon: "󰔎", label: "Themes",     idx: 2 },
                             { icon: "󰍹", label: "Display",    idx: 3 },
-                            { icon: "󰮫", label: "Launcher",   idx: 4 },
+                            { icon: "󰮫", label: "Menus",      idx: 4 },
                             { icon: "󰍂", label: "Greeter",    idx: 5 },
                             { icon: "󰌾", label: "Lockscreen", idx: 11 },
                             { icon: "󰌌", label: "Keybinds",   idx: 7 },
@@ -1866,6 +1867,7 @@ PanelWindow {
                                         }
                                         CCToggle { label:"Power Profiles";   value:Config.tipPowerProfiles;    onToggled:function(v){Config.tipPowerProfiles=v} }
                                         CCToggle { label:"Overview";         value:Config.tipOverview;         onToggled:function(v){Config.tipOverview=v} }
+                                        CCToggle { label:"Productivity";     value:Config.tipWeb;              onToggled:function(v){Config.tipWeb=v} }
                                         CCToggle { label:"System Menu";     value:Config.tipPower;            onToggled:function(v){Config.tipPower=v} }
                                         CCToggle { label:"System Tray";      value:Config.tipSystemTray;       onToggled:function(v){Config.tipSystemTray=v} }
                                         CCToggle { label:"Notifications";    value:Config.tipNotifications;    onToggled:function(v){Config.tipNotifications=v} }
@@ -3114,6 +3116,7 @@ PanelWindow {
                                         CCToggle { label:"Updates";        value:Config.showUpdates;        onToggled:function(v){Config.showUpdates=v} }
                                         CCToggle { label:"Power Profiles"; value:Config.showPowerProfiles;  onToggled:function(v){Config.showPowerProfiles=v} }
                                         CCToggle { label:"Overview";       value:Config.showOverview;       onToggled:function(v){Config.showOverview=v} }
+                                        CCToggle { label:"Productivity";     value:Config.showWeb;            onToggled:function(v){Config.showWeb=v} }
                                         CCToggle { label:"Notifications";  value:Config.showNotifications;  onToggled:function(v){Config.showNotifications=v} }
                                         CCToggle { label:"Wallpaper Btn";  value:Config.showWallpaper;      onToggled:function(v){Config.showWallpaper=v} }
                                         CCToggle { label:"System Tray";    value:Config.showTray;           onToggled:function(v){Config.showTray=v} }
@@ -4405,6 +4408,62 @@ PanelWindow {
                             Layout.margins: 14
                             spacing: 6
 
+                            // Launcher | Productivity sub-tab switcher (mirrors the
+                            // Bar/Kb/System/Greeter sub-tab rows).
+                            Row {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Repeater {
+                                    model: ["Launcher", "Productivity"]
+                                    delegate: Rectangle {
+                                        required property string modelData
+                                        required property int index
+                                        property int _subIdx: menusSubStack.currentIndex
+                                        height: 30
+                                        implicitWidth: _menusSubLabel.implicitWidth + 18
+                                        radius: 9
+                                        color: _subIdx === index
+                                            ? Qt.rgba(Theme.cSurfaceTint.r, Theme.cSurfaceTint.g,
+                                                      Theme.cSurfaceTint.b, 0.8)
+                                            : Qt.rgba(Theme.cOnSecondary.r, Theme.cOnSecondary.g,
+                                                      Theme.cOnSecondary.b, 0.3)
+                                        border.width: _subIdx === index ? 1 : 0
+                                        border.color: Qt.rgba(Theme.cInversePrimary.r, Theme.cInversePrimary.g,
+                                                      Theme.cInversePrimary.b, 0.42)
+                                        Text {
+                                            id: _menusSubLabel; anchors.centerIn: parent
+                                            text: modelData; color: (_subIdx === index ? Theme.cOnSecondary : Theme.cPrimary)
+                                            font.family: Config.labelFont; font.pixelSize: 12
+                                            font.weight: (_subIdx === index) ? 600 : 400
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                menusSubStack.currentIndex = index
+                                                ccTabSettings.activeMenusSubTab = index
+                                            }
+                                        }
+                                        Behavior on color { ColorAnimation { duration: 120 } }
+                                    }
+                                }
+                            }
+
+                            // Separator
+                            Rectangle {
+                                Layout.fillWidth: true; height: 1
+                                color: Qt.rgba(Theme.cPrimary.r, Theme.cPrimary.g, Theme.cPrimary.b, 0.22)
+                            }
+
+                            StackLayout {
+                                id: menusSubStack
+                                Layout.fillWidth: true
+                                currentIndex: ccTabSettings.activeMenusSubTab
+
+                                // ── sub-page: Launcher ─────────────────────────
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
                             // ── Application Launcher ──────────────────────────────
                             CCSection { text: "󰮫 Application Launcher" }
 
@@ -4484,14 +4543,6 @@ PanelWindow {
                                     Config.launcherListRadius = Math.round(v)
                                 }
                             }
-                            CCSlider {
-                                label: "Inner Border W"
-                                from: 0; to: 4
-                                value: Config.launcherInnerBorderWidth
-                                onMoved: function(v) {
-                                    Config.launcherInnerBorderWidth = Math.round(v)
-                                }
-                            }
 
                             CCSection { text: "Padding" }
                             CCSlider {
@@ -4504,6 +4555,54 @@ PanelWindow {
                             }
 
                             Item { height: 10 }
+                                }
+
+                                // ── sub-page: Productivity ───────────────────
+                                // Only the slider settings the productivity popup
+                                // honours: Borders, Padding. Size is NOT a slider
+                                // here — the popup is resized by dragging its four
+                                // edge grips (which write Config.prodWidth/prodHeight
+                                // directly). The popup is not dock-tied, so its size
+                                // lives in its own prod* keys (WebPopup reads them
+                                // reactively; Config's store is shared across the
+                                // bar and web-shell processes).
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    CCSection { text: "󰖟 Productivity Popup" }
+
+                                    CCSection { text: "Borders" }
+                                    CCSlider {
+                                        label: "Outer Radius"
+                                        from: 0; to: 40
+                                        value: Config.prodBorderRadius
+                                        onMoved: function(v) {
+                                            Config.prodBorderRadius = Math.round(v)
+                                        }
+                                    }
+                                    CCSlider {
+                                        label: "Inner Radius"
+                                        from: 0; to: 40
+                                        value: Config.prodInnerRadius
+                                        onMoved: function(v) {
+                                            Config.prodInnerRadius = Math.round(v)
+                                        }
+                                    }
+
+                                    CCSection { text: "Padding" }
+                                    CCSlider {
+                                        label: "Inner Padding"
+                                        from: 0; to: 30
+                                        value: Config.prodInnerPadding
+                                        onMoved: function(v) {
+                                            Config.prodInnerPadding = Math.round(v)
+                                        }
+                                    }
+
+                                    Item { height: 10 }
+                                }
+                            }
                         }
                     }
 

@@ -37,7 +37,7 @@ QtObject {
     // can pick Emojis vs Glyphs. LauncherWindow binds its view to this.
     property string iconMode: "emoji"
 
-    readonly property var tabs: ["launcher", "clipboard", "emoji", "websearch", "agent"]
+    readonly property var tabs: ["launcher", "clipboard", "emoji"]
 
     signal opened
     signal closed
@@ -54,9 +54,12 @@ QtObject {
         Quickshell.execDetached(["qs", "-n", "-p",
             Quickshell.env("HOME") + "/.config/quickshell/bar/launcher-shell.qml"])
         const envTab = Quickshell.env("HYPRCANDY_LAUNCHER_TAB")
-        let t = (tab && tab.length) ? tab
+        // Validate every candidate against the live tab list: a legacy/external
+        // request for a removed tab (websearch/agent) falls through instead of
+        // leaving the launcher on a page that no longer exists.
+        let t = (tab && tab.length && tabs.indexOf(tab) !== -1) ? tab
               : (envTab && tabs.indexOf(envTab) !== -1) ? envTab
-              : (lastTab || "launcher")
+              : (tabs.indexOf(lastTab) !== -1 ? lastTab : "launcher")
         activeTab = t
         visible = true
         _writeState()

@@ -69,6 +69,7 @@ singleton PinnedAppsState 1.0 PinnedAppsState.qml
 singleton DockState 1.0 DockState.qml
 singleton FusedPopups 1.0 FusedPopups.qml
 singleton HCCLauncherState 1.0 HCCLauncherState.qml
+singleton HCCWebState 1.0 HCCWebState.qml
 singleton ClipboardState 1.0 ClipboardState.qml
 singleton GroupsState 1.0 GroupsState.qml
 singleton WebBookmarksState 1.0 WebBookmarksState.qml
@@ -82,4 +83,5 @@ PackagesTab 1.0 PackagesTab.qml
 AppImagesTab 1.0 AppImagesTab.qml
 DockWindow 1.0 DockWindow.qml
 LauncherWindow 1.0 LauncherWindow.qml
+WebPopup 1.0 WebPopup.qml
 TrashDialog 1.0 TrashDialog.qml

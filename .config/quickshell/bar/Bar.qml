@@ -295,10 +295,11 @@ PanelWindow {
                 }
                 Island {
                     bgType: "leftgroup"
-                    visible_: Config.showNotifications || Config.showWallpaper || Config.showOverview
+                    visible_: Config.showNotifications || Config.showWallpaper || Config.showOverview || Config.showWeb
                     Modules.Notifications { visible: Config.showNotifications }
                     Modules.WallpaperBtn  { visible: Config.showWallpaper }
                     Modules.OverviewBtn   { visible: Config.showOverview }
+                    Modules.WebBtn        { visible: Config.showWeb }
                 }
             }
         }
@@ -2254,10 +2255,11 @@ PanelWindow {
             
             Island {
                 bgType: "leftgroup"
-                visible_: Config.showNotifications || Config.showWallpaper || Config.showOverview
+                visible_: Config.showNotifications || Config.showWallpaper || Config.showOverview || Config.showWeb
                 Modules.Notifications { visible: Config.showNotifications }
                 Modules.WallpaperBtn  { visible: Config.showWallpaper }
                 Modules.OverviewBtn   { visible: Config.showOverview }
+                Modules.WebBtn        { visible: Config.showWeb }
             }
         }
 
@@ -2416,10 +2418,11 @@ PanelWindow {
                 }
                 Island {
                     bgType: "leftgroup"
-                    visible_: Config.showNotifications || Config.showWallpaper || Config.showOverview
+                    visible_: Config.showNotifications || Config.showWallpaper || Config.showOverview || Config.showWeb
                     Modules.Notifications { visible: Config.showNotifications }
                     Modules.WallpaperBtn  { visible: Config.showWallpaper }
                     Modules.OverviewBtn   { visible: Config.showOverview }
+                    Modules.WebBtn        { visible: Config.showWeb }
                 }
             }
         }
@@ -2477,10 +2480,11 @@ PanelWindow {
                 }
                 Island {
                     bgType: "leftgroup"
-                    visible_: Config.showNotifications || Config.showWallpaper || Config.showOverview
+                    visible_: Config.showNotifications || Config.showWallpaper || Config.showOverview || Config.showWeb
                     Modules.Notifications { visible: Config.showNotifications }
                     Modules.WallpaperBtn  { visible: Config.showWallpaper }
                     Modules.OverviewBtn   { visible: Config.showOverview }
+                    Modules.WebBtn        { visible: Config.showWeb }
                 }
             }
         }

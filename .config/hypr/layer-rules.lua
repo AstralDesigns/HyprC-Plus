@@ -308,3 +308,22 @@ hl.layer_rule({
     },
     ignore_alpha = 0.01,
 })
+-- Detached Productivity popup (websearch + workspace), bar/web-shell.qml.
+-- Same blur/no-anim/ignore-alpha treatment as hyprcandy-launcher so its
+-- frosted card (WebPopup.qml) composites over the desktop like the other
+-- shell layers.
+hl.layer_rule({
+    name = "layer-rule-41",
+    match = {
+        namespace = "hyprcandy-web",
+    },
+    blur = true,
+    no_anim = true,
+})
+hl.layer_rule({
+    name = "layer-rule-42",
+    match = {
+        namespace = "hyprcandy-web",
+    },
+    ignore_alpha = 0.01,
+})

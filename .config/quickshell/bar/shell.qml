@@ -168,6 +168,31 @@ ShellRoot {
             "for _ in $(seq 1 20); do [ -z \"$(find_launcher)\" ] && break; sleep 0.1; done; " +
             "pkill -u \"$(id -u)\" -P 1 -f '[Q]tWebEngineProcess' 2>/dev/null || true; " +
             "exec qs -n -p \"$L\""])
+
+        // ── Preload the detached web popup (web-shell.qml -> WebPopup.qml) ──
+        // Mirrors the Control Center preload (Loader active:true below): boot the
+        // popup process once at session start so the SUPER+SPACE / WebBtn / keybind
+        // toggle maps the surface instantly instead of waiting on a cold `qs -n`
+        // process boot (QML tree index + window creation). This adds NO bar-process
+        // memory: WebPopup.qml is instantiated only by web-shell.qml's own Loader,
+        // never here. While hidden the web-shell process stays cheap too -- the
+        // QtWebEngine profile lives in an inert Component (created only on first tab
+        // use) and no pooled views exist, so Chromium does not boot until shown.
+        // Reload-aware like the launcher: keep a live instance unless web-shell.qml /
+        // WebPopup.qml changed since it booted, then TERM/KILL to a clean slate and
+        // relaunch. Match ONLY `qs` processes so pgrep never self-matches this bash.
+        Quickshell.execDetached(["bash", "-c",
+            "S=\"${XDG_RUNTIME_DIR:-/tmp}/hyprcandy-web-sync.json\"; " +
+            "printf '{\"visible\":false,\"activeTab\":\"websearch\",\"lastTab\":\"websearch\",\"query\":\"\"}' > \"$S.tmp\" && mv -f \"$S.tmp\" \"$S\"; " +
+            "L=\"$HOME/.config/quickshell/bar/web-shell.qml\"; " +
+            "W=\"$HOME/.config/quickshell/bar/WebPopup.qml\"; " +
+            "find_web() { for p in $(pgrep -x qs 2>/dev/null); do [ -r \"/proc/$p/cmdline\" ] && tr '\\0' ' ' < \"/proc/$p/cmdline\" | grep -q 'web-shell\\.qml' && echo \"$p\"; done; }; " +
+            "PID=\"$(find_web | head -1)\"; " +
+            "if [ -n \"$PID\" ] && [ ! \"$L\" -nt \"/proc/$PID\" ] && [ ! \"$W\" -nt \"/proc/$PID\" ]; then exit 0; fi; " +
+            "for p in $(find_web); do kill \"$p\" 2>/dev/null || true; done; " +
+            "for _ in $(seq 1 30); do [ -z \"$(find_web)\" ] && break; sleep 0.1; done; " +
+            "for p in $(find_web); do kill -9 \"$p\" 2>/dev/null || true; done; " +
+            "exec qs -n -p \"$L\""])
     }
 
     // ── Cava hot-reload via /tmp/qs-cava-size ─────────────────────────────
@@ -303,7 +328,23 @@ ShellRoot {
     // process owns them).
     Connections {
         target: HCCLauncherState
-        function onOpened() { NotificationsState.dismissTransientToasts() }
+        function onOpened() {
+            NotificationsState.dismissTransientToasts()
+            HCCWebState.close()
+        }
+    }
+
+    // Web popup (websearch/workspace) — detached process (qs -n -p web-shell.qml).
+    // Same UI-parity contract as the launcher: opening it clears transient toasts
+    // (the bar owns them) and dismisses the launcher, since both are Top-layer
+    // surfaces and an Exclusive (launcher) + OnDemand (web) keyboard grab should
+    // never be held at once.
+    Connections {
+        target: HCCWebState
+        function onOpened() {
+            NotificationsState.dismissTransientToasts()
+            HCCLauncherState.close()
+        }
     }
 
     // Control Center stays preloaded (matches shell-old.qml) so opening it is instant.
@@ -533,6 +574,20 @@ ShellRoot {
                 HCCLauncherState.close()
             else
                 HCCLauncherState.openIcons(mode)
+        }
+
+        // ── Detached Productivity popup (websearch + workspace) toggles ──────
+        // SUPER+SPACE toggles the whole popup; CTRL+SHIFT+5/6 open a specific tab
+        // (websearch / agent) and close it when that tab is already showing, so the
+        // binds feel toggle-style like the launcher's launcherTab. Routes through
+        // HCCWebState, which also revives the detached web-shell process if it died.
+        function toggleProductivity()  { if (LicenseState.activated) HCCWebState.toggle() }
+        function productivityTab(tab: string) {
+            if (!LicenseState.activated) return
+            if (HCCWebState.visible && HCCWebState.activeTab === tab)
+                HCCWebState.close()
+            else
+                HCCWebState.open(tab)
         }
 
         // Desktop icon layer visibility — flips the same Config.desktopVisible
