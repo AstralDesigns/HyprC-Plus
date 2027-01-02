@@ -2,7 +2,11 @@
 //@ pragma Env QT_QPA_PLATFORMTHEME=qt6ct
 //@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
 //@ pragma Env QS_NO_RELOAD_POPUP=1
-//@ pragma Env MALLOC_CONF=dirty_decay_ms:1000,muzzy_decay_ms:1000
+// MALLOC_CONF is NOT set here: jemalloc reads it in its pre-main constructor, so a
+// quickshell runtime `//@ pragma Env` is too late to reach it. It's set at execve via
+// hl.env("MALLOC_CONF", ...) in ~/.config/hypr/hyprviz.lua, which the launcher inherits
+// from the bar (its parent). Note QtWebEngine tabs are Chromium/PartitionAlloc in
+// separate renderer processes and are unaffected by MALLOC_CONF.
 
 // ── Detached launcher process (qs -n -p <this file>) ───────────────────────
 // Hosts LauncherWindow.qml in its OWN process so web/agent crashes or reloads

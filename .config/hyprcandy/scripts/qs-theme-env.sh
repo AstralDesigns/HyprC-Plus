@@ -18,4 +18,6 @@ qs_export_theme_env() {
     if [ -n "$icon_theme" ]; then
         export QT_ICON_THEME="$icon_theme"
     fi
+
+    export MALLOC_CONF="${MALLOC_CONF:-dirty_decay_ms:1000,muzzy_decay_ms:0}"
 }

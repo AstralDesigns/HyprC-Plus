@@ -57,6 +57,7 @@ hl.env("WINIT_UNIX_BACKEND", "wayland")
 hl.env("QT_SCALE_FACTOR_ROUNDING_POLICY", "PassThrough")
 hl.env("QEMU_AUDIO_DRV", "pa")
 hl.env("QS_NO_RELOAD_POPUP", "1")
+hl.env("MALLOC_CONF", "dirty_decay_ms:1000,muzzy_decay_ms:0")
 
 -- Core Hyprland config blocks
 hl.config({

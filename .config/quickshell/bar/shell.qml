@@ -2,7 +2,9 @@
 //@ pragma Env QT_QPA_PLATFORMTHEME=qt6ct
 //@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
 //@ pragma Env QS_NO_RELOAD_POPUP=1
-//@ pragma Env MALLOC_CONF=dirty_decay_ms:1000,muzzy_decay_ms:1000
+// MALLOC_CONF is NOT set here: jemalloc reads it in its pre-main constructor, so a
+// quickshell runtime `//@ pragma Env` is too late to reach it. It's set at execve via
+// hl.env("MALLOC_CONF", ...) in ~/.config/hypr/hyprviz.lua, which the bar inherits.
 
 // ── WebEngine GPU / hardware-acceleration policy ───────────────────────────
 // Ported from the GJS launcher's hybrid-graphics handling, reworked for
