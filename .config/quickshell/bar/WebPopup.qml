@@ -96,6 +96,7 @@ Item {
             property bool monitorIsFocused: (Hyprland.focusedMonitor?.id === monitor?.id)
 
             visible: HCCWebState.visible && win.monitorIsFocused
+            onVisibleChanged: if (!visible) win._maybeTeardownWebEngine()
             color: "transparent"
 
             WlrLayershell.namespace: "hyprcandy-web"
@@ -1643,25 +1644,35 @@ Item {
                 }
             }
 
-            // QtWebEngine teardown of orphan helpers (L2542-2562).
+            // ── Idle reclaim: both feature tabs OFF + popup hidden ───────────
+            // At this point the web-shell `qs` browser is still ALIVE, so a
+            // `-P 1` QtWebEngineProcess pkill here is a NO-OP (its helpers are
+            // parented to this pid, not init) and it can never reset this
+            // process's (possibly stale) GL context behind the intermittent
+            // unpainted WebEngineView. So we don't try to reap in-process: raise a
+            // one-shot nonce marker that the BAR watches. The bar then TERM/KILLs
+            // this web-shell (helpers orphan to PID 1 -> reaped) and re-preloads a
+            // fresh `qs -n`, resetting Chromium's resident floor AND the GL context
+            // while keeping the next ON toggle instant (cold boot paid during idle).
+            // Guards: webProfile !== null (Chromium actually booted); !visible (a
+            // mid-session tab flip while shown must not churn the process). Unique
+            // nonce per request so the bar's watcher fires exactly once per hide.
+            readonly property string _reclaimPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/hyprcandy-web-reclaim"
             Process {
-                id: qtWebTeardownProc
-                command: ["bash", "-c",
-                    "pkill -u \"$(id -u)\" -P 1 -f '[Q]tWebEngineProcess' 2>/dev/null || true"]
+                id: webReclaimMarkProc
+                command: ["bash", "-c", "date +%s%N > '" + win._reclaimPath + "'"]
             }
             Timer {
                 id: qtWebTeardownTimer
                 interval: 400
                 repeat: false
                 onTriggered: {
-                    if (!win.webEnabled && !win.wsEnabled && win.webProfile !== null) {
-                        qtWebTeardownProc.running = false
-                        qtWebTeardownProc.running = true
-                    }
+                    if (!win.webEnabled && !win.wsEnabled && win.webProfile !== null && !win.visible)
+                        webReclaimMarkProc.running = true
                 }
             }
             function _maybeTeardownWebEngine() {
-                if (!win.webEnabled && !win.wsEnabled && win.webProfile !== null)
+                if (!win.webEnabled && !win.wsEnabled && win.webProfile !== null && !win.visible)
                     qtWebTeardownTimer.restart()
             }
 
@@ -4641,37 +4652,19 @@ Item {
                                                     font.bold: true
                                                     color: Theme.cOnSurf
                                                 }
-                                                Text {
-                                                    Layout.alignment: Qt.AlignHCenter
-                                                    text: "Start the local SearXNG service to search."
-                                                    font.pixelSize: 11
-                                                    color: Theme.cOnSurf
-                                                    opacity: 0.7
-                                                }
                                                 Rectangle {
                                                     Layout.alignment: Qt.AlignHCenter
                                                     width: webStartLbl.implicitWidth + 28
                                                     height: 32
-                                                    radius: 16
-                                                    color: webStartMa.containsMouse ? Theme.cOnSecondary : Theme.cSecondaryContainer
+                                                    radius: 99
+                                                    color: Theme.cOnSecondary
                                                     Text {
                                                         id: webStartLbl
                                                         anchors.centerIn: parent
-                                                        text: "\u{F04F5}  Start SearXNG"
+                                                        text: "SearXNG will be auto-started shortly..."
                                                         font.family: Theme.fontFamily
                                                         font.pixelSize: 12
                                                         color: Theme.cPrimary
-                                                    }
-                                                    MouseArea {
-                                                        id: webStartMa
-                                                        anchors.fill: parent
-                                                        hoverEnabled: true
-                                                        cursorShape: Qt.PointingHandCursor
-                                                        onClicked: {
-                                                            win._ensureWebProfile()
-                                                            win._syncProxy(true)
-                                                            win.searxStartDocker()
-                                                        }
                                                     }
                                                 }
                                             }

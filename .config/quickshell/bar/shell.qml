@@ -128,6 +128,57 @@ import Quickshell.Hyprland
 ShellRoot {
     id: root
 
+    // Boot (or reboot) the detached web popup (web-shell.qml -> WebPopup.qml).
+    // This is the single owner of the web-shell process lifecycle, reused for both
+    // the session preload (force=false, reload-aware) and the idle reclaim
+    // (force=true, from the _webReclaimWatch below). Sequence mirrors the launcher
+    // preload above: reset the sync file atomically, then -- only when the source
+    // QML changed since it booted (or force) -- TERM, wait, KILL -9, wait, then
+    // `qs -n`. With the parent dead its QtWebEngineProcess helpers orphan to PID 1,
+    // so the `-P 1` reaper (missing from the old inline block) now actually reaps
+    // them -- the same "kill THEN reap" order that makes it effective. exec qs -n is
+    // no-duplicate, so it's idempotent with HCCWebState.open()'s revive if the user
+    // re-toggles ON mid-reclaim.
+    function _launchWebShell(force) {
+        Quickshell.execDetached(["bash", "-c",
+            "S=\"${XDG_RUNTIME_DIR:-/tmp}/hyprcandy-web-sync.json\"; " +
+            "printf '{\"visible\":false,\"activeTab\":\"websearch\",\"lastTab\":\"websearch\",\"query\":\"\"}' > \"$S.tmp\" && mv -f \"$S.tmp\" \"$S\"; " +
+            "rm -f \"${XDG_RUNTIME_DIR:-/tmp}/hyprcandy-web-reclaim\"; " +
+            "L=\"$HOME/.config/quickshell/bar/web-shell.qml\"; " +
+            "W=\"$HOME/.config/quickshell/bar/WebPopup.qml\"; " +
+            "find_web() { for p in $(pgrep -x qs 2>/dev/null); do [ -r \"/proc/$p/cmdline\" ] && tr '\\0' ' ' < \"/proc/$p/cmdline\" | grep -q 'web-shell\\.qml' && echo \"$p\"; done; }; " +
+            "PID=\"$(find_web | head -1)\"; " +
+            (force ? "" : "if [ -n \"$PID\" ] && [ ! \"$L\" -nt \"/proc/$PID\" ] && [ ! \"$W\" -nt \"/proc/$PID\" ]; then exit 0; fi; ") +
+            "for p in $(find_web); do kill \"$p\" 2>/dev/null || true; done; " +
+            "for _ in $(seq 1 30); do [ -z \"$(find_web)\" ] && break; sleep 0.1; done; " +
+            "for p in $(find_web); do kill -9 \"$p\" 2>/dev/null || true; done; " +
+            "for _ in $(seq 1 20); do [ -z \"$(find_web)\" ] && break; sleep 0.1; done; " +
+            "pkill -u \"$(id -u)\" -P 1 -f '[Q]tWebEngineProcess' 2>/dev/null || true; " +
+            "exec qs -n -p \"$L\""])
+    }
+
+    // ── Idle web-shell reclaim watcher ──────────────────────────────────────
+    // WebPopup.qml touches hyprcandy-web-reclaim (a fresh `date +%s%N` nonce) when
+    // BOTH feature tabs are toggled OFF and the popup has just hidden. Quickshell
+    // watches the directory, so onLoaded may re-deliver an unchanged (stale) nonce;
+    // dedup on it so we reboot only on a genuinely new request. _launchWebShell(true)
+    // deletes the marker at the top of its run, which re-triggers this with empty
+    // text -- the `n &&` guard ignores it. The web-shell process can't kill its own
+    // GL context, so the bar (the process owner) performs the kill+reap+re-preload.
+    property string _lastWebReclaimNonce: ""
+    property FileView _webReclaimWatch: FileView {
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/hyprcandy-web-reclaim"
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: {
+            const n = text().trim()
+            if (n && n !== root._lastWebReclaimNonce) {
+                root._lastWebReclaimNonce = n
+                root._launchWebShell(true)
+            }
+        }
+    }
+
     // Sync settings after Config initializes, and seed the qt6ct icon theme
     // so the watcher below never sees a false "first change" on startup.
     Component.onCompleted: {
@@ -181,18 +232,14 @@ ShellRoot {
         // Reload-aware like the launcher: keep a live instance unless web-shell.qml /
         // WebPopup.qml changed since it booted, then TERM/KILL to a clean slate and
         // relaunch. Match ONLY `qs` processes so pgrep never self-matches this bash.
-        Quickshell.execDetached(["bash", "-c",
-            "S=\"${XDG_RUNTIME_DIR:-/tmp}/hyprcandy-web-sync.json\"; " +
-            "printf '{\"visible\":false,\"activeTab\":\"websearch\",\"lastTab\":\"websearch\",\"query\":\"\"}' > \"$S.tmp\" && mv -f \"$S.tmp\" \"$S\"; " +
-            "L=\"$HOME/.config/quickshell/bar/web-shell.qml\"; " +
-            "W=\"$HOME/.config/quickshell/bar/WebPopup.qml\"; " +
-            "find_web() { for p in $(pgrep -x qs 2>/dev/null); do [ -r \"/proc/$p/cmdline\" ] && tr '\\0' ' ' < \"/proc/$p/cmdline\" | grep -q 'web-shell\\.qml' && echo \"$p\"; done; }; " +
-            "PID=\"$(find_web | head -1)\"; " +
-            "if [ -n \"$PID\" ] && [ ! \"$L\" -nt \"/proc/$PID\" ] && [ ! \"$W\" -nt \"/proc/$PID\" ]; then exit 0; fi; " +
-            "for p in $(find_web); do kill \"$p\" 2>/dev/null || true; done; " +
-            "for _ in $(seq 1 30); do [ -z \"$(find_web)\" ] && break; sleep 0.1; done; " +
-            "for p in $(find_web); do kill -9 \"$p\" 2>/dev/null || true; done; " +
-            "exec qs -n -p \"$L\""])
+        // Preload / idle-reclaim launch lives in root._launchWebShell() (defined
+        // above); force=false here keeps the reload-aware boot-once-at-login path,
+        // and the same routine is reused with force=true by _webReclaimWatch.
+        root._launchWebShell(false)
+        // Re-arm the reclaim watcher against the (possibly stale) marker left over
+        // from a previous session so a lingering nonce can't fire a surprise
+        // relaunch right after boot.
+        root._webReclaimWatch.reload()
     }
 
     // ── Cava hot-reload via /tmp/qs-cava-size ─────────────────────────────

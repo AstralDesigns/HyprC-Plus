@@ -48,6 +48,14 @@
 // knobs, since PartitionAlloc has no MALLOC_CONF equivalent.
 // WebGPU: NOT enabled (Qt WebEngine cannot expose a Dawn-backed adapter; the
 // Local/WebLLM tab was removed from the agent-app).
+// NOTE on --no-zygote: do NOT add it. Chromium aborts the web process when the
+// zygote is disabled while its sandbox is on ("Zygote cannot be disabled if
+// sandbox is enabled. Use --no-zygote together with --no-sandbox"), which kills
+// this shell on launch. The only way to make --no-zygote run is --no-sandbox, and
+// that drops per-renderer sandbox isolation for arbitrary web content -- not worth
+// it. A lingering QtWebEngineProcess (--type=zygote) after both tabs close is
+// harmless; the intermittent unpainted WebEngineView on re-toggle is the known
+// stale-GL-context case, handled by the idle reclaim/restart rather than a flag.
 // The proxy flag (added/removed by `hcproxy enable|disable`, never by hand --
 // those functions grep THIS file for the exact Chromium flag spelling, so do
 // NOT quote that literal here) routes websearch through the opt-in hcproxy
