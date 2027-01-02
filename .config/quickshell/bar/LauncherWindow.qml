@@ -2561,6 +2561,58 @@ Item {
                 }
             }
 
+            // ── Idle launcher reclaim (opt-in experimental) ─────────────────
+            // Once websearch/agent have been used, Chromium keeps its
+            // browser/zygote/network/GPU helpers resident for the launcher's
+            // lifetime — _destroyAllViews() frees the renderer heaps but NOT
+            // that floor, and neither jemalloc's MALLOC_CONF nor PartitionAlloc
+            // has a runtime knob that reclaims it. The only true zero is to end
+            // the launcher process; HCCLauncherState.open() already respawns a
+            // dead one via `qs -n`, so the next toggle pays the ~6-8s boot once.
+            // Gated behind HC_LAUNCHER_RECLAIM so it stays dormant unless
+            // explicitly enabled for a memory test (never interrupts normal
+            // use). Reclaim fires only while ALL of:
+            //   * websearch OFF AND workspace OFF, AND
+            //   * Chromium actually booted this session (webProfile !== null), AND
+            //   * the launcher hidden continuously for _reclaimMs.
+            // Showing the launcher or switching either feature back ON resets
+            // the countdown, and the eligibility is re-checked at fire time so a
+            // fast reopen can never be cut off.
+            // Enable: hl.env("HC_LAUNCHER_RECLAIM","1") in ~/.config/hypr/hyprviz
+            // lua (inherited by the detached launcher). Optionally tune the idle
+            // window with hl.env("HC_LAUNCHER_RECLAIM_MS","600000").
+            readonly property bool _reclaimEnabled:
+                (Quickshell.env("HC_LAUNCHER_RECLAIM") || "") !== ""
+            readonly property int _reclaimMs:
+                parseInt(Quickshell.env("HC_LAUNCHER_RECLAIM_MS") || "600000", 10) || 600000
+            property real _reclaimIdleSince: 0
+            function _reclaimEligible() {
+                return win.webProfile !== null && !win.webEnabled
+                       && !win.wsEnabled && !HCCLauncherState.visible
+            }
+            // 15s watchdog; only the screen instance whose webProfile actually
+            // booted Chromium ever becomes eligible, so this stays inert on a
+            // launcher that never touched a web/agent tab.
+            Timer {
+                interval: 15000
+                repeat: true
+                running: win._reclaimEnabled
+                onTriggered: {
+                    if (!win._reclaimEligible()) { win._reclaimIdleSince = 0; return }
+                    const now = Date.now()
+                    if (win._reclaimIdleSince === 0) { win._reclaimIdleSince = now; return }
+                    if (now - win._reclaimIdleSince >= win._reclaimMs) win._reclaimIdleLauncher()
+                }
+            }
+            function _reclaimIdleLauncher() {
+                if (!win._reclaimEligible()) return
+                win._destroyAllViews()
+                // Qt.quit() runs QtWebEngine's clean shutdown (terminates its
+                // child helpers, flushes the persistent cookie DB). The next
+                // HCCLauncherState.open() boots a fresh launcher on demand.
+                Qt.callLater(function () { Qt.quit() })
+            }
+
             // ── App model ─────────────────────────────────────────────────
             // records: { name, icon, cls, desktopId, exec, entry? }
             property var allApps: []

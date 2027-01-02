@@ -41,7 +41,10 @@
 // the YouTube ad-skip interval and the agent hot while backgrounded, and stop
 // an UNMAPPED launcher window from being treated as occluded; no-pings drops
 // link beacon tracking; renderer-process-limit caps Chromium renderer
-// processes. WebGPU: NOT enabled (Qt WebEngine cannot expose a Dawn-backed
+// processes; js-flags max-old-space-size bounds the per-renderer V8 heap so GC
+// (and PartitionAlloc's madvise purge) runs sooner — the closest runtime analog
+// to jemalloc's decay knobs, since PartitionAlloc has no MALLOC_CONF equivalent.
+// WebGPU: NOT enabled (Qt WebEngine cannot expose a Dawn-backed
 // adapter; the Local/WebLLM tab was removed from the agent-app).
 // The proxy flag (added/removed by `hcproxy enable|disable`, never by hand --
 // those functions grep THIS file for the exact Chromium flag spelling, so do
@@ -55,7 +58,7 @@
 // entirely by the injected adblock/sabrkill user scripts plus the opt-in hcproxy
 // (python-adblock) MITM layer -- no QtWebEngine extension system is used.
 //@ pragma Env QT_QUICK_BACKEND=opengl
-//@ pragma Env QTWEBENGINE_CHROMIUM_FLAGS=--renderer-process-limit=1 --enable-gpu-rasterization --enable-accelerated-video-decode --enable-features=VaapiVideoDecodeLinuxGL,VaapiVideoDecoder,CanvasOopRasterization --ignore-gpu-blocklist --num-raster-threads=1 --disk-cache-size=1 --media-cache-size=1 --disable-background-networking --disable-component-update --disable-client-side-phishing-detection  --disable-domain-reliability --disable-features=Translate,MediaRouter,OptimizationHints,OptimizationGuideModelDownloading,NetworkTimeServiceQuerying,BackForwardCache,AutofillServerCommunication,InterestFeedContentSuggestions,DownloadPreview,IntensiveWakeUpThrottling --disable-default-apps --disable-sync --disable-breakpad --no-service-autorun --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --no-pings --autoplay-policy=no-user-gesture-required --remote-debugging-port=9222 --proxy-server=http://127.0.0.1:8888 --proxy-bypass-list=127.0.0.1,localhost,accounts.google.com,*.accounts.google.com
+//@ pragma Env QTWEBENGINE_CHROMIUM_FLAGS=--renderer-process-limit=1 --js-flags=--max-old-space-size=256 --enable-gpu-rasterization --enable-accelerated-video-decode --enable-features=VaapiVideoDecodeLinuxGL,VaapiVideoDecoder,CanvasOopRasterization --ignore-gpu-blocklist --num-raster-threads=1 --disk-cache-size=1 --media-cache-size=1 --disable-background-networking --disable-component-update --disable-client-side-phishing-detection  --disable-domain-reliability --disable-features=Translate,MediaRouter,OptimizationHints,OptimizationGuideModelDownloading,NetworkTimeServiceQuerying,BackForwardCache,AutofillServerCommunication,InterestFeedContentSuggestions,DownloadPreview,IntensiveWakeUpThrottling --disable-default-apps --disable-sync --disable-breakpad --no-service-autorun --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --no-pings --autoplay-policy=no-user-gesture-required --remote-debugging-port=9222 --proxy-server=http://127.0.0.1:8888 --proxy-bypass-list=127.0.0.1,localhost,accounts.google.com,*.accounts.google.com
 //@ pragma Env QT_LOGGING_RULES=*.debug=false;qt.svg.enabled=false;qt.qpa.services.enabled=false;scene.enabled=false
 
 pragma ComponentBehavior: Bound
